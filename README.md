@@ -1,6 +1,6 @@
-# Gotcha Force: port nativo
+# Gatcha Force
 
-Port no oficial de *Gotcha Force* (Capcom, GameCube, 2003) a PC mediante recompilación estática.
+Port nativo no oficial de *Gotcha Force* (Capcom, GameCube, 2003) a PC mediante recompilación estática.
 
 - Objetivo principal: Linux x86_64, para jugarlo en Steam Deck.
 - Objetivo secundario: Windows x64.

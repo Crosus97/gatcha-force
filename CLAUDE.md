@@ -1,10 +1,13 @@
 # Contexto para Claude Code
 
-Port no oficial de Gotcha Force (GameCube, `GG4E08`) a Linux x86_64 (Steam Deck) y Windows
+Gatcha Force es el nombre del proyecto: port no oficial de Gotcha Force (GameCube, `GG4E08`) a Linux x86_64 (Steam Deck) y Windows
 mediante recompilación estática: DolRecomp genera C a partir de `main.dol` y ModernGekko
 es el runtime (núcleo derivado de Dolphin).
 
 ## Reglas
+
+- El proyecto se llama Gatcha Force. El juego original se sigue llamando Gotcha Force
+  en la documentación técnica (ID de disco, análisis).
 
 - Nunca añadir al repo datos del juego: ISO, DOL, AFS, audio, texturas,
   ni código C generado a partir del DOL. `.gitignore` ya los excluye.
