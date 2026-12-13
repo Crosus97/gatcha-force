@@ -1,0 +1,51 @@
+# Gotcha Force: port nativo
+
+Port no oficial de *Gotcha Force* (Capcom, GameCube, 2003) a PC mediante recompilación estática.
+
+- Objetivo principal: Linux x86_64, para jugarlo en Steam Deck.
+- Objetivo secundario: Windows x64.
+
+El repositorio no contiene ningún dato del juego. Hace falta un dump propio del disco
+(`GG4E08`, versión USA, revisión 0).
+
+## Cómo funciona
+
+1. [DolRecomp](https://github.com/ExpansionPak/DolRecomp) traduce el código PowerPC de `main.dol` a C.
+2. [ModernGekko](https://github.com/ExpansionPak/ModernGekko) es el runtime contra el que se enlaza ese C.
+   Reutiliza el núcleo de Dolphin para vídeo, audio y HLE.
+3. El resultado es un módulo nativo que se ejecuta sin emulación de CPU.
+
+La estructura y el `Makefile` vienen de
+[ModernGekko-Template](https://github.com/ExpansionPak/ModernGekko-Template)
+(commit `c2553a99`). Su README original está en `docs/PLANTILLA-ModernGekko.md`,
+con las dependencias por sistema operativo y todas las variables del `Makefile`.
+
+## Uso rápido
+
+```sh
+git clone --recurse-submodules https://github.com/Crosus97/gotcha-force-port.git
+cd gotcha-force-port
+mkdir iso   # ignorada por git
+# copiar aquí "Gotcha Force (USA).iso"
+tools/verify-iso.sh "iso/Gotcha Force (USA).iso"
+make check
+make run ISO="iso/Gotcha Force (USA).iso"
+```
+
+Las siguientes veces: `make run GAME=Gotcha-Force-USA`.
+
+El primer `make` descarga los submódulos (ModernGekko trae varios cientos de MB del árbol de Dolphin)
+y compila las herramientas. El pipeline completo todavía no se ha probado con este juego:
+ver `docs/ROADMAP.md`.
+
+## Documentación
+
+- `docs/ANALISIS.md`: análisis del disco y del ejecutable, prueba de recompilación.
+- `docs/ROADMAP.md`: fases del proyecto y estado.
+- `CLAUDE.md`: contexto para trabajar en el repo con Claude Code.
+
+## Licencia
+
+DolRecomp y ModernGekko son GPL-3.0 (ModernGekko, GPL-3.0-or-later por derivar de Dolphin).
+Cualquier binario que se distribuya enlazado con ModernGekko queda sujeto a la GPL-3.0.
+*Gotcha Force* es propiedad de Capcom.

@@ -1,0 +1,30 @@
+iso/
+extracted/
+generated/
+build/
+extern/
+database/
+build-*/
+cmake-build-*/
+CMakeUserPresets.json
+.cache/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Datos del juego: nunca se suben al repo
+*.iso
+*.gcm
+*.rvz
+*.ciso
+*.gcz
+*.wbfs
+*.nkit.*
+*.dol
+*.rel
+*.afs
+*.adx
+*.sfd
+*.bnr
+*.elf
