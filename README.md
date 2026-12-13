@@ -23,8 +23,8 @@ con las dependencias por sistema operativo y todas las variables del `Makefile`.
 ## Uso rápido
 
 ```sh
-git clone --recurse-submodules https://github.com/Crosus97/gotcha-force-port.git
-cd gotcha-force-port
+git clone --recurse-submodules https://github.com/Crosus97/gatcha-force.git
+cd gatcha-force
 mkdir iso   # ignorada por git
 # copiar aquí "Gotcha Force (USA).iso"
 tools/verify-iso.sh "iso/Gotcha Force (USA).iso"
