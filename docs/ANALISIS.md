@@ -221,3 +221,66 @@ quien hizo la prueba:
   audio se entrecorta.
 
 Llegar a la pantalla de título implica que el juego sí entra en su bucle principal.
+
+## Rendimiento en WSL (fase 1)
+
+Fecha: 14/12/2026. Equipo: AMD Ryzen 7 5800X3D (16 hilos), NVIDIA GeForce RTX 3060 Ti
+(driver Windows 621.47, según `/usr/lib/wsl/lib/nvidia-smi`).
+
+### Dispositivos Vulkan en WSL
+
+`vulkan-tools` no está instalado: el entorno del agente bloqueó `sudo apt install`.
+Los dispositivos se han enumerado con un script de Python (ctypes sobre
+`libvulkan.so.1`: `vkCreateInstance` + `vkEnumeratePhysicalDevices` +
+`vkGetPhysicalDeviceProperties`) y `VK_LOADER_DEBUG=driver`:
+
+```
+vkCreateInstance: 0
+GPU0: llvmpipe (LLVM 20.1.2, 256 bits) | tipo=CPU | vendor=0x10005 | api=1.4.318
+```
+
+Es el único dispositivo. Los ICD de `/usr/share/vulkan/icd.d/` son los de Mesa 25.2.8
+(`asahi`, `gfxstream_vk`, `intel`, `intel_hasvk`, `lvp`, `nouveau`, `radeon`, `virtio`).
+No hay `dzn_icd.json` (Vulkan sobre D3D12) ni ICD de NVIDIA para WSL, así que la RTX
+no se ve por Vulkan.
+
+### Adaptador que elige ModernGekko
+
+El log de Dolphin a nivel Info no imprime el nombre del adaptador (solo
+`1 vulkan queue families`). Como llvmpipe es el único dispositivo, el backend Vulkan
+renderiza por fuerza en CPU, en los mismos núcleos que ejecutan el juego.
+
+### Velocidad de la CPU emulada
+
+Con `--graphics Null` el contador del título se queda en `0.0 FPS` todo el rato: cuenta
+fotogramas presentados y Null no presenta ninguno. Con Null y ventana la imagen sale
+en negro y el audio suena, según quien hizo la prueba.
+
+Como medida se usa el `cycles=` de `[staticrecomp] shutdown`. Es `m_charged_cycles`, los
+ciclos de Gekko que carga el código nativo
+(`vendor/dolphin/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompCore_Run.cpp:179`).
+El reloj de GameCube es 486 MHz (`HW/SystemTimers.cpp:233`). Segundos emulados =
+cycles / 486e6:
+
+| Prueba | Corte | cycles | Emulado | Emulado/real |
+|---|---|---|---|---|
+| `--graphics Null`, con ventana | 75 s | 31.778.207.291 | 65,4 s | 0,87 |
+| `--headless --graphics Null` | 120 s | 41.396.884.229 | 85,2 s | 0,71 |
+| Vulkan (llvmpipe), con ventana | 90 s | 13.751.682.093 | 28,3 s | 0,31 |
+
+El tiempo real incluye unos 4 s de arranque antes de que empiece la CPU emulada. Es una cota
+inferior: no está comprobado si el contador incluye el tiempo que el juego pasa esperando
+(idle skipping), y la prueba headless de 120 s da menos que la de 75 s con ventana sin una
+explicación clara.
+
+### Conclusión
+
+El problema es gráfico, de WSL. Con Vulkan sobre llvmpipe la CPU emulada avanza unas
+3 veces más despacio que con Null. Eso cuadra con lo observado: de 30 FPS
+(probablemente el ritmo normal del juego en la pantalla de título) a unos 10 FPS, un
+tercio, con el audio entrecortado. El código recompilado está cerca del tiempo real, pero
+con esta medida no se puede afirmar que llegue al 100 %.
+
+Para medir el rendimiento de verdad hace falta una GPU accesible por Vulkan. Opciones:
+el build de Windows (fase 4), Linux nativo o la Steam Deck, o probar en WSL con `--graphics OGL`
+(WSLg expone OpenGL a través de D3D12). Esta última no se ha probado.

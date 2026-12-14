@@ -18,7 +18,9 @@ Estado: [x] hecho, [ ] pendiente.
 - [ ] Averiguar qué lee el juego en el hueco 0x003D9960-0x26B49800 del disco, fuera del FST,
       y si ModernGekko lo sirve bien arrancando desde `extracted/`.
 - [x] Con ventana llega a la pantalla de título (logos bien renderizados, 4:3).
-- [ ] Averiguar por qué baja de 30 a unos 10 FPS con el audio entrecortado.
+- [x] Averiguar por qué baja de 30 a unos 10 FPS: en WSL el único dispositivo Vulkan es
+      llvmpipe (CPU); con Null la CPU emulada va unas 3 veces más rápido.
+- [ ] Medir el rendimiento con GPU real: `--graphics OGL` en WSL, Linux nativo o Windows.
 - [ ] Revisar los avisos de código automodificable (`docs/ANALISIS.md`).
       Decidir cuáles necesitan parche.
 
