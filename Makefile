@@ -43,7 +43,7 @@ WIT_STAMP := .git/.recomp-wit-stamp
 .DEFAULT_GOAL := help
 
 .PHONY: help all check tools dolrecomp moderngekko submodules wit extract recompile run \
-        llvm llvm-run clean clean-extracted clean-tools launcher dist
+        llvm llvm-run clean clean-extracted clean-tools launcher dist tarball
 
 help:
 	@echo "GCWIIRecomp-template"
@@ -177,6 +177,7 @@ llvm-run: run
 LAUNCHER_BIN := build/gatcha-force/gatcha-force
 DIST_DIR     := dist/gatcha-force
 MG_VENDOR    := $(MODERNGEKKO_DIR)/vendor/dolphin
+TOOLCHAIN_DIR ?= build/deps/toolchain
 
 launcher: $(LAUNCHER_BIN)
 
@@ -206,8 +207,26 @@ dist: launcher moderngekko
 		$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_private.h \
 		$(DIST_DIR)/module/GXRuntime/src/core/
 	cp $(MG_VENDOR)/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompABI.h $(DIST_DIR)/module/abi/
-	cp recomplauncher.json $(DIST_DIR)/
+	cp recomplauncher.json packaging/check-system.sh $(DIST_DIR)/
+	@# Toolchain recortado: binarios sin símbolos y solo las cabeceras que abre la
+	@# build del módulo (tools/toolchain-used.txt, medido con `ninja -t deps`).
+	@if [ -d $(TOOLCHAIN_DIR) ]; then \
+		mkdir -p $(DIST_DIR)/toolchain/bin && \
+		cp -a $(TOOLCHAIN_DIR)/bin/clang $(TOOLCHAIN_DIR)/bin/ld.lld $(DIST_DIR)/toolchain/bin/ && \
+		for b in clang-23 lld ninja; do strip --strip-all -o $(DIST_DIR)/toolchain/bin/$$b $(TOOLCHAIN_DIR)/bin/$$b; done && \
+		tar -C $(TOOLCHAIN_DIR) -cf - -T tools/toolchain-used.txt | tar -C $(DIST_DIR)/toolchain -xf - && \
+		cp $(TOOLCHAIN_DIR)/LICENSE.TXT $(DIST_DIR)/toolchain/LLVM-LICENSE.TXT && \
+		cp $(TOOLCHAIN_DIR)/sysroot/usr/share/doc/libc6-dev/copyright $(DIST_DIR)/toolchain/glibc-COPYRIGHT; \
+	else echo "aviso: sin toolchain ($(TOOLCHAIN_DIR)); ejecuta tools/fetch-toolchain.py"; fi
 	@du -sh $(DIST_DIR)
+
+# Tarball para probar en Linux / Steam Deck: dist/GatchaForce-<versión>-Linux-x64.tar.xz
+VERSION ?= 0.0.1
+TARBALL := dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
+
+tarball: dist
+	tar -C dist -cf - gatcha-force | xz -T0 -6 > $(TARBALL)
+	@ls -la $(TARBALL); sha256sum $(TARBALL)
 
 # --- cleanup -------------------------------------------------------------------
 

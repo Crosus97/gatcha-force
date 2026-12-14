@@ -1,0 +1,42 @@
+{
+  "comment": "Toolchain que va dentro de la release para compilar el módulo en la máquina del jugador. tools/fetch-toolchain.py lo descarga en build/deps, comprueba tamaño y sha256 y extrae solo 'members'. Cambia la versión junto con su tamaño y su hash.",
+  "llvm": {
+    "version": "23.1.3",
+    "url": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.3/LLVM-23.1.3-Linux-X64.tar.xz",
+    "size": 2016524848,
+    "sha256": "ca9fe385a5d9e2d88132dc0e23a00e9f87f38fa75f67207b5e457d208e71d013",
+    "strip_prefix": "LLVM-23.1.3-Linux-X64/",
+    "members": [
+      "bin/clang-23",
+      "bin/clang",
+      "bin/lld",
+      "bin/ld.lld",
+      "lib/clang/23/include/"
+    ],
+    "license": {
+      "url": "https://raw.githubusercontent.com/llvm/llvm-project/llvmorg-23.1.3/llvm/LICENSE.TXT",
+      "sha256": "8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee"
+    }
+  },
+  "ninja": {
+    "version": "1.13.2",
+    "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip",
+    "size": 134040,
+    "sha256": "5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6",
+    "members": [
+      "ninja"
+    ]
+  },
+  "libc6_dev": {
+    "comment": "Cabeceras de glibc 2.31 (Debian 11, la base de Steam Runtime sniper). Solo se usan las cabeceras: el módulo se enlaza sin libc.",
+    "version": "2.31-13+deb11u14",
+    "url": "https://snapshot.debian.org/archive/debian-security/20260608T043349Z/pool/updates/main/g/glibc/libc6-dev_2.31-13%2Bdeb11u14_amd64.deb",
+    "size": 2359916,
+    "sha1": "52942951a09015477235fc1b82c78a3d20421b58",
+    "sha256": "7d4002192e09c3cc97f31dcc85ecd7741adbec9011abbdd14fb1790cab20bffa",
+    "members": [
+      "usr/include/",
+      "usr/share/doc/libc6-dev/copyright"
+    ]
+  }
+}

@@ -43,13 +43,19 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 - [x] `make dist`: release en `dist/gatcha-force` con solo herramientas (42 MB sin toolchain).
 - [x] Medir prepare de principio a fin (`docs/ANALISIS.md`).
 - [x] Borrador de `recomplauncher.json`.
-- [ ] Toolchain portable fijado por versión y hash (`tools/deps.json`): clang + lld del
-      release oficial de LLVM, ninja oficial y cabeceras de glibc. Probar si el `.so` se puede
-      enlazar sin crt ni stubs de libc (`-nostdlib`).
-- [ ] Portar `gen_module_tables.py` a C++ dentro de `gatcha-force` para no llevar Python.
-- [ ] Aceptar RVZ y GCZ: `dolrecomp extract` solo lee `.iso` y `.wbfs`.
-- [ ] Build de la release en el SDK de Steam Runtime sniper: `moderngekko-run` pide
-      GLIBC 2.38 y 45 bibliotecas del sistema.
+- [x] Toolchain en la release, fijado por URL, tamaño y sha256 (`tools/deps.json`):
+      clang + lld de LLVM 23.1.3, ninja 1.13.2 y cabeceras de glibc 2.31. Enlace `-nostdlib`
+      sin crt. Recortado a los 198 ficheros que abre la build y sin símbolos: 377 MB.
+- [x] `gen_module_tables.py` portado a C++ (salida idéntica). Sin Python ni cmake.
+- [x] Medir prepare con clang (568 s) y ThinLTO (633 s) frente a gcc (381 s).
+- [ ] Evitar que `chunk_0161` (256 s con clang) quede para el final de la build.
+- [x] Escrituras: todo en `{data}`; la caché de shaders de Mesa, con `MESA_SHADER_CACHE_DIR`.
+      Sin autoactualización.
+- [ ] Prueba en la Steam Deck (`docs/PRUEBA-STEAMDECK.md`): tiempo de prepare, FPS, audio.
+- [ ] Aceptar RVZ y GCZ (más adelante): `dolrecomp extract` solo lee `.iso` y `.wbfs`.
+- [ ] Build de la release en el SDK de Steam Runtime sniper
+      (`registry.gitlab.steamos.cloud/steamrt/sniper/sdk`): `moderngekko-run` pide GLIBC 2.38 y
+      45 bibliotecas del sistema. En espera: primero se prueba en la Deck el build de WSL.
 - [ ] Ruta de fuentes fija en `moderngekko-port` (`MODERNGEKKO_SOURCE_DIR`): no se usa en la
       release, pero si se quiere volver a moderngekko-port hace falta un parche para upstream.
 - [ ] `keeps_copy`: recompilar desde `{data}/game` sin pedir otra vez el disco.

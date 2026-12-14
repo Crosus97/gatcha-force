@@ -450,13 +450,116 @@ No medido: clang con ThinLTO (no está instalado) ni la Steam Deck.
 
 Borrador en la raíz del repo; `make dist` lo copia a la release. Valores:
 
-- **Input `game`:** extensiones `iso`, `rvz`, `gcz` y `check.ids: ["GG4E08"]`.
+- **Input `game`:** solo la extensión `iso` y `check.ids: ["GG4E08"]` (RVZ y GCZ, más adelante).
 - **`prepare`:** `--prepare --game={input:game} --data {data}` y
   `done: ["{data}/build/prepared.txt"]`.
 - **`start`:** `--data {data}`.
 - **`saves`:** `{data}/user/GC`.
 - **`system.linux`:** `glibc 2.38`, la del build actual; bajará con el build en sniper.
 
-Pendiente: el prototipo rechaza `rvz` y `gcz` con `wrong-input`, porque `dolrecomp extract`
-solo acepta `.iso` y `.wbfs` (`lib/DolRecomp/src/frontend/container/disc_extract.c:74`).
+`gatcha-force` rechaza con `wrong-input` todo lo que no sea `.iso`. `dolrecomp extract` solo
+acepta `.iso` y `.wbfs` (`lib/DolRecomp/src/frontend/container/disc_extract.c:74`).
 No se declara versión mínima de Vulkan hasta medirla.
+
+### Toolchain empaquetado
+
+**`gen_module_tables.py` portado a C++** (`GenerateModuleTables` en `src/gatcha-force/main.cpp`).
+Con los mismos `generated.h`, `generated_smc.txt` y `main.dol`, la salida es idéntica a la del
+script:
+
+```
+python3 gen_module_tables.py ... tables-py.inc
+gatcha-force --gen-module-tables ... tables-cpp.inc
+cmp tables-py.inc tables-cpp.inc   # sin diferencias
+fced1870c201f540b7a75ce2341d49c1e4774c405690852d87245e2648c79a90  (los dos)
+```
+
+**`tools/deps.json`**. `tools/fetch-toolchain.py` lo descarga en `build/deps` y comprueba
+tamaño y sha256:
+
+| Pieza | Versión | Fuente | Comprobación |
+|---|---|---|---|
+| clang + lld | LLVM 23.1.3 | release oficial `LLVM-23.1.3-Linux-X64.tar.xz` | sha256 `ca9fe385…`, el mismo que fija UltraTears |
+| Licencia de LLVM | llvmorg-23.1.3 | `llvm/LICENSE.TXT` | sha256 `8d85c105…` (UltraTears) |
+| ninja | 1.13.2 | `ninja-linux.zip` oficial | sha256 `5749cbc4…` (UltraTears) |
+| Cabeceras de glibc | 2.31-13+deb11u14 | `libc6-dev` de Debian 11 en snapshot.debian.org | sha1 `52942951…` según snapshot; sha256 propio `7d400219…` |
+
+Debian 11 es la base de Steam Runtime sniper. El `.deb` ocupa 2,3 MB, frente a los 1,2 GB
+del sysroot de sniper que usa UltraTears.
+
+**Enlace con `-nostdlib`: funciona.** El `.so` no tiene ninguna entrada `NEEDED`
+(`readelf -d`) y deja sin resolver solo símbolos de libc y libm (`nm -D --undefined-only`):
+
+```
+calloc ceil floor fma fmod fprintf free ldexp ldexpf memset stderr trunc
+```
+
+`moderngekko-run` los resuelve al cargarlo, porque ya tiene libc y libm. Arranque con ese
+módulo: `fallback=0`, `smc_failed=0`. No hacen falta crt, stubs de libc ni compiler-rt.
+
+**Recorte.** Con `ninja -t deps`, la build con clang abre 198 ficheros del toolchain:
+130 de `lib/clang/23/include` y 68 cabeceras de glibc. Ninguno de `/usr`. La lista está en
+`tools/toolchain-used.txt` y `make dist` copia solo eso. Los binarios van con
+`strip --strip-all`:
+
+| Fichero | Original | Sin símbolos |
+|---|---|---|
+| `clang-23` | 282.498.544 | 246.001.184 |
+| `lld` | 213.104.816 | 145.012.528 |
+
+Peso en la release: toolchain 377 MB (binarios 374 MB, cabeceras 3,3 MB); release completa
+418 MB; `GatchaForce-0.0.1-Linux-x64.tar.xz` 104.852.436 bytes (`xz -6`).
+
+Requisitos (`objdump -T`, `ldd`): `clang-23` y `lld` piden GLIBC_2.34, `libz`, `libstdc++`,
+`libm` y `libgcc_s`; `ninja` pide GLIBC_2.15.
+
+**Tiempos de prepare** (Ryzen 7 5800X3D, 16 hilos, `-j16`, `{data}` vacío):
+
+| Compilador | Total | CPU sumada (`.ninja_log`) | Objeto más lento |
+|---|---|---|---|
+| gcc 13.3.0 `-O2` | 381 s / 386 s | 5877 s | 50 s |
+| clang 23 `-O2` | 568 s | 5745 s | 256 s |
+| clang 23 `-O2 -flto=thin` | 633 s | 3642 s | 232 s, más 218 s de enlace |
+
+El objeto más lento es siempre `chunk_0161_text1_802855E0`. Con clang marca el final: entra
+de los últimos y tarda más que el resto de la build. Con ThinLTO, además, el enlace (que
+genera el código) va después.
+Ese chunk compilado aparte con `-O1` pasó de 400 s sin terminar (lo corté): bajar la
+optimización no sirve. El tamaño del `.c` no predice el tiempo: ese chunk es el 39.º por
+tamaño.
+
+Desde la tarball recortada (`dist/GatchaForce-0.0.1-Linux-x64.tar.xz` descomprimida en una
+carpeta limpia): `prepare` en 506,8 s, exit 0, y el juego arranca con ese módulo
+(`fallback=0`, `smc_failed=0`). El recorte no rompe la build. La diferencia con los 568 s
+anteriores depende de cuándo entra el chunk lento.
+
+Decisión: clang sin LTO por defecto (`GATCHA_LTO=1` lo activa para pruebas). Pendiente:
+evitar que el chunk lento quede para el final.
+
+### Escrituras fuera de `{data}` y autoactualización
+
+Juego arrancado desde la release con `HOME`, `XDG_DATA_HOME`, `XDG_CONFIG_HOME` y
+`XDG_CACHE_HOME` apuntando a una carpeta vacía, `RECOMPLAUNCHER_DATA=<dir>` y sin `--data`,
+45 s con ventana y Vulkan:
+
+- En `{data}/user`: `config.ini`, `GC/SRAM.raw`, `Wii/fst.bin` y `Wii/shared2/sys/SYSCONF`.
+- Fuera: `$XDG_CACHE_HOME/mesa_shader_cache/`, la caché de shaders del driver Mesa (en
+  la Deck, RADV también es Mesa), y `$XDG_CONFIG_HOME/pulse/cookie`, que crea libpulse si
+  no existe.
+- En el `HOME` real, nada nuevo.
+
+Cambio: `gatcha-force` pone `MESA_SHADER_CACHE_DIR={data}/cache` antes de arrancar, salvo
+que el jugador ya la tenga, y Mesa crea dentro `mesa_shader_cache/`. Comprobado desde la
+tarball con un `HOME` falso: fuera de `{data}` solo queda `pulse/cookie`, y la caché de Mesa
+(164 ficheros) está en `{data}/cache`. La cookie de PulseAudio es del sistema de audio
+y se deja.
+
+Código: `moderngekko-run` usa `XDG_DATA_HOME` o `~/.local/share` solo sin `--user-dir`
+(`tools/moderngekko_run.cpp:87-98,165`), y `gatcha-force` siempre lo pasa. La caché
+`~/.cache/moderngekko/modules` es de `moderngekko-port`, que la release no lleva.
+
+Autoactualización: `ENABLE_AUTOUPDATE:BOOL=OFF` en `build/CMakeCache.txt`, y ni `tools/`
+ni `src/` de ModernGekko usan el `AutoUpdateChecker` de Dolphin. En el binario siguen la
+clave de configuración `MAIN_AUTOUPDATE_UPDATE_TRACK` y la URL de NUS de la actualización
+de sistema de la Wii emulada, que solo se usa desde su menú. `gatcha-force` no tiene
+código de red.

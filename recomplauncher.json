@@ -7,8 +7,8 @@
     {
       "id": "game",
       "label": "Your disc image of Gotcha Force (USA), disc ID GG4E08.",
-      "help": "A dump of your own GameCube disc: .iso, .rvz or .gcz.",
-      "formats": [{ "type": "file", "extensions": ["iso", "rvz", "gcz"] }],
+      "help": "A dump of your own GameCube disc as .iso.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
       "check": { "ids": ["GG4E08"] }
     }
   ],
