@@ -21,7 +21,8 @@ Estado: [x] hecho, [ ] pendiente.
 - [x] Averiguar por qué baja de 30 a unos 10 FPS: en WSL el único dispositivo Vulkan es
       llvmpipe (CPU); con Null la CPU emulada va unas 3 veces más rápido.
 - [x] `--graphics OGL` en WSL: no arranca (`Failed to initialize video backend!`). Descartado.
-- [ ] Medir el rendimiento con GPU real en la Steam Deck.
+- [x] Medir el rendimiento con GPU real en la Steam Deck (`docs/ANALISIS.md`, "Rendimiento en la
+      Steam Deck").
 - [ ] Revisar los avisos de código automodificable (`docs/ANALISIS.md`).
       Decidir cuáles necesitan parche.
 
@@ -79,6 +80,17 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 - [ ] Build Linux x86_64 que arranque en el modo escritorio de la Deck.
 - [ ] Lanzarlo desde el modo juego como juego no-Steam.
 - [ ] Decidir cómo empaquetar las dependencias (formato por decidir).
+
+## Rendimiento (rama perf/runtime-nativo, #6)
+
+- [x] Fase A: `make deck-sync`, `deck-run` y `deck-bench`; `tools/bench` (`bench.py`,
+      `compare.py`); medición base de la 0.0.3 en la Deck. Cuello de botella: CPU, un solo
+      hilo al 96-98 %, con el 27-30 % en el bucle ocioso del Dolphin OS (`0x80206350`).
+- [ ] Fase B: `StaticRecompIdlePC` para Gotcha Force, doble núcleo de Dolphin, opciones de
+      compilación del módulo, `DOLRECOMP_C_MAX_CALL_DEPTH` y `LOOP_CYCLE_BUDGET`, resolución
+      interna. Cada cambio medido contra la base.
+- [ ] Medir el combate (necesita entrada automatizada o un estado guardado).
+- [ ] Fase C: diseño de un runtime nativo (`docs/RUNTIME-NATIVO.md`).
 
 ## Fase 4: Windows
 

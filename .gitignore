@@ -31,3 +31,4 @@ Thumbs.db
 
 # Release montada por make dist
 dist/
+local.mk

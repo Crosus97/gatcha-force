@@ -43,7 +43,11 @@ WIT_STAMP := .git/.recomp-wit-stamp
 .DEFAULT_GOAL := help
 
 .PHONY: help all check tools dolrecomp moderngekko moderngekko-patches submodules wit extract recompile run \
-        llvm llvm-run clean clean-extracted clean-tools launcher dist tarball
+        llvm llvm-run clean clean-extracted clean-tools launcher dist tarball \
+        deck-module deck-sync deck-run deck-bench
+
+# Ajustes locales sin versionar (por ejemplo DECK=deck@<ip>).
+-include local.mk
 
 help:
 	@echo "GCWIIRecomp-template"
@@ -60,6 +64,8 @@ help:
 	@echo "  make llvm ISO=path/to.iso        Build an optimized LLVM object module"
 	@echo "  make llvm-run ISO=path/to.iso    Build LLVM objects and launch the game"
 	@echo "  make clean                       Remove all build output"
+	@echo ""
+	@echo "  make deck-sync / deck-run / deck-bench   Steam Deck por SSH (DECK= en local.mk)"
 	@echo ""
 	@echo "  make run ISO=iso/Your\\ Game.iso   # first time for a new game"
 	@echo "  make run GAME=Your-Game-Slug     # afterwards, once extracted"
@@ -263,6 +269,35 @@ TARBALL := dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 tarball: dist
 	tar -C dist -cf - gatcha-force | xz -T0 -6 > $(TARBALL)
 	@ls -la $(TARBALL); sha256sum $(TARBALL)
+
+# --- Steam Deck: ciclo de desarrollo por SSH ---------------------------------------
+# make deck-sync    compila en el PC (release + módulo con el clang de la release) y lo
+#                   copia con rsync a ~/gatcha-force-dev en la Deck, módulo incluido
+# make deck-run     arranca en la sesión gráfica de la Deck y trae el log
+#                   (DECK_ARGS="--graphics Null", SECONDS_LIMIT=60)
+# make deck-bench   tools/bench/bench.py en la Deck; resultados en build/deck/bench-results
+#                   (BENCH_ARGS="--graphics Null --speed-limit 0")
+# VARIANT da nombre a cada build del módulo ({data} en build/deck/data-$(VARIANT) y en
+# ~/gatcha-force-dev/data-$(VARIANT)). No se toca la instalación de RecompLauncher.
+DECK ?=
+VARIANT ?= base
+GAME_ISO ?= iso/Gotcha Force (USA).iso
+DECK_DATA := build/deck/data-$(VARIANT)
+DECK_ARGS ?=
+BENCH_ARGS ?=
+export DECK VARIANT SECONDS_LIMIT
+
+deck-module: dist
+	$(DIST_DIR)/gatcha-force --prepare "--game=$(GAME_ISO)" --data $(DECK_DATA)
+
+deck-sync: deck-module
+	DATA=$(DECK_DATA) sh tools/deck/deck.sh sync
+
+deck-run:
+	sh tools/deck/deck.sh run $(DECK_ARGS)
+
+deck-bench:
+	sh tools/deck/deck.sh bench $(BENCH_ARGS)
 
 # --- cleanup -------------------------------------------------------------------
 

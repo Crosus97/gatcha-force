@@ -892,3 +892,138 @@ a un combate en esta prueba.
   libm, libstdc++, libgcc_s, libudev y libcap (`ldd`).
 - Desde la tarball descomprimida: `check-system.sh` da `Todo carga`, `--input-test` arranca
   sin mandos, y el juego carga el módulo y se cierra con el atajo de salida (exit 0).
+
+## Rendimiento en la Steam Deck (fase A, #6)
+
+Fecha: 14/12/2026. Steam Deck LCD (`AMD Custom APU 0405`, 8 hilos), SteamOS 3.9.5, kernel
+`7.2.7-valve2-2-neptune`, conectada a la corriente, TDP por defecto (`power1_cap` 15 W,
+`power_dpm_force_performance_level=auto`), modo escritorio (X11, 1280x800).
+Build 0.0.3 (`7a30881`): módulo compilado en el PC con el clang 23 de la release, `-O2` sin
+LTO (`make deck-module`, 9:10), sha256 del `.so` `f6b4d13365e29010…`.
+
+### Herramientas
+
+- `make deck-sync`: `make dist`, `prepare` en `build/deck/data-$(VARIANT)` y rsync a
+  `~/gatcha-force-dev` en la Deck (release sin toolchain, `game/` y `build/` del `{data}`,
+  `tools/bench`). La instalación de RecompLauncher no se toca. `DECK=usuario@host` va en
+  `local.mk` (sin versionar). Primera vez: 39 s (893 MB); después, solo lo que cambia.
+- `make deck-run [DECK_ARGS=...] [SECONDS_LIMIT=n]`: arranca en la sesión gráfica de la Deck
+  (DISPLAY y XAUTHORITY se leen de `plasmashell`, o de gamescope/steam en modo juego) y trae
+  los logs a `build/deck/logs`.
+- `make deck-bench BENCH_ARGS=...` → `tools/bench/bench.py` en la Deck; los resultados
+  (`report.json` por ejecución) vuelven a `build/deck/bench-results/<variante>/`.
+  `tools/bench/compare.py A B` compara dos ejecuciones y se niega si la carga es distinta.
+
+La carga es el arranque sin entrada (logos, intro y pantalla de título) durante 3600
+fotogramas de vídeo emulados (60 s a 59,94 Hz). El corte es por tiempo emulado (integral de
+`speed`), así que todas las ejecuciones hacen el mismo trabajo. Datos:
+
+| Dato | Fuente |
+|---|---|
+| Velocidad emulada (`speed`) | `--automation-dir` de ModernGekko: `status.txt` cada 200 ms; es el `PerformanceMetrics::GetSpeed()` de Dolphin (ticks de CoreTiming / tiempo real) |
+| Fotogramas del juego | `frame_count` de `status.txt` (copias a XFB; funciona también con Null) |
+| Tiempo por fotograma | `LogRenderTimeToFile` de Dolphin (`Logs/render_times.txt` y `vblank_times.txt`). Solo con OSD, es decir, no con Null (`PerformanceTracker::UpdateStats`) |
+| CPU por núcleo y por hilo | `/proc/stat`, `/proc/<pid>/task/*/stat` |
+| GPU | `gpu_busy_percent`, `pp_dpm_sclk` y hwmon de amdgpu (`power1_average`, slowPPT) |
+| Perfil | `perf record -e cpu-clock:u` sobre el proceso (`--perf 30`), por hilo, biblioteca y símbolo |
+
+Modelo: `tools/bench` de [gd-melee-workspace](https://github.com/GurekamDhillon/gd-melee-workspace)
+(carpeta por ejecución, `report.json` con huella de la carga, `compare.py` que rechaza cargas
+distintas). Su licencia es GPL-2.0: no se ha copiado código, solo la idea.
+
+MangoHud (preinstalado) se descartó: con `autostart_log` solo escribe el CSV al parar el
+registro (tecla o `log_duration`), no al cerrar el proceso.
+
+### Resultados (0.0.3, sin cambios)
+
+`speed` = tiempo emulado / tiempo real (1,0 = 60 FPS). "Límite" es `EmulationSpeed` de
+Dolphin (1 = normal, 0 = sin límite, mide el margen). "Hilo CPU" es el % de un núcleo del hilo
+que ejecuta el juego (`CPU-GPU thread` en un núcleo, `CPU thread` en doble núcleo).
+
+| Ejecución | speed | p5 | t <95 % | FPS | frametime p95/p99 ms | hilo CPU | hilo vídeo | GPU ocupada media / p95 | sclk MHz | APU W |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Vulkan 3x, límite 1 (como el jugador) | 0,748 | 0,582 | 88 % | 44,7 | 30,1 / 33,8 | 96 % | — | 25 % / 100 % | 526 | 10,4 |
+| Vulkan 3x, límite 1 (repetición) | 0,748 | 0,586 | 88 % | 44,7 | 30,1 / 33,9 | 96 % | — | 24 % / 100 % | 478 | 10,5 |
+| Vulkan 3x, sin límite | 0,771 | 0,575 | 90 % | 46,0 | 30,1 / 33,2 | 97 % | — | 21 % / 100 % | 461 | 10,8 |
+| Vulkan 1x, sin límite | 0,830 | 0,646 | 88 % | 49,6 | 27,1 / 29,7 | 98 % | — | 11 % / 69 % | 358 | 8,0 |
+| Null, sin límite | 0,860 | 0,692 | 88 % | 51,4 | — | 98 % | — | 1 % | 207 | 7,8 |
+| Vulkan 3x, sin límite, doble núcleo | 0,871 | 0,686 | 85 % | 52,1 | 26,2 / 29,6 | 97 % | 43 % | 29 % / 100 % | 475 | 12,2 |
+
+Repetibilidad: tres ejecuciones de "Vulkan 3x, límite 1" (una con `perf`) dan 0,748, 0,748 y
+0,749. El juego genera 59,6-59,8 fotogramas por segundo emulado en esta carga: a velocidad
+real serían 60 FPS. Los 44,7 FPS cuadran con los ~40 que se vieron en el título de la ventana
+(comentario del 14/12 en #6).
+
+Perfil (`perf`, 30 s, % de todas las muestras del proceso):
+
+| | Vulkan 3x límite 1 | Null sin límite | Vulkan 3x doble núcleo |
+|---|---|---|---|
+| Módulo recompilado (`gGG4E08_recomp.so`) | 65,3 % | 67,2 % | 48,2 % (hilo CPU) |
+| … de ello, `loop_80206350` | 27,4 % | 30,1 % | 22,0 % |
+| `moderngekko-run` en el hilo del juego | 23,5 % | 23,9 % | 15,7 % (hilo CPU) + 28,7 % (hilo vídeo) |
+| Driver Vulkan (`libvulkan_radeon.so`) | 2,1 % | — | 1,2 % |
+
+En `moderngekko-run` destacan `StaticRecompCore::Run()` (5,5 %), `Mixer::MixerFifo::Mix`
+(2,5-3,4 %) y `ModManager::Dispatch` (2 %, sin ningún mod cargado). En doble núcleo, el hilo
+de vídeo pasa casi todo el tiempo en `Fifo::FifoManager::RunGpuLoop` y
+`CommandProcessor::SetCPStatusFromGPU` (9 % cada uno), es decir, esperando trabajo.
+
+Cuadre con el contador del runtime: `cycles=29218525532` / 486 MHz = 60,1 s, lo mismo que el
+tiempo emulado medido. Todo el tiempo emulado lo carga el código nativo: no hay idle skipping
+(la duda que quedaba abierta en "Velocidad de la CPU emulada").
+
+### `loop_80206350`: el bucle ocioso del Dolphin OS
+
+C generado por DolRecomp (regenerado aparte, no se guarda):
+
+```
+// 80206350: lwz     r0, -20760(r13)
+// 80206354: cmplwi  r0, 0x0000
+// 80206358: bc    12, 2, 0x80206350
+```
+
+Espera activa a que una variable global deje de ser 0. Está dentro de la función que en
+`0x80206344`-`0x80206370` hace `bl 0x80200C7C` con `r3 = r31+1840`, `bl 0x802037C8`, el bucle,
+`bl 0x802037B4`, otra comprobación de la variable y `bl 0x80200E74`. Antes guarda en
+`720(r6)`, `732(r6)`, `736(r6)` y `740(r6)` y pone en la variable el bit `1 << (31 - 720(r6))`.
+Es `SelectThread` del Dolphin OS: en la decompilación de Melee
+(`libs/dolphin/src/dolphin/os/OSThread.c` de doldecomp/melee, líneas 392-399) el código es
+`OSSetCurrentContext(&IdleContext); do { OSEnableInterrupts(); while (RunQueueBits == 0); OSDisableInterrupts(); } while (RunQueueBits == 0); OSClearContext(&IdleContext);`,
+y en `OSThread.h` `priority` está en `0x2D0` (720), `queue` en `0x2DC` (732) y `link` en
+`0x2E0` (736). La variable es `RunQueueBits`, y la de `-20756(r13)` es `RunQueueHint`.
+
+Es decir: cuando ningún hilo del juego está listo, la CPU emulada espera a una interrupción
+dando vueltas. Dolphin con JIT detecta este patrón y salta al siguiente evento. Aquí se ejecuta
+de verdad: 3 ciclos por vuelta, con un `mem_read32` y la salida al dispatcher cada
+`DOLRECOMP_C_LOOP_CYCLE_BUDGET` ciclos.
+
+ModernGekko ya trae el mecanismo para saltarlo: el ajuste por juego `[Core] StaticRecompIdlePC`
+(`StaticRecompCore_Run.cpp:184-187` llama a `CoreTiming::Idle()` si el dispatcher vuelve a esa
+dirección; lo usa `Data/Sys/GameSettings/0000000100000002.ini`, el menú de Wii). Prueba de
+diagnóstico, con `GameSettings/GG4E08.ini` = `[Core] StaticRecompIdlePC = 0x80206350` solo en
+la carpeta de usuario del benchmark (después se borró):
+
+| Ejecución | speed | p5 | t <95 % | FPS | frametime p95/p99 ms | hilo CPU | GPU ocupada media |
+|---|---|---|---|---|---|---|---|
+| Vulkan 3x, límite 1 | 0,748 → **0,968** | 0,582 → 0,778 | 88 % → 17 % | 44,7 → **57,7** | 30,1/33,8 → 23,2/27,3 | 96 % → 85 % | 25 % → 38 % |
+| Null, sin límite | 0,860 → **1,431** | 0,692 → 1,003 | 88 % → 4 % | 51,4 → 84,0 | — | 98 % → 97 % | — |
+
+Con el salto, `loop_80206350` desaparece del perfil.
+
+### Conclusión
+
+1. **El cuello de botella es la CPU, no la GPU.** En todas las configuraciones el hilo del juego
+   va al 96-98 % de un núcleo, y el proceso usa ~1,06 núcleos de 8. La GPU está ocupada de
+   media un 21-25 % a 3x, con el reloj en 460-530 MHz de 1600. Bajar a 1x solo sube la
+   velocidad de 0,771 a 0,830, y quitar el render del todo (Null) a 0,860.
+2. **Dentro de la CPU, la mayor parte no es trabajo del juego**: el 27-30 % de todo el tiempo es
+   el bucle ocioso del Dolphin OS, que la recompilación estática ejecuta en vez de saltarlo. Del
+   resto, ~37 % es código del juego (incluido el SDK) y ~24 % es el núcleo de Dolphin
+   (dispatcher de StaticRecomp, mezclador de audio, emulación de GX en el mismo hilo).
+3. **Saltar el bucle ocioso lleva la emulación a velocidad real en CPU** (Null: 1,43, p5 1,00).
+   Con Vulkan 3x queda en 0,968 (p5 0,778): lo que falta es el render emulado en el mismo hilo
+   (Dolphin en un solo núcleo; el doble núcleo dio +13 % en la base) y algo de GPU (picos al
+   100 %). Es la primera candidata de la fase B, junto con el doble núcleo y la resolución.
+4. En esta carga, el salto del bucle ocioso y los ajustes de la fase B apuntan a 60 FPS sin
+   cambiar de runtime: la CPU ya tiene margen (Null 1,43). Antes de decidir la fase C hay
+   que medir el combate, que no se alcanza sin entrada.
