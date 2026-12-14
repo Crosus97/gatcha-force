@@ -28,3 +28,6 @@ Thumbs.db
 *.sfd
 *.bnr
 *.elf
+
+# Release montada por make dist
+dist/

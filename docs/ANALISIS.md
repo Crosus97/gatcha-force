@@ -284,3 +284,179 @@ con esta medida no se puede afirmar que llegue al 100 %.
 Para medir el rendimiento de verdad hace falta una GPU accesible por Vulkan. Opciones:
 el build de Windows (fase 4), Linux nativo o la Steam Deck, o probar en WSL con `--graphics OGL`
 (WSLg expone OpenGL a través de D3D12). Esta última no se ha probado.
+
+### Prueba con `--graphics OGL`
+
+```
+moderngekko-run --game extracted/Gotcha-Force-USA --module <módulo> --graphics OGL --user-dir <dir>
+```
+
+La ventana se abre y se cierra al momento, sin llegar a ejecutar el juego:
+
+```
+Failed to initialize video backend!
+[staticrecomp] shutdown: native=0 fallback=0 native_exc=0 hook_fb=0 smc_failed=0 verifications=0 reverify_events=0 bursts=0 cycles=0
+```
+
+Lo mismo con `GALLIUM_DRIVER=d3d12`. Lo que se sabe:
+
+- Un contexto EGL de prueba (script ctypes sobre `libEGL.so.1`) da por defecto
+  `llvmpipe (LLVM 20.1.2, 256 bits)` y el aviso `DRI3 error: Could not get DRI3 device`.
+  Con `GALLIUM_DRIVER=d3d12` da `D3D12 (NVIDIA GeForce RTX 3060 Ti)`, OpenGL 4.6 Core.
+- ModernGekko compila el backend OGL pero fuerza `ENABLE_EGL OFF`
+  (`lib/ModernGekko/CMakeLists.txt:116`), así que en Linux usa GLX.
+
+Hipótesis sin confirmar (no hay traza): GLX sobre la XWayland de WSLg no consigue un
+contexto válido para Dolphin. Probarlo exigiría cambiar `lib/`. Se descarta: el rendimiento
+real se medirá en la Steam Deck.
+
+## Distribución con RecompLauncher (fase 2b)
+
+Fecha: 14/12/2026. Referencias: [RecompLauncher DEVELOPERS.md](https://raw.githubusercontent.com/elripalda/RecompLauncher/main/docs/DEVELOPERS.md),
+[schema](https://recomplauncher.com/schema/recomplauncher.json) y, de
+[UltraTears](https://github.com/kuraeow/ultratears), `BUILDING.md` y `tools/deps.json`.
+
+### Qué necesita la compilación del módulo
+
+`moderngekko-port build` (`lib/ModernGekko/tools/moderngekko_port.cpp`):
+
+- Elige el compilador por nombre (`clang`, `gcc` o `cl`, líneas ~588-620) y lo busca en el
+  `PATH`. Con clang en Linux añade `-flto=thin -fuse-ld=lld`.
+- Llama a `cmake` y a `ninja` del `PATH` (~800) sobre `vendor/dolphin/module-template`.
+- Lee la plantilla, GXRuntime y las cabeceras ABI de `MODERNGEKKO_SOURCE_DIR`, una ruta
+  absoluta fijada al compilar (`lib/ModernGekko/CMakeLists.txt:610`). Así no sirve en una
+  release que se instala en cualquier carpeta.
+- No hay parches de Dolphin para este juego: no existe `Data/Sys/GameSettings/GG4E08.ini`.
+
+La plantilla (`vendor/dolphin/module-template/CMakeLists.txt`, 174 líneas) hace poco:
+
+1. Ejecuta `gen_module_tables.py` (142 líneas, solo `re`, `sys` y `pathlib`), que genera
+   `module_tables.inc` a partir de `generated.h`, `generated_smc.txt` y `main.dol`.
+2. Compila los chunks, 6 ficheros de GXRuntime y `module_export.c`, y enlaza un `.so` con
+   `-lm` y `--version-script=module.exports`.
+
+Flags efectivos de la build con gcc (`build.ninja` del módulo): `-O3 -DNDEBUG -std=gnu11
+-fPIC -fvisibility=hidden -O2 -ffp-contract=off -fno-fast-math`. El último `-O2` es el que cuenta.
+
+Ficheros que abre la compilación (`ninja -C <module-build> -t deps`):
+
+- De ModernGekko, 10 ficheros: `GXRuntime/include/core/{cpu.h,types.h}`, 6 `.c` y
+  `cpu_interpreter_private.h` de `GXRuntime/src/core`,
+  `Source/Core/Core/PowerPC/StaticRecomp/StaticRecompABI.h` y `module-template/module_export.c`.
+  Además, al enlazar, `module.exports`.
+- Del sistema, 176 cabeceras: 11 de glibc de primer nivel (`alloca.h`, `endian.h`,
+  `features.h`, `features-time64.h`, `math.h`, `stdc-predef.h`, `stdint.h`, `stdio.h`,
+  `stdlib.h`, `string.h`, `strings.h`), los `bits/`, `gnu/` y `sys/` que arrastran, y los
+  intrínsecos del compilador (`immintrin.h` y familia, `stdatomic.h`, `stddef.h`...).
+
+### Cómo lo resuelve UltraTears
+
+`tools/deps.json` fija cada herramienta por URL, tamaño y sha256. En Linux (`linux_host`):
+
+- LLVM 23.1.3, release oficial `LLVM-23.1.3-Linux-X64.tar.xz` (2.016.524.848 bytes),
+  extrayendo solo `members`: `bin/clang-23`, `clang`, `clang++`, `lld`, `ld.lld`, `llvm-ar`,
+  `llvm-ranlib`, `llvm-objcopy`, `llvm-strip` y `lib/clang/23/include`.
+- ninja 1.13.2, `ninja-linux.zip` oficial (134.040 bytes).
+- Python 3.14 de python-build-standalone (76 MB).
+- Como sysroot, el SDK de Steam Runtime 3 "sniper" (1,2 GB). Sin cmake.
+
+Según su `BUILDING.md`, la release lleva el compilador y el kit de Linux recortados a los
+ficheros que abren las builds, medidos con los registros de ninja, `clang -M` y la traza del
+enlazador.
+
+### Propuesta para Linux x86_64
+
+- **Sin cmake.** `gatcha-force --prepare` escribe un `build.ninja` equivalente a la plantilla.
+  El módulo construido así carga y ejecuta el juego (prueba más abajo).
+- **clang + lld** del release oficial de LLVM, fijado en `tools/deps.json` por URL, tamaño
+  y sha256, extrayendo solo `clang`, `ld.lld` y `lib/clang/<N>/include`.
+- **ninja** oficial (`ninja-linux.zip`), fijado igual.
+- **Cabeceras de glibc**: las medidas arriba, sacadas del sysroot de sniper (fijado igual).
+  Al enlazar, el `.so` necesita además los crt y los stubs de libc/libm del sysroot. Queda
+  por probar si basta con `-nostdlib`, dejando sin resolver los símbolos de libc y libm, que
+  ya tiene cargados `moderngekko-run`.
+- **Sin Python**: portar `gen_module_tables.py` a C++ dentro de `gatcha-force`.
+- La release se compila en el SDK de sniper. El `moderngekko-run` actual pide `GLIBC_2.38`
+  y `GLIBCXX_3.4.32` (`objdump -T`) y enlaza 45 bibliotecas del sistema (`ldd`).
+
+Sin probar todavía: que los binarios del release de LLVM funcionen en SteamOS, el tamaño
+del toolchain ya recortado, y las licencias de lo que se redistribuye.
+
+### Prototipo `gatcha-force`
+
+`src/gatcha-force/main.cpp`, compilado con `make launcher`. `make dist` monta la release en
+`dist/gatcha-force` (42 MB, sin toolchain): `gatcha-force`, `bin/{moderngekko-run,dolrecomp,Sys}`,
+`module/` con los ficheros medidos arriba, y `recomplauncher.json`.
+De momento usa el `cc`, `ninja` y `python3` del sistema.
+
+```
+gatcha-force --prepare --game=<iso> --data <dir>
+```
+
+1. Comprueba la extensión y el ID `GG4E08`. Si no cuadra, responde con `wrong-input game <motivo>`.
+2. Si `<dir>/build/prepared.txt` coincide (identidad de la copia: tamaño y FNV-1a de los
+   primeros 0x440 bytes; identidad de las herramientas: versión del build, hash de
+   `dolrecomp` y de `gen_module_tables.py`, y `cc --version`), imprime
+   `progress 1 Already built` y termina.
+3. `dolrecomp extract` → `<dir>/game`; `dolrecomp --cpu gekko --gamecube` →
+   `gen_module_tables.py` → `build.ninja` → `ninja`, que da el `progress` de cada objeto.
+4. Borra el C generado y los objetos, y escribe `prepared.txt` al final.
+
+Sin `--prepare`, `gatcha-force --data <dir> [args]` ejecuta `moderngekko-run --game <dir>/game
+--module <dir>/build/gGG4E08_recomp.so --user-dir <dir>/user [args]`.
+
+### Tiempo de prepare
+
+Ryzen 7 5800X3D (16 hilos), WSL2, gcc 13.3.0, `-j16`, con `{data}` vacío:
+
+```
+/usr/bin/time -v dist/gatcha-force/gatcha-force --prepare "--game=iso/Gotcha Force (USA).iso" --data <dir>
+```
+
+`Elapsed (wall clock) time: 6:21.44`, `Maximum resident set size (kbytes): 671820`, exit 0.
+
+Segunda pasada desde cero, con marca de tiempo por línea (segundos):
+
+| Fase | Termina en |
+|---|---|
+| Extraer el disco | 0,6 |
+| DolRecomp | 0,8 |
+| Tablas y `build.ninja` | 1,0 |
+| Compilar 180 objetos y enlazar | 385,8 |
+
+Las fases de extracción y DolRecomp van con caché de disco caliente. El objeto más lento
+tarda 50 s (`chunk_0161_text1_802855E0`, `.ninja_log`). Prácticamente todo `prepare` es
+compilar.
+
+Ejecutar `prepare` otra vez devuelve `progress 1.000 Already built` en 0,00 s.
+
+Ocupa en `{data}`: `game/` 777 MB (los ficheros del FST, sin el hueco de 620 MB) y
+`build/` 75 MB (el `.so` son 77.858.184 bytes).
+
+Arranque desde la release con ese módulo:
+
+```
+timeout -s INT 40 dist/gatcha-force/gatcha-force --data <dir> --headless --graphics Null
+```
+
+```
+[staticrecomp] module loaded: <dir>/build/gGG4E08_recomp.so entry=0x80003154
+[staticrecomp] shutdown: native=144531415 fallback=0 native_exc=37209 hook_fb=16006635 smc_failed=0 verifications=85 reverify_events=5 bursts=1822477 cycles=15415358945
+```
+
+No medido: clang con ThinLTO (no está instalado) ni la Steam Deck.
+
+### recomplauncher.json
+
+Borrador en la raíz del repo; `make dist` lo copia a la release. Valores:
+
+- **Input `game`:** extensiones `iso`, `rvz`, `gcz` y `check.ids: ["GG4E08"]`.
+- **`prepare`:** `--prepare --game={input:game} --data {data}` y
+  `done: ["{data}/build/prepared.txt"]`.
+- **`start`:** `--data {data}`.
+- **`saves`:** `{data}/user/GC`.
+- **`system.linux`:** `glibc 2.38`, la del build actual; bajará con el build en sniper.
+
+Pendiente: el prototipo rechaza `rvz` y `gcz` con `wrong-input`, porque `dolrecomp extract`
+solo acepta `.iso` y `.wbfs` (`lib/DolRecomp/src/frontend/container/disc_extract.c:74`).
+No se declara versión mínima de Vulkan hasta medirla.

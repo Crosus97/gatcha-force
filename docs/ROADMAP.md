@@ -20,7 +20,8 @@ Estado: [x] hecho, [ ] pendiente.
 - [x] Con ventana llega a la pantalla de título (logos bien renderizados, 4:3).
 - [x] Averiguar por qué baja de 30 a unos 10 FPS: en WSL el único dispositivo Vulkan es
       llvmpipe (CPU); con Null la CPU emulada va unas 3 veces más rápido.
-- [ ] Medir el rendimiento con GPU real: `--graphics OGL` en WSL, Linux nativo o Windows.
+- [x] `--graphics OGL` en WSL: no arranca (`Failed to initialize video backend!`). Descartado.
+- [ ] Medir el rendimiento con GPU real en la Steam Deck.
 - [ ] Revisar los avisos de código automodificable (`docs/ANALISIS.md`).
       Decidir cuáles necesitan parche.
 
@@ -30,6 +31,29 @@ Estado: [x] hecho, [ ] pendiente.
       DolRecomp acepta un fichero MAP para nombrar funciones en la salida.
 - [ ] Documentar el formato de los contenedores AFS y de los ficheros que contienen.
       Referencia: proyecto NeoGF de Virtual World RE.
+
+## Fase 2b: distribución con RecompLauncher (Easy Setup)
+
+Objetivo: el launcher descarga la release, pide el disco del jugador, ejecuta prepare y juega.
+La release solo lleva herramientas. El módulo se construye en la máquina del jugador.
+
+- [x] Programa único `gatcha-force` (`src/gatcha-force/main.cpp`): `--prepare --game=<iso>
+      --data <dir>` extrae, recompila y compila el módulo; sin prepare, arranca el juego.
+      Genera `build.ninja` por su cuenta, sin cmake.
+- [x] `make dist`: release en `dist/gatcha-force` con solo herramientas (42 MB sin toolchain).
+- [x] Medir prepare de principio a fin (`docs/ANALISIS.md`).
+- [x] Borrador de `recomplauncher.json`.
+- [ ] Toolchain portable fijado por versión y hash (`tools/deps.json`): clang + lld del
+      release oficial de LLVM, ninja oficial y cabeceras de glibc. Probar si el `.so` se puede
+      enlazar sin crt ni stubs de libc (`-nostdlib`).
+- [ ] Portar `gen_module_tables.py` a C++ dentro de `gatcha-force` para no llevar Python.
+- [ ] Aceptar RVZ y GCZ: `dolrecomp extract` solo lee `.iso` y `.wbfs`.
+- [ ] Build de la release en el SDK de Steam Runtime sniper: `moderngekko-run` pide
+      GLIBC 2.38 y 45 bibliotecas del sistema.
+- [ ] Ruta de fuentes fija en `moderngekko-port` (`MODERNGEKKO_SOURCE_DIR`): no se usa en la
+      release, pero si se quiere volver a moderngekko-port hace falta un parche para upstream.
+- [ ] `keeps_copy`: recompilar desde `{data}/game` sin pedir otra vez el disco.
+- [ ] Empaquetar tarball y AppImage (`DEVELOPERS.md` de RecompLauncher) y probar en el launcher.
 
 ## Fase 3: Steam Deck
 

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Gatcha Force",
+  "repo": "Crosus97/gatcha-force",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your disc image of Gotcha Force (USA), disc ID GG4E08.",
+      "help": "A dump of your own GameCube disc: .iso, .rvz or .gcz.",
+      "formats": [{ "type": "file", "extensions": ["iso", "rvz", "gcz"] }],
+      "check": { "ids": ["GG4E08"] }
+    }
+  ],
+  "prepare": {
+    "program": ["gatcha-force"],
+    "args": ["--prepare", "--game={input:game}", "--data", "{data}"],
+    "label": "Recompiling the game from your disc",
+    "done": ["{data}/build/prepared.txt"]
+  },
+  "start": {
+    "program": ["gatcha-force"],
+    "args": ["--data", "{data}"]
+  },
+  "saves": ["{data}/user/GC"],
+  "system": {
+    "linux": { "glibc": "2.38" }
+  }
+}

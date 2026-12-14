@@ -43,7 +43,7 @@ WIT_STAMP := .git/.recomp-wit-stamp
 .DEFAULT_GOAL := help
 
 .PHONY: help all check tools dolrecomp moderngekko submodules wit extract recompile run \
-        llvm llvm-run clean clean-extracted clean-tools
+        llvm llvm-run clean clean-extracted clean-tools launcher dist
 
 help:
 	@echo "GCWIIRecomp-template"
@@ -172,6 +172,43 @@ llvm: recompile
 llvm-run: BACKEND=llvm
 llvm-run: run
 
+# --- Gatcha Force: programa único y release (solo herramientas) ---------------
+
+LAUNCHER_BIN := build/gatcha-force/gatcha-force
+DIST_DIR     := dist/gatcha-force
+MG_VENDOR    := $(MODERNGEKKO_DIR)/vendor/dolphin
+
+launcher: $(LAUNCHER_BIN)
+
+$(LAUNCHER_BIN): src/gatcha-force/main.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) -std=c++17 -O2 -Wall -Wextra -o $@ $<
+
+# Monta la release en dist/gatcha-force. Solo lleva herramientas: nada derivado
+# del DOL ni datos del juego. Los ficheros de module/ son los que abre la
+# compilación del módulo (medido con `ninja -t deps`, ver docs/ANALISIS.md).
+dist: launcher moderngekko
+	rm -rf $(DIST_DIR)
+	mkdir -p $(DIST_DIR)/bin $(DIST_DIR)/module/GXRuntime/include/core \
+		$(DIST_DIR)/module/GXRuntime/src/core $(DIST_DIR)/module/abi
+	cp $(LAUNCHER_BIN) $(DIST_DIR)/
+	cp $(MODERNGEKKO_BUILD)/moderngekko-run $(MODERNGEKKO_BUILD)/dolrecomp $(DIST_DIR)/bin/
+	cp -r $(MODERNGEKKO_BUILD)/Sys $(DIST_DIR)/bin/
+	cp $(MG_VENDOR)/module-template/module_export.c $(MG_VENDOR)/module-template/module.exports \
+		$(MG_VENDOR)/module-template/gen_module_tables.py $(DIST_DIR)/module/
+	cp $(MG_VENDOR)/GXRuntime/include/core/cpu.h $(MG_VENDOR)/GXRuntime/include/core/types.h \
+		$(DIST_DIR)/module/GXRuntime/include/core/
+	cp $(MG_VENDOR)/GXRuntime/src/core/cpu.c $(MG_VENDOR)/GXRuntime/src/core/cpu_exception.c \
+		$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter.c \
+		$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_float.c \
+		$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_integer.c \
+		$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_table.c \
+		$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_private.h \
+		$(DIST_DIR)/module/GXRuntime/src/core/
+	cp $(MG_VENDOR)/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompABI.h $(DIST_DIR)/module/abi/
+	cp recomplauncher.json $(DIST_DIR)/
+	@du -sh $(DIST_DIR)
+
 # --- cleanup -------------------------------------------------------------------
 
 clean-extracted:
@@ -181,3 +218,4 @@ clean-tools:
 	rm -rf $(DOLRECOMP_BUILD) $(MODERNGEKKO_BUILD)
 
 clean: clean-extracted clean-tools
+	rm -rf dist build/gatcha-force
