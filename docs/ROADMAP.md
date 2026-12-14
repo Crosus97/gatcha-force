@@ -78,10 +78,22 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 
 ## Fase 5: mejoras
 
+Todas se construyen solo a partir de la ISO del jugador (regla de `CLAUDE.md`).
+
 - [ ] Resolución interna alta: la escala el renderizador de Dolphin, sin FSR ni reescalado.
-- [ ] Panorámico real: 16:10 en la pantalla de la Deck, 16:9 en TV y monitor.
+- [ ] Panorámico real: 16:10 en la pantalla de la Deck, 16:9 en TV y monitor
+      ([#1](https://github.com/Crosus97/gatcha-force/issues/1)).
       Ajustar el aspecto de la cámara (HSD CObj) y recolocar el HUD en vez de estirarlo.
       Comprobar antes si el juego trae alguna opción de 16:9 propia.
+- [ ] Interfaz nítida en alta resolución: HUD, menús y texto
+      ([#3](https://github.com/Crosus97/gatcha-force/issues/3)). Primero documentar cómo se
+      dibujan; nada de assets del juego en el repo ni en la release.
+- [ ] Menú de ajustes propio, en RecompLauncher (`config` y `settings` de
+      `recomplauncher.json`) y dentro del juego
+      ([#2](https://github.com/Crosus97/gatcha-force/issues/2)).
+- [ ] Guardado moderno: sin pantallas de tarjeta de memoria, solo un icono propio mientras guarda
+      ([#4](https://github.com/Crosus97/gatcha-force/issues/4)). Primer paso: documentar
+      el flujo actual y las llamadas `CARD*` del SDK.
 - [ ] Framerate. Requiere entender primero el código de cámara y render.
 
 ## Pendiente de decidir
