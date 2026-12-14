@@ -103,11 +103,14 @@ def main():
             print("extrayendo LLVM (lee el .tar.xz entero)", flush=True)
             extract_tar(f, llvm["members"], out, llvm.get("strip_prefix", ""))
 
-    lic = llvm["license"]
-    blob = subprocess.run(["curl", "-fsSL", lic["url"]], check=True, capture_output=True).stdout
-    if hashlib.sha256(blob).hexdigest() != lic["sha256"]:
-        sys.exit("LICENSE.TXT de LLVM: sha256 no coincide")
-    (out / "LICENSE.TXT").write_bytes(blob)
+    # Licencias fijadas por hash: <deps>/toolchain/licenses/<pieza>.txt
+    (out / "licenses").mkdir(parents=True, exist_ok=True)
+    for name in ("llvm", "ninja"):
+        lic = deps[name]["license"]
+        blob = subprocess.run(["curl", "-fsSL", lic["url"]], check=True, capture_output=True).stdout
+        if hashlib.sha256(blob).hexdigest() != lic["sha256"]:
+            sys.exit(f"licencia de {name}: sha256 no coincide")
+        (out / "licenses" / f"{name}.txt").write_bytes(blob)
 
     ninja = deps["ninja"]
     with zipfile.ZipFile(download(ninja, downloads)) as z:

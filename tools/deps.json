@@ -25,7 +25,11 @@
     "sha256": "5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6",
     "members": [
       "ninja"
-    ]
+    ],
+    "license": {
+      "url": "https://raw.githubusercontent.com/ninja-build/ninja/v1.13.2/COPYING",
+      "sha256": "eb7e9ab9690124c5c9f42bdc81383d886a3dede26345b6ed15bbad7caf81f7ea"
+    }
   },
   "libc6_dev": {
     "comment": "Cabeceras de glibc 2.31 (Debian 11, la base de Steam Runtime sniper). Solo se usan las cabeceras: el módulo se enlaza sin libc.",

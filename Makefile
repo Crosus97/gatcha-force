@@ -196,7 +196,7 @@ dist: launcher moderngekko
 	cp $(MODERNGEKKO_BUILD)/moderngekko-run $(MODERNGEKKO_BUILD)/dolrecomp $(DIST_DIR)/bin/
 	cp -r $(MODERNGEKKO_BUILD)/Sys $(DIST_DIR)/bin/
 	cp $(MG_VENDOR)/module-template/module_export.c $(MG_VENDOR)/module-template/module.exports \
-		$(MG_VENDOR)/module-template/gen_module_tables.py $(DIST_DIR)/module/
+		$(DIST_DIR)/module/
 	cp $(MG_VENDOR)/GXRuntime/include/core/cpu.h $(MG_VENDOR)/GXRuntime/include/core/types.h \
 		$(DIST_DIR)/module/GXRuntime/include/core/
 	cp $(MG_VENDOR)/GXRuntime/src/core/cpu.c $(MG_VENDOR)/GXRuntime/src/core/cpu_exception.c \
@@ -207,7 +207,14 @@ dist: launcher moderngekko
 		$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_private.h \
 		$(DIST_DIR)/module/GXRuntime/src/core/
 	cp $(MG_VENDOR)/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompABI.h $(DIST_DIR)/module/abi/
-	cp recomplauncher.json packaging/check-system.sh $(DIST_DIR)/
+	cp recomplauncher.json packaging/check-system.sh packaging/THIRD-PARTY.md $(DIST_DIR)/
+	mkdir -p $(DIST_DIR)/licenses/Dolphin-LICENSES
+	cp LICENSE $(DIST_DIR)/licenses/GPL-3.0.txt
+	cp $(MODERNGEKKO_DIR)/LICENSE $(DIST_DIR)/licenses/ModernGekko-LICENSE.txt
+	cp $(DOLRECOMP_DIR)/LICENSE $(DIST_DIR)/licenses/DolRecomp-LICENSE.txt
+	cp $(MG_VENDOR)/COPYING $(DIST_DIR)/licenses/Dolphin-COPYING.txt
+	cp $(MG_VENDOR)/LICENSES/*.txt $(DIST_DIR)/licenses/Dolphin-LICENSES/
+	cp $(MG_VENDOR)/Externals/licenses.md $(DIST_DIR)/licenses/Dolphin-Externals-licenses.md
 	@# Toolchain recortado: binarios sin símbolos y solo las cabeceras que abre la
 	@# build del módulo (tools/toolchain-used.txt, medido con `ninja -t deps`).
 	@if [ -d $(TOOLCHAIN_DIR) ]; then \
@@ -215,13 +222,14 @@ dist: launcher moderngekko
 		cp -a $(TOOLCHAIN_DIR)/bin/clang $(TOOLCHAIN_DIR)/bin/ld.lld $(DIST_DIR)/toolchain/bin/ && \
 		for b in clang-23 lld ninja; do strip --strip-all -o $(DIST_DIR)/toolchain/bin/$$b $(TOOLCHAIN_DIR)/bin/$$b; done && \
 		tar -C $(TOOLCHAIN_DIR) -cf - -T tools/toolchain-used.txt | tar -C $(DIST_DIR)/toolchain -xf - && \
-		cp $(TOOLCHAIN_DIR)/LICENSE.TXT $(DIST_DIR)/toolchain/LLVM-LICENSE.TXT && \
-		cp $(TOOLCHAIN_DIR)/sysroot/usr/share/doc/libc6-dev/copyright $(DIST_DIR)/toolchain/glibc-COPYRIGHT; \
+		cp $(TOOLCHAIN_DIR)/licenses/llvm.txt $(DIST_DIR)/licenses/LLVM-LICENSE.txt && \
+		cp $(TOOLCHAIN_DIR)/licenses/ninja.txt $(DIST_DIR)/licenses/ninja-COPYING.txt && \
+		cp $(TOOLCHAIN_DIR)/sysroot/usr/share/doc/libc6-dev/copyright $(DIST_DIR)/licenses/glibc-COPYRIGHT.txt; \
 	else echo "aviso: sin toolchain ($(TOOLCHAIN_DIR)); ejecuta tools/fetch-toolchain.py"; fi
 	@du -sh $(DIST_DIR)
 
 # Tarball para probar en Linux / Steam Deck: dist/GatchaForce-<versión>-Linux-x64.tar.xz
-VERSION ?= 0.0.1
+VERSION ?= 0.0.2
 TARBALL := dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 
 tarball: dist

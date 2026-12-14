@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // gatcha-force: programa único de la release.
 //
 //   gatcha-force --prepare --game=<iso> --data <dir>   prepara el juego en <dir>
@@ -361,17 +362,63 @@ bool GenerateModuleTables(const fs::path& generated_h, const fs::path& smc_txt,
   return true;
 }
 
-std::string Quote(const std::string& s)
+// Tres contextos distintos al escribir build.ninja:
+//  - ShellQuote: un argumento para /bin/sh (ninja ejecuta `command` con sh -c).
+//    Comillas simples, y cada ' interior como '\''.
+//  - NinjaVar: el valor de una variable de ninja que acaba en un `command`.
+//    Solo hay que escapar $ como $$; espacios y : son literales ahí.
+//  - NinjaPath: una ruta en una línea `build`. $ como $$, espacio como "$ " y
+//    : como "$:".
+// $in y $out no se tocan: ninja los cita para el shell él solo.
+std::string ShellQuote(const std::string& s)
 {
-  // Escapado para build.ninja: $ , espacio y : se escapan con $.
+  const bool safe = !s.empty() && s.find_first_not_of(
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-+=/.,@%") == std::string::npos;
+  if (safe)
+    return s;
+  std::string out = "'";
+  for (char c : s)
+  {
+    if (c == '\'')
+      out += "'\\''";
+    else
+      out.push_back(c);
+  }
+  return out + "'";
+}
+
+std::string NinjaVar(const std::string& s)
+{
   std::string out;
   for (char c : s)
   {
+    if (c == '\n')
+      Fail("Ruta con salto de línea: no se puede usar.");
+    if (c == '$')
+      out.push_back('$');
+    out.push_back(c);
+  }
+  return out;
+}
+
+std::string NinjaPath(const std::string& s)
+{
+  std::string out;
+  for (char c : s)
+  {
+    if (c == '\n')
+      Fail("Ruta con salto de línea: no se puede usar.");
     if (c == '$' || c == ' ' || c == ':')
       out.push_back('$');
     out.push_back(c);
   }
   return out;
+}
+
+// Un argumento de compilador dentro del valor de una variable de ninja.
+std::string Arg(const std::string& a)
+{
+  return " " + NinjaVar(ShellQuote(a));
 }
 
 struct Options
@@ -524,18 +571,18 @@ int Prepare(const Options& o)
   // cargar el módulo, que ya las tiene cargadas.
   std::string clang_flags;
   if (is_clang && fs::is_directory(sysroot))
-    clang_flags += " --sysroot=" + Quote(sysroot.string());
+    clang_flags += Arg("--sysroot=" + sysroot.string());
   const std::string lto_flag = (is_clang && lto) ? " -flto=thin" : "";
   std::ofstream ninja(build / "build.ninja");
   ninja << "# Generado por gatcha-force --prepare\n"
-        << "cc = " << Quote(cc) << "\n"
+        << "cc =" << Arg(cc) << "\n"
         << "cflags = -O2 -std=gnu11 -fPIC -fvisibility=hidden -ffp-contract=off -fno-fast-math"
         << clang_flags << lto_flag << " -DNDEBUG"
-        << " -DMODULE_GAME_ID=\\\"" << kDiscId << "\\\""
-        << " -DDOLRECOMP_CPU_HEADER=\\\"core/cpu.h\\\"" << (v3 ? " -DDOLRECOMP_MODULE_HAVE_X86_64_V3=1" : "")
-        << " -I" << Quote(gen.string()) << " -I" << Quote((mod_src / "GXRuntime/include").string())
-        << " -I" << Quote((mod_src / "abi").string()) << " -I" << Quote(build.string()) << "\n"
-        << "ldflags = -shared -Wl,--version-script=" << Quote((mod_src / "module.exports").string())
+        << Arg(std::string("-DMODULE_GAME_ID=\"") + kDiscId + "\"")
+        << Arg("-DDOLRECOMP_CPU_HEADER=\"core/cpu.h\"") << (v3 ? " -DDOLRECOMP_MODULE_HAVE_X86_64_V3=1" : "")
+        << Arg("-I" + gen.string()) << Arg("-I" + (mod_src / "GXRuntime/include").string())
+        << Arg("-I" + (mod_src / "abi").string()) << Arg("-I" + build.string()) << "\n"
+        << "ldflags = -shared" << Arg("-Wl,--version-script=" + (mod_src / "module.exports").string())
         << " -Wl,-soname," << kModuleName
         << (is_clang ? " -fuse-ld=lld -nostdlib" + clang_flags + lto_flag : std::string()) << "\n"
         << "libs = " << (is_clang ? "" : "-lm") << "\n"
@@ -547,8 +594,9 @@ int Prepare(const Options& o)
   for (size_t i = 0; i < sources.size(); ++i)
   {
     const std::string obj = "obj/" + std::to_string(i) + "_" + sources[i].stem().string() + ".o";
-    ninja << "build " << Quote(obj) << ": cc " << Quote(sources[i].string()) << " | module_tables.inc\n";
-    objs += " " + Quote(obj);
+    ninja << "build " << NinjaPath(obj) << ": cc " << NinjaPath(sources[i].string())
+          << " | module_tables.inc\n";
+    objs += " " + NinjaPath(obj);
   }
   ninja << "build " << kModuleName << ".tmp: link" << objs << "\n";
   ninja.close();

@@ -50,6 +50,10 @@ ver `docs/ROADMAP.md`.
 
 ## Licencia
 
-DolRecomp y ModernGekko son GPL-3.0 (ModernGekko, GPL-3.0-or-later por derivar de Dolphin).
+El código propio de Gatcha Force se distribuye bajo GPL-3.0-or-later (`LICENSE`).
+DolRecomp y ModernGekko son GPL-3.0 (ModernGekko, GPL-3.0-or-later por derivar de Dolphin),
+y el núcleo de Dolphin que incluye ModernGekko es GPL-2.0-or-later.
 Cualquier binario que se distribuya enlazado con ModernGekko queda sujeto a la GPL-3.0.
+Las releases llevan las licencias de todo lo que redistribuyen en `licenses/` y el resumen
+en `THIRD-PARTY.md`.
 *Gotcha Force* es propiedad de Capcom.

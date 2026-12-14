@@ -563,3 +563,79 @@ ni `src/` de ModernGekko usan el `AutoUpdateChecker` de Dolphin. En el binario s
 clave de configuración `MAIN_AUTOUPDATE_UPDATE_TRACK` y la URL de NUS de la actualización
 de sistema de la Wii emulada, que solo se usa desde su menú. `gatcha-force` no tiene
 código de red.
+
+## Fallo en la Deck: ruta de instalación con espacios (0.0.1 → 0.0.2)
+
+Al instalar 0.0.1 desde RecompLauncher en la Deck, en
+`/home/deck/Games/Recomp Library/gh-crosus97-gatcha-force/`, `prepare` falla (salida que
+aportó quien hizo la prueba):
+
+```
+FAILED: [code=127] obj/6_cpu_interpreter_integer.o
+/home/deck/Games/Recomp Library/gh-crosus97-gatcha-force/toolchain/bin/clang -O2 ... --sysroot=/home/deck/Games/Recomp Library/.../toolchain/sysroot ...
+/bin/sh: line 1: /home/deck/Games/Recomp: No such file or directory
+```
+
+Causa: `gatcha-force` escribía las variables `cc`, `cflags` y `ldflags` de `build.ninja`
+con el escape de rutas de ninja (`$ `). En el valor de una variable, `$ ` es un espacio
+literal, y ninja ejecuta `command` con `/bin/sh -c`, que parte la ruta en dos.
+
+Arreglo (`src/gatcha-force/main.cpp`), con tres escapes según el contexto:
+
+- `ShellQuote`: cada argumento con ruta va entre comillas simples para `sh`, y cada `'`
+  interior como `'\''`.
+- `NinjaVar`: en el valor de una variable solo se escapa `$` como `$$`.
+- `NinjaPath`: en las líneas `build`, `$` como `$$`, espacio como `$ ` y `:` como `$:`.
+- `$in` y `$out` los cita ninja por su cuenta.
+
+Resultado en una instalación en `/tmp/Prueba Recomp Library/Gatcha's Fórce/`:
+
+```
+cc = '/tmp/Prueba Recomp Library/Gatcha'\''s Fórce/toolchain/bin/clang'
+build obj/1_cpu.o: cc /tmp/Prueba$ Recomp$ Library/Gatcha's$ Fórce/module/GXRuntime/src/core/cpu.c | module_tables.inc
+```
+
+Otros sitios que lanzan procesos:
+
+- `gatcha-force` lanza DolRecomp, ninja y `moderngekko-run` con `execvp` y un vector de
+  argumentos, sin pasar por el shell.
+- DolRecomp extrae los discos de GameCube de forma nativa
+  (`extract_gamecube_iso_native`, `lib/DolRecomp/src/frontend/container/disc_extract.c:769`).
+  Solo usa `system()` con el puente `wit` para Wii, y ahí cita los argumentos (`quote_arg`).
+- `lib/ModernGekko/src` y `tools/moderngekko_run.cpp` no usan `system` ni `popen`.
+- `check-system.sh` cita `"$0"` y `"$b"`.
+
+Prueba de regresión con la tarball 0.0.2, descomprimida con su contenido directamente en
+`/tmp/Prueba Recomp Library/Gatcha's Fórce/` (como hace RecompLauncher) y con el ISO
+enlazado como `Mi copia's (USA).iso`:
+
+- `check-system.sh`: `Todo carga`.
+- `gatcha-force --prepare "--game=<instalación>/Mi copia's (USA).iso" --data <instalación>/recompdata`:
+  `progress 1.000 Listo en 481 s`, exit 0. Una segunda ejecución da `progress 1.000 Already built`.
+- Arranque solo con `RECOMPLAUNCHER_DATA=<instalación>/recompdata`, con `HOME` y `XDG_*` falsos:
+  `module loaded: /tmp/Prueba Recomp Library/Gatcha's Fórce/recompdata/build/gGG4E08_recomp.so`,
+  `fallback=0`, `smc_failed=0`. Fuera de `{data}` solo `pulse/cookie`.
+
+### Licencias en la release (0.0.2)
+
+- Repo: `LICENSE` con el texto GPL-3.0 (el mismo fichero que `lib/ModernGekko/LICENSE`, sha256
+  `3972dc97…`); el README y `main.cpp` declaran GPL-3.0-or-later.
+- Tarball: `THIRD-PARTY.md` (componente, ficheros, licencia, texto y fuente) y `licenses/`:
+  `GPL-3.0.txt`, `ModernGekko-LICENSE.txt`, `DolRecomp-LICENSE.txt`, `Dolphin-COPYING.txt`,
+  `Dolphin-LICENSES/` (GPL-2.0-or-later, BSD-3-Clause, MIT, CC0-1.0),
+  `Dolphin-Externals-licenses.md`, `LLVM-LICENSE.txt`, `ninja-COPYING.txt` (fijado en
+  `tools/deps.json`, sha256 `eb7e9ab9…`) y `glibc-COPYRIGHT.txt`.
+- Se quita `module/gen_module_tables.py`: no se usa desde el port a C++.
+
+Revisión de `GatchaForce-0.0.2-Linux-x64.tar.xz` (sha256 `1b49136e…`, 104.850.656 bytes,
+2972 entradas):
+
+- Ningún nombre de dato del juego ni de código generado.
+- 0 coincidencias de sha1 con los 8 ficheros de `extracted/Gotcha-Force-USA`.
+- 0 de 21 fragmentos de 64 bytes del código de `main.dol`.
+
+Regla de la ISO (CLAUDE.md, commit `9a81d79`): la release no lleva BIOS ni IPL. En `bin/Sys/GC`
+van las fuentes libres de Dolphin (basadas en Droid Sans, Apache-2.0, según
+`Data/Sys/GC/font-licenses.txt`) y la "free DSP ROM made by the Dolphin Team"
+(`Source/Core/Core/DSP/DSPCore.cpp:77-92`). El arranque es HLE (`Faking GC BS2...` en el log).
+Las dos cosas están en `THIRD-PARTY.md`.

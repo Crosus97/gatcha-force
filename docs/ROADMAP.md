@@ -51,6 +51,9 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 - [ ] Evitar que `chunk_0161` (256 s con clang) quede para el final de la build.
 - [x] Escrituras: todo en `{data}`; la caché de shaders de Mesa, con `MESA_SHADER_CACHE_DIR`.
       Sin autoactualización.
+- [x] Release 0.0.1 en GitHub (`v0.0.1`).
+- [x] 0.0.2: rutas de instalación con espacios, acentos y comillas (fallaba en la Deck desde
+      RecompLauncher); licencias en el repo (GPL-3.0-or-later) y en la release.
 - [ ] Prueba en la Steam Deck (`docs/PRUEBA-STEAMDECK.md`): tiempo de prepare, FPS, audio.
 - [ ] Aceptar RVZ y GCZ (más adelante): `dolrecomp extract` solo lee `.iso` y `.wbfs`.
 - [ ] Build de la release en el SDK de Steam Runtime sniper
@@ -83,4 +86,4 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 
 ## Pendiente de decidir
 
-- [ ] Licencia del repositorio. Si se distribuyen binarios, GPL-3.0 por ModernGekko.
+- [x] Licencia del repositorio: GPL-3.0-or-later (`LICENSE`).
