@@ -10,8 +10,15 @@ Estado: [x] hecho, [ ] pendiente.
 
 ## Fase 1: primer arranque
 
-- [ ] `make check` y `make tools` en la máquina de desarrollo.
-- [ ] `make run` con el backend C y anotar hasta dónde llega.
+- [x] `make check` y `make tools` en la máquina de desarrollo (WSL2, Ubuntu 24.04).
+- [x] `make recompile` y `make run` con el backend C; anotado hasta dónde llega
+      (`docs/ANALISIS.md`, "Primer arranque").
+- [ ] `--headless` se cae en ImGui si no se pasa `--graphics Null`. Decidir si se
+      documenta como parche para upstream.
+- [ ] Averiguar qué lee el juego en el hueco 0x003D9960-0x26B49800 del disco, fuera del FST,
+      y si ModernGekko lo sirve bien arrancando desde `extracted/`.
+- [x] Con ventana llega a la pantalla de título (logos bien renderizados, 4:3).
+- [ ] Averiguar por qué baja de 30 a unos 10 FPS con el audio entrecortado.
 - [ ] Revisar los avisos de código automodificable (`docs/ANALISIS.md`).
       Decidir cuáles necesitan parche.
 

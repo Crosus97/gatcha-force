@@ -85,3 +85,139 @@ No indica que el juego genere código en tiempo de ejecución, pero hay que revi
 Rangos destacados: 0x800C2DDC-0x800C2EDC y 0x80174DA0-0x80174E7C.
 
 Esta prueba solo cubre la CPU. Todavía no se ha probado el pipeline completo con ModernGekko.
+
+## Primer arranque (fase 1)
+
+Fecha: 14/12/2026. WSL2 con Ubuntu 24.04 (kernel 6.18.58.1-microsoft-standard-WSL2),
+GCC 13.3.0, CMake 3.28.3. Submódulos: DolRecomp `1bec355`, ModernGekko `edd460a`.
+
+### Build
+
+`tools/verify-iso.sh "iso/Gotcha Force (USA).iso"` → `OK: GG4E08 rev 0, SHA-1 coincide`.
+
+`make check` → `Build requirements satisfied.` No hubo que instalar paquetes.
+
+`make tools` termina sin errores (1636/1636). CMake no encuentra pugixml, LZO, SFML,
+MBEDTLS, CURL ni HIDAPI en el sistema (`Could NOT find ...`), pero no se detiene.
+Mensaje que suena a fallo y no lo es (sale de `ScmRevGen.cmake` de Dolphin al calcular la
+versión desde git):
+
+```
+fatal: bad revision '^master'
+```
+
+`make recompile ISO="iso/Gotcha Force (USA).iso"` extrae el disco a
+`extracted/Gotcha-Force-USA/` y genera `build/modules/GG4E08/<hash>/gGG4E08_recomp.so`
+(181/181). DolRecomp da las mismas cifras que en la fase 0: T0 `2360 decoded, 719 known,
+1641 embedded data, 0 unknown`; T1 `699104 decoded, 699097 known, 7 embedded data,
+0 unknown`; `module_tables.inc: 2 code ranges, 604 smc ranges, 172 chunk ranges`.
+
+### Error: `--headless` se cae en ImGui
+
+```
+make run GAME=Gotcha-Force-USA RUN_ARGS="--headless"
+```
+
+```
+[staticrecomp] core init
+[staticrecomp] module loaded: build/modules/GG4E08/<hash>/gGG4E08_recomp.so entry=0x80003154
+An error occurred.
+
+  Condition: GImGui != __null && "No current context. Did you call ImGui::CreateContext() and ImGui::SetCurrentContext() ?"
+  File: .../lib/ModernGekko/vendor/dolphin/Externals/imgui/imgui/imgui.cpp
+  Line: 4985
+  Function: GetIO
+
+Ignore and continue?
+Illegal instruction (core dumped)
+make: *** [Makefile:167: run] Error 1
+```
+
+En el código: `lib/ModernGekko/tools/moderngekko_run.cpp:249-250` rellena el backend
+de vídeo con el de `config.ini` (`backend=Vulkan` en `~/.local/share/moderngekko/config.ini`)
+cuando no se pasa `--graphics`. Por eso nunca se llega a la rama de
+`src/runtime/dolphin_runtime.cpp:661-664`, que elige `Null` en modo headless.
+`--headless` acaba arrancando Vulkan sin ventana.
+
+Forzando el backend Null no se cae:
+
+```
+make run GAME=Gotcha-Force-USA RUN_ARGS="--headless --graphics Null"
+```
+
+Sigue ejecutando hasta que lo corta `timeout -s INT 120` (exit 124). Estadísticas al cerrar:
+
+```
+[staticrecomp] shutdown: native=495944013 fallback=0 native_exc=102833 hook_fb=35968877 smc_failed=0 verifications=112 reverify_events=5 bursts=5778224 cycles=41396884229
+```
+
+No está demostrado que ImGui falle por la combinación Vulkan + headless: falta una traza
+(gdb no está instalado). Solución sin tocar `lib/`: pasar `--graphics Null`. Pendiente
+decidir si se documenta como parche para upstream.
+
+### Hasta dónde llega (headless, backend Null)
+
+Log de Dolphin activado con un `Config/Logger.ini` en un `--user-dir` aparte
+(`OSREPORT`, `OSREPORT_HLE`, `BOOT`, `DVD`, `VI`, `Verbosity = 4`):
+
+```
+make run GAME=Gotcha-Force-USA RUN_ARGS="--headless --graphics Null --user-dir <dir>"
+```
+
+1. Boot HLE del BS2 y apploader (`This Apploader built Apr 17 2003 12:46:20`); se cargan
+   las 8 secciones del DOL en las direcciones de la tabla de arriba.
+2. Arranca el Dolphin OS: `Console Type : Development HW3 (10000006)`, `Memory 24 MB`,
+   `Arena : 0x8044d540 - 0x817fffa0`, y las cabeceras de los módulos del SDK
+   (EXI, SI, OS, DVD, GX, VI, PAD, CARD, DSP, AI, AR, ARQ, AX), todos `0x2301`.
+3. Lecturas de DVD (105 en 60 s): 9 de 0x800 bytes desde `0x1b6a0000`, la zona de
+   `opening.bnr` (`0x003d8000`), después `0x02429000` y siguientes, y a partir de ahí lecturas
+   de `0xC000` bytes, más o menos una por segundo, hasta `0x22512800` (segundo 33).
+   Después no hay más lecturas hasta el corte del segundo 60.
+4. El juego no imprime ningún OSReport propio aparte del SDK.
+
+No se puede confirmar con el log si entra en el bucle principal. Los mensajes de VI son
+de nivel debug y en el build Release no se imprimen ni con `Verbosity = 5`.
+
+### Lecturas fuera del FST
+
+Offsets de los ficheros del FST (desde `extracted/Gotcha-Force-USA/sys/fst.bin`):
+
+| Fichero | Rango en disco |
+|---|---|
+| `opening.bnr` | 0x003D8000-0x003D9960 |
+| `poq_adx_usa.afs` | 0x26B49800-0x3BD98800 |
+| `afs_data.afs` | 0x3BD98800-0x57058000 |
+
+Casi todas las lecturas del arranque (`0x02429000`, `0x1b6a0000`, `0x224fa800`...) caen en
+el hueco 0x003D9960-0x26B49800 (unos 620 MB), al que no apunta ningún fichero del FST.
+En el ISO ese hueco no está vacío: 616 de 616 muestras (una por MiB) tienen bytes no nulos,
+y en los offsets leídos los datos no tienen cabecera reconocible. Las lecturas
+desde `0x003d9960` hasta `0x003de000` también se salen del final de `opening.bnr`.
+
+Queda sin resolver si el hueco son datos del juego (direccionados por offset absoluto)
+o relleno del disco, y qué devuelve ModernGekko al leer ahí arrancando desde el
+directorio extraído en vez de desde el ISO. Si el juego necesita esos datos y el disco
+virtual que monta desde `extracted/` no los contiene, este sería el primer bloqueo real.
+
+### Con ventana
+
+```
+make run GAME=Gotcha-Force-USA RUN_ARGS="--user-dir <dir>"
+```
+
+Backend Vulkan sobre WSLg (X11, `XRRExtension-Version 1.6`), audio `Pulse`. Llega a los
+mismos OSReport del SDK y aguanta 90 s sin caerse hasta el corte (exit 124):
+
+```
+[staticrecomp] shutdown: native=127433382 fallback=0 native_exc=33415 hook_fb=14716166 smc_failed=0 verifications=82 reverify_events=2 bursts=1616937 cycles=13751682093
+```
+
+No hay herramienta de captura en el entorno. Lo que muestra la ventana lo comprobó a ojo
+quien hizo la prueba:
+
+- Llega a la pantalla de título. Los logos de Capcom y de Gotcha Force se ven bien, en 4:3
+  con bandas negras a los lados.
+- El título de la ventana marca 30.6 FPS al principio. Después baja a unos 10 FPS y el
+  audio se entrecorta.
+
+Llegar a la pantalla de título implica que el juego sí entra en su bucle principal.
