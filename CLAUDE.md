@@ -6,6 +6,14 @@ es el runtime (núcleo derivado de Dolphin).
 
 ## Reglas
 
+- **Regla indiscutible: todo se tiene que poder hacer solo con la ISO de Gotcha Force del jugador.**
+  El juego, sus datos y cualquier mejora (panorámico, interfaz, texturas, audio) se generan en la
+  máquina del jugador a partir de su propia ISO `GG4E08`. No se depende de ningún otro dato de
+  juego: ni BIOS o IPL de GameCube, ni ficheros de otros juegos o versiones, ni packs de texturas,
+  audio o vídeo de terceros, ni nada descargado que derive del juego. Lo único que se puede
+  descargar o incluir en la release son herramientas propias o de terceros con licencia libre.
+  Una función que no se pueda construir a partir de la ISO no entra en el proyecto.
+
 - El proyecto se llama Gatcha Force. El juego original se sigue llamando Gotcha Force
   en la documentación técnica (ID de disco, análisis).
 

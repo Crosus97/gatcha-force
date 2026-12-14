@@ -8,6 +8,10 @@ Port nativo no oficial de *Gotcha Force* (Capcom, GameCube, 2003) a PC mediante 
 El repositorio no contiene ningún dato del juego. Hace falta un dump propio del disco
 (`GG4E08`, versión USA, revisión 0).
 
+Ese ISO es lo único que necesita el proyecto. Todo, incluidas las mejoras (panorámico,
+interfaz, ajustes), se construye en tu máquina a partir de él: no hace falta BIOS de GameCube,
+ni ficheros de otros juegos, ni packs de texturas o audio de terceros.
+
 ## Cómo funciona
 
 1. [DolRecomp](https://github.com/ExpansionPak/DolRecomp) traduce el código PowerPC de `main.dol` a C.
