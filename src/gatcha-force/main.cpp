@@ -3,6 +3,7 @@
 //
 //   gatcha-force --prepare --game=<iso> --data <dir>   prepara el juego en <dir>
 //   gatcha-force [--data <dir>] [args de moderngekko-run...]   arranca el juego
+//   gatcha-force --input-test [--data <dir>]           prueba de mandos
 //
 // prepare extrae el disco del jugador, recompila main.dol con DolRecomp y
 // compila el módulo nativo, todo en <dir>. Imprime "progress <0-1> <texto>"
@@ -31,6 +32,8 @@
 #include <string>
 #include <thread>
 #include <vector>
+
+#include "pad.hpp"
 
 namespace fs = std::filesystem;
 
@@ -424,6 +427,7 @@ std::string Arg(const std::string& a)
 struct Options
 {
   bool prepare = false;
+  bool input_test = false;
   fs::path game;
   fs::path data;
   std::vector<std::string> passthrough;
@@ -444,6 +448,8 @@ Options ParseArgs(int argc, char** argv)
     };
     if (a == "--prepare")
       o.prepare = true;
+    else if (a == "--input-test")
+      o.input_test = true;
     else if (auto v = value("--game"))
       o.game = *v;
     else if (auto v = value("--data"))
@@ -655,6 +661,16 @@ int Play(const Options& o)
   const fs::path mesa_cache = data / "cache";
   fs::create_directories(mesa_cache);
   setenv("MESA_SHADER_CACHE_DIR", mesa_cache.c_str(), 0);
+
+  // Mandos y modo de ventana. Lo que se decide aquí va a stderr y a
+  // {data}/logs/gatcha-force.log (se reescribe en cada arranque).
+  fs::create_directories(data / "logs");
+  std::ofstream log_file(data / "logs/gatcha-force.log", std::ios::trunc);
+  gatcha::PrepareControllers(data / "user", [&](const std::string& line) {
+    std::fprintf(stderr, "gatcha-force: %s\n", line.c_str());
+    log_file << line << '\n';
+  });
+  log_file.close();
   std::vector<std::string> argv = {Tool("moderngekko-run"), "--game", (data / "game").string(),
                                    "--module", module.string(), "--user-dir",
                                    (data / "user").string()};
@@ -683,5 +699,7 @@ int main(int argc, char** argv)
     return 0;
   }
   const Options o = ParseArgs(argc, argv);
+  if (o.input_test)
+    return gatcha::InputTest(o.data.empty() ? fs::path() : fs::absolute(o.data) / "user");
   return o.prepare ? Prepare(o) : Play(o);
 }

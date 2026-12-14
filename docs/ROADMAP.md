@@ -66,8 +66,16 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 
 ## Fase 3: Steam Deck
 
-- [ ] `GCPadNew.ini` con el mando de la Steam Deck.
-      ModernGekko lo lee de `~/.local/share/moderngekko/Config/` y no lo crea por sí solo.
+- [x] `GCPadNew.ini` por defecto: `gatcha-force` lo genera en `{data}/user/Config` con el
+      generador de ModernGekko para el mando SDL conectado (0.0.3, #5 parte 1).
+- [x] Salir con el mando: View/Back + LB mantenidos 1 s (parche
+      `patches/ModernGekko/0001-exit-hotkey.patch`).
+- [x] Pantalla completa con `RECOMPLAUNCHER_MODE=bigpicture`, ventana con `desktop`.
+- [x] `gatcha-force --input-test`.
+- [ ] Probar en la Deck: `--input-test`, jugar en Konsole y desde RecompLauncher
+      (`docs/PRUEBA-STEAMDECK.md`). Incluye la ventana LOAD que no aceptaba con A en la 0.0.2.
+- [ ] Un mando distinto conectado con el juego abierto no se asigna hasta reiniciar.
+- [ ] Varios mandos: de momento solo el puerto 1.
 - [ ] Build Linux x86_64 que arranque en el modo escritorio de la Deck.
 - [ ] Lanzarlo desde el modo juego como juego no-Steam.
 - [ ] Decidir cómo empaquetar las dependencias (formato por decidir).
@@ -95,6 +103,14 @@ Todas se construyen solo a partir de la ISO del jugador (regla de `CLAUDE.md`).
       ([#4](https://github.com/Crosus97/gatcha-force/issues/4)). Primer paso: documentar
       el flujo actual y las llamadas `CARD*` del SDK.
 - [ ] Framerate. Requiere entender primero el código de cámara y render.
+- [ ] Mandos ([#5](https://github.com/Crosus97/gatcha-force/issues/5)), parte 2: iconos
+      según el mando. Investigado (`docs/ANALISIS.md`, "Iconos de botones"): atlas de
+      128×128 C8 en las entradas 2498 y 2499 de `afs_data.afs`, con el pulsado como cambio de
+      sprite. Falta: el HUD de combate, ver en pantalla una sustitución de textura y decidir
+      cómo se generan los iconos nuevos en `prepare`.
+- [ ] Reasignar botones desde los ajustes (#5 parte 1 y #2).
+- [x] Tabla de controles del juego en `docs/ANALISIS.md`, con lo verificado.
+- [ ] Completar la tabla jugando: Y, Z, L, R, stick C y el combate.
 
 ## Pendiente de decidir
 

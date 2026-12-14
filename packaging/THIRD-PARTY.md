@@ -12,7 +12,8 @@ Los textos completos de las licencias están en `licenses/`.
 | Componente | Ficheros | Licencia | Texto | Código fuente |
 |---|---|---|---|---|
 | Gatcha Force | `gatcha-force`, `check-system.sh`, `recomplauncher.json` | GPL-3.0-or-later | `licenses/GPL-3.0.txt` | https://github.com/Crosus97/gatcha-force (tag de esta versión) |
-| ModernGekko | `bin/moderngekko-run`, `module/` | GPL-3.0 | `licenses/ModernGekko-LICENSE.txt` | https://github.com/ExpansionPak/ModernGekko, submódulo `lib/ModernGekko` del tag |
+| ModernGekko | `bin/moderngekko-run`, `module/`; en `gatcha-force`, su generador de perfiles de mando (`tools/frontend_config.cpp`) | GPL-3.0 | `licenses/ModernGekko-LICENSE.txt` | https://github.com/ExpansionPak/ModernGekko, submódulo `lib/ModernGekko` del tag, con los parches de `patches/ModernGekko/` |
+| SDL 3.4.4 y libusb (las de `Externals` de Dolphin), enlazadas en `gatcha-force` para detectar mandos y para `--input-test` | `gatcha-force` | SDL: zlib; libusb: LGPL-2.1-or-later | `licenses/SDL-LICENSE.txt`, `licenses/libusb-COPYING.txt` | `lib/ModernGekko/vendor/dolphin/Externals/SDL`, `.../Externals/libusb` |
 | Dolphin (núcleo dentro de ModernGekko) | `bin/moderngekko-run`, `bin/Sys/`, `module/GXRuntime`, `module/abi` | GPL-2.0-or-later; algunas partes BSD-3-Clause, MIT o CC0-1.0 | `licenses/Dolphin-COPYING.txt`, `licenses/Dolphin-LICENSES/` | `lib/ModernGekko/vendor/dolphin` |
 | Bibliotecas externas de Dolphin enlazadas en `moderngekko-run` (SDL, zlib-ng, fmt, imgui, glslang, etc.) | `bin/moderngekko-run` | Varias, listadas por Dolphin | `licenses/Dolphin-Externals-licenses.md` | `lib/ModernGekko/vendor/dolphin/Externals` |
 | Fuentes de GameCube de Dolphin (basadas en Droid Sans) | `bin/Sys/GC/font_western.bin`, `bin/Sys/GC/font_japanese.bin` | Apache-2.0 | `bin/Sys/GC/font-licenses.txt` | `lib/ModernGekko/vendor/dolphin/Data/Sys/GC` |

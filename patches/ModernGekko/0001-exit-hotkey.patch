@@ -1,0 +1,52 @@
+diff --git a/src/runtime/dolphin_runtime.cpp b/src/runtime/dolphin_runtime.cpp
+index f9b5405..7e2ff27 100644
+--- a/src/runtime/dolphin_runtime.cpp
++++ b/src/runtime/dolphin_runtime.cpp
+@@ -10,6 +10,7 @@
+ #include "Core/Config/MainSettings.h"
+ #include "Core/Core.h"
+ #include "Core/HW/GBACore.h"
++#include "Core/HotkeyManager.h"
+ #include "Core/HW/Memmap.h"
+ #include "Core/Host.h"
+ #include "Core/NetPlay/NetPlayClient.h"
+@@ -813,7 +814,39 @@ RuntimeRunResult Runtime::Run() {
+       }
+     });
+   }
++  // The NoGUI platforms only handle keyboard shortcuts, so a controller player
++  // could not quit. Poll Dolphin's "Exit" hotkey (Hotkeys.ini, General/Exit)
++  // like DolphinQt's HotkeyScheduler does, behind the same focus gate as the
++  // game's input, and stop once it has been held for a second.
++  std::jthread hotkey_thread;
++  if (!m_impl->config.headless) {
++    hotkey_thread = std::jthread([this](std::stop_token stop_token) {
++      using Clock = std::chrono::steady_clock;
++      std::optional<Clock::time_point> pressed_since;
++      while (!stop_token.stop_requested()) {
++        Core::UpdateInputGate(
++            !Config::Get(Config::MAIN_INPUT_BACKGROUND_INPUT));
++        HotkeyManagerEmu::GetStatus(false);
++        if (HotkeyManagerEmu::IsEnabled() &&
++            HotkeyManagerEmu::IsPressed(HK_EXIT, true)) {
++          if (!pressed_since)
++            pressed_since = Clock::now();
++          if (Clock::now() - *pressed_since >= std::chrono::seconds(1)) {
++            std::fprintf(stderr, "exit hotkey held: stopping\n");
++            RequestStop();
++            return;
++          }
++        } else {
++          pressed_since.reset();
++        }
++        std::this_thread::sleep_for(std::chrono::milliseconds(16));
++      }
++    });
++  }
+   m_impl->platform->MainLoop();
++  hotkey_thread.request_stop();
++  if (hotkey_thread.joinable())
++    hotkey_thread.join();
+   title_thread.request_stop();
+   if (title_thread.joinable())
+     title_thread.join();

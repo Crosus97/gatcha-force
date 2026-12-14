@@ -639,3 +639,256 @@ van las fuentes libres de Dolphin (basadas en Droid Sans, Apache-2.0, según
 `Data/Sys/GC/font-licenses.txt`) y la "free DSP ROM made by the Dolphin Team"
 (`Source/Core/Core/DSP/DSPCore.cpp:77-92`). El arranque es HLE (`Faking GC BS2...` en el log).
 Las dos cosas están en `THIRD-PARTY.md`.
+
+## Mandos (0.0.3, issue #5 parte 1)
+
+Fecha: 14/12/2026. Submódulos: ModernGekko `edd460a` (más `patches/ModernGekko/`), SDL 3.4.4
+(`vendor/dolphin/Externals/SDL`, `release-3.4.4`).
+
+### Perfil por defecto
+
+`gatcha-force` (`src/gatcha-force/pad.cpp`) enlaza el generador de ModernGekko
+(`lib/ModernGekko/tools/frontend_config.cpp`, el "GameCube profile" de su lanzador) y el SDL3
+estático que compila ModernGekko. Antes de arrancar el juego, en `{data}/user`:
+
+1. Abre SDL solo para enumerar los mandos, con las mismas hints que el backend SDL de Dolphin
+   (`InputCommon/ControllerInterface/SDL/SDL.cpp`), y lo cierra antes de lanzar el juego.
+   Nombra cada mando como Dolphin: `SDL/<n>/<nombre>`, con `n` contando los dispositivos con
+   el mismo nombre.
+2. `Config/GCPadNew.ini`: si no existe o no tiene `Device`, lo genera para el primer gamepad.
+   Si existe, lo escribió `gatcha-force` y su mando no está conectado pero hay otro, lo
+   regenera. Si lo ha editado el jugador, no lo toca.
+3. `Config/Hotkeys.ini`: el atajo de salida en el mismo dispositivo (ver abajo).
+4. `config.ini` de ModernGekko: `controller=` y `fullscreen` según `RECOMPLAUNCHER_MODE`.
+5. Lo que decide va a stderr y a `{data}/logs/gatcha-force.log`.
+
+Qué ficheros escribió `gatcha-force` se guarda en `Config/gatcha-force-pad.txt` con el
+FNV-1a de sus asignaciones (`[sección]clave=valor`). Dolphin reescribe `GCPadNew.ini` al
+arrancar y quita las secciones vacías `[GCPad2]`-`[GCPad4]` (comprobado con `diff` antes y
+después de una partida), y además crea `GCPadNew.ini` y `Hotkeys.ini` vacíos (0 bytes) si no
+existen. Por eso el hash ignora las secciones vacías y un fichero sin `Device` cuenta como
+inexistente.
+
+Hacía falta compilar ModernGekko con `-DMODERNGEKKO_GAMECUBE_CONTROLLERS=ON`: estaba en `OFF`
+(`build/CMakeCache.txt`), y con eso su generador escribe `WiimoteNew.ini` (perfil de Wiimote).
+El Makefile ya lo pasa.
+
+Asignación (la del generador, que coincide con la decidida en el #5):
+
+| Mando (SDL / Dolphin) | GameCube |
+|---|---|
+| botón de abajo, `Button A` | A |
+| botón de la derecha, `Button B` | B |
+| botón de la izquierda, `Button X` | X |
+| botón de arriba, `Button Y` | Y |
+| Start | START |
+| RB, `Shoulder R` | Z |
+| stick izquierdo | stick principal |
+| stick derecho | stick C |
+| cruceta | cruceta |
+| LT / RT, `Trigger L` / `Trigger R` | L / R analógicos, y L / R digitales a partir del 90 % |
+| Back + LB (mantener 1 s) | salir del juego |
+| LB, Back, clic de los sticks, Guide, palas | sin asignar |
+
+- `Button A`..`Y` son posicionales: Dolphin los hace coincidir con sur, este, oeste y norte
+  (`Gamepad::Button::IsMatchingName`, `SDLGamepad.cpp`). En Xbox y en la Deck coinciden letra
+  y posición. En Switch van por posición: el botón de abajo (rotulado B) es la A de GameCube.
+  En PlayStation, Cruz es A y Círculo es B.
+- Clic digital de L/R: `MixedTriggers` de Dolphin activa el botón cuando la entrada pasa del
+  umbral `Threshold`, 90 por defecto (`ControllerEmu/ControlGroup/MixedTriggers.cpp`). El
+  generador asigna `Trigger L` tanto a `Triggers/L` como a `Triggers/L-Analog`.
+
+Prueba con un mando virtual de SDL (`SDL_AttachVirtualJoystick`) contra `pad.cpp`: cada botón
+y eje sale con el control de GameCube de la tabla (salida de `--input-test` abajo), y los
+casos del perfil (sin mando, primer arranque, mismo mando, mando cambiado, perfil editado a
+mano, ficheros vacíos de Dolphin) dan lo descrito arriba.
+
+### Mando conectado después de arrancar
+
+- El mismo mando (mismo `SDL/<n>/<nombre>`) funciona sin reiniciar. Dolphin vuelve a resolver
+  los dispositivos en cada alta o baja (`InputConfig::RegisterHotplugCallback`, registrado
+  por `GCPad.cpp` y por `HotkeyManager.cpp`; el hilo de hotplug de SDL llama a
+  `OpenAndAddDevice` en `SDL_EVENT_JOYSTICK_ADDED`). Comprobado en el código, no con un mando
+  real.
+- Un mando con otro nombre no se asigna hasta el siguiente arranque, que regenera el perfil si
+  es de `gatcha-force`. Sin mando al arrancar y sin perfil, igual. El log lo dice.
+- Sin ningún mando, el juego arranca igual: comprobado, con el aviso en el log y sin cerrarse.
+- En la Deck puede cambiar el nombre según el modo (mando físico en el escritorio, mando virtual
+  de Steam Input desde el modo juego). Pendiente de ver con `--input-test`.
+
+### Salir con el mando
+
+Los `Platform` de NoGUI que usa ModernGekko solo atienden atajos de teclado (Ctrl+Esc en X11,
+`DolphinNoGUI/PlatformX11.cpp`), y nadie lee los atajos de Dolphin: solo los usa el
+`HotkeyScheduler` de DolphinQt. Parche `patches/ModernGekko/0001-exit-hotkey.patch`: un hilo en
+`Runtime::Run` lee el atajo `General/Exit` de `Hotkeys.ini` cada 16 ms, detrás de la misma
+compuerta de foco que la entrada del juego (`Core::UpdateInputGate`), y llama a `RequestStop`
+cuando lleva 1 s pulsado.
+
+Combinación: **Back + LB mantenidos 1 s** (View + LB en la Deck y en Xbox, Share/Create + L1 en
+PlayStation, − + L en Switch). Ninguno de los dos está en el perfil de GameCube, así que el
+juego no los ve nunca. Guide y el botón ··· de la Deck se los queda Steam.
+
+Prueba: con `General/Exit = 1` (una expresión de Dolphin siempre activa), el juego se cierra
+solo:
+
+```
+exit hotkey held: stopping
+exit=0
+```
+
+### Pantalla completa y entrada en segundo plano
+
+- `RECOMPLAUNCHER_MODE=bigpicture` → `fullscreen=true` en `config.ini`; `desktop` → `false`.
+  Sin la variable no se toca. Comprobado: `ventana: pantalla completa
+  (RECOMPLAUNCHER_MODE=bigpicture)`, y `Fullscreen = True` en el `Dolphin.ini` del juego.
+- Entrada en segundo plano: `MAIN_INPUT_BACKGROUND_INPUT` vale `false` por defecto
+  (`Core/Config/MainSettings.cpp:518`) y ModernGekko lo pasa así
+  (`background_input = false`, `include/moderngekko/runtime.hpp:45`). Con eso
+  `UpdateInputGate` exige el foco de la ventana. `gatcha-force` cierra SDL antes de lanzar el
+  juego, y `--input-test` no tiene ventana (SDL no filtra eventos si no hay ventanas,
+  `SDL_PrivateJoystickShouldIgnoreEvent`).
+
+### `--input-test`
+
+```
+gatcha-force --input-test [--data <dir>]
+```
+
+Lista los mandos (dispositivo de Dolphin, tipo de SDL, USB vendor:product y cómo se rotula el
+botón de abajo) y, al pulsar, a qué control de GameCube va cada botón y eje según el perfil de
+`{data}` o, sin `--data`, el que generaría ModernGekko (en una carpeta temporal que se borra).
+Termina con Back + LB mantenidos 1 s o con Ctrl+C. Salida con el mando virtual:
+
+```
+[Virtual Test Pad] botón `Button S` (rotulado A) -> GameCube A
+[Virtual Test Pad] botón `Shoulder R` -> GameCube Z
+[Virtual Test Pad] botón `Back` -> sin asignar en GameCube  [combinación de salida]
+[Virtual Test Pad] eje `Left Y+` -> GameCube stick principal arriba
+[Virtual Test Pad] eje `Right Y-` -> GameCube stick C abajo
+[Virtual Test Pad] eje `Trigger L` pulsado -> GameCube L analógico
+[Virtual Test Pad] eje `Trigger L` a fondo -> GameCube L digital (clic al 90 %)
+Combinación de salida reconocida: en el juego, aquí se cerraría.
+```
+
+## Controles del juego
+
+Fuentes: **A**, prueba con la automatización de ModernGekko (`--automation-dir`, órdenes
+`pad_frames` y `screenshot`), mirando las capturas; **B**, textos y texturas del propio juego
+(volcado de texturas, abajo); **C**, lo que vio en pantalla quien hizo la prueba; **D**, el
+comentario del #5 con capturas de un vídeo del juego. Lo demás queda pendiente de jugar.
+
+| Botón | Qué hace | Fuente |
+|---|---|---|
+| START | En la pantalla de título pasa a la pantalla LOAD (tarjeta de memoria). | A |
+| START | Salta el vídeo de introducción. | C |
+| START | "NEXT" en la barra inferior de LOAD BOX DATA. | A (captura), B |
+| Cruceta | Mueve la selección en el menú principal (de STORY a VERSUS) y en LOAD (START GAME / REPLACE MEMORY CARD). | A |
+| A | Confirma: VERSUS → LOAD BOX DATA; START GAME → empieza la partida. "CONFIRM" en la barra inferior. | A, B |
+| A | "press the A Button" para leer la tarjeta (LOAD BOX DATA). | A (captura), B |
+| B | "BACK" en la barra inferior de LOAD BOX DATA. | A (captura), B |
+| B | En combate, icono rojo junto a "NO AMMO!" y "CHARGE B". Qué hace: pendiente. | D |
+| X | En menús de selección, icono con forma de riñón junto a "CPU". En combate, icono gris. Qué hace: pendiente. | D, B (atlas) |
+| Stick principal | "CHOOSE" en menús de selección. En combate, pendiente. | D |
+| Y, Z, L, R, stick C | Tienen icono en el atlas de botones (abajo). Qué hacen: pendiente. | B |
+
+Etiquetas de la barra inferior que trae el juego (textura `tex1_320x160_…_8`): JOIN, CHOOSE,
+CONFIRM, BACK, SELECT, CPU, RULES, NEXT, EDIT, VIEW DATA, CHANGE, HIT, NAME LIST, ERASE. Con qué
+botón va cada una, salvo las vistas, está pendiente.
+
+Observación de la Deck (0.0.2, quien hizo la prueba): en la ventana LOAD con una tarjeta nueva
+solo se movía la selección arriba y abajo; A ni ningún otro botón aceptaba. En WSL, con la
+automatización, A en START GAME sí acepta.
+
+Hipótesis, sin comprobar en la Deck: la 0.0.2 no creaba `GCPadNew.ini`, así que Dolphin usaba
+su perfil por defecto, que es de teclado (`GCPad::LoadDefaults`, `Core/HW/GCPadEmu.cpp`: A =
+tecla `X`, B = `Z`, START = `Return`, cruceta = `T`/`G`/`F`/`H`, stick principal = flechas). Si
+en el modo escritorio Steam traduce el mando a teclado (cruceta → flechas, A → Enter), la
+cruceta movería el stick principal y A llegaría como START. Pendiente de repetir con la 0.0.3,
+que sí crea el perfil del mando (`docs/PRUEBA-STEAMDECK.md`).
+
+## Iconos de botones (investigación, #5 parte 2)
+
+Fecha: 14/12/2026. Solo investigación: no hay nada implementado. Las texturas se ven con el
+volcado de Dolphin y se buscan en la RAM y en el disco por su hash; nada de esto va al repo
+ni a la release.
+
+### Volcado y sustitución de texturas en ModernGekko
+
+- El código de Dolphin está compilado (`VideoCommon/HiresTextures.cpp`, `TextureCacheBase.cpp`).
+- **Volcado:** `UICommon::Init()` fuerza `Config::SetBaseOrCurrent(GFX_DUMP_TEXTURES, false)`
+  y guarda (`UICommon/UICommon.cpp`). Es comportamiento de Dolphin: `DumpTextures = True` en
+  `GFX.ini` se pierde al arrancar (comprobado: el fichero vuelve a `False`). Para esta
+  investigación se activó con un cambio local y temporal en `dolphin_runtime.cpp`
+  (`Config::SetBase(GFX_DUMP_TEXTURES, true)` tras `UICommon::Init`), que no está en el repo.
+  Volcado en `{data}/user/Dump/Textures/GG4E08/`.
+- **Sustitución:** `HiresTextures` no se fuerza; `HiresTextures = True` en `GFX.ini` se
+  conserva, y se leen de `{data}/user/Load/Textures/GG4E08/`. No se ha visto en pantalla: la
+  prueba con un atlas recoloreado no llegó a una pantalla con iconos (la partida entró en el
+  prólogo de la historia). Pendiente.
+
+Nombre de los volcados: `tex1_<ancho>x<alto>_<hash>[_<hash TLUT>]_<formato>.png`, con el
+XXH64 (semilla 0) de los bytes de la textura tal como están en memoria
+(`VideoCommon/TextureInfo.cpp`, `CalculateTextureName`). Con eso se localiza una textura
+volcada en la RAM y en el disco sin decodificar nada.
+
+### Dónde están
+
+Pantalla LOAD BOX DATA (menú principal → VERSUS), con los iconos START/NEXT, B/BACK, A/CONFIRM:
+
+| Textura | Formato | Contenido |
+|---|---|---|
+| `tex1_128x128_9c132320dd6c0595_eab372d2d08dd3d3_9` | C8 (paleta de 256) | Atlas de botones (abajo) |
+| `tex1_320x160_81de56ed210481b0_a50fc5ff80119c90_8` | C4 | Palabras de la barra inferior (JOIN, CHOOSE, CONFIRM, BACK, CPU, NEXT…) |
+| `tex1_448x264_7b3c1d5919a3af3c_fab04b1117249903_9` | C8 | Títulos y frases ya dibujados ("LOAD BOX DATA", "Insert Memory Card #…"), con el icono de la A **dibujado dentro** de "press the A Button" |
+| `tex1_240x168_39f04d34e155cd8c_2504da4de17146d9_8` | C4 | Fuente (glifos sueltos) |
+
+El atlas de botones contiene: START, A verde, B roja, X e Y (forma de riñón), L/R, cada uno
+**dos veces** (alto, sin pulsar, y bajo, pulsado); el stick en dos vistas; Z (barra morada); y
+las letras A, B, L/R, X, Y, Z y la palabra START en sprites aparte, que se dibujan encima del
+botón.
+
+Origen en el disco:
+
+1. RAM volcada con la orden `read_memory` (24 MiB desde `0x80000000`) con esa pantalla
+   delante. Buscando ventanas de 16384 bytes (128×128 C8) alineadas a 32 con XXH64
+   `9c132320dd6c0595`: una sola, en `0x8076F120`.
+2. Esos bytes, tal cual, están en las entradas **2498** (offset `0x89760`) y **2499**
+   (offset `0x47140`) de `afs_data.afs`: 16384 de 16384 bytes iguales. La paleta (512 bytes,
+   XXH64 `eab372d2d08dd3d3`) también, en `0xED4C0` y `0x91E80`.
+3. Las dos entradas son archivos HSD sin comprimir: cabecera `file_size, data_size,
+   n_reloc, n_root` = `994019, 978968, 3750, 1` y `616187, 603152, 3246, 1`, con una sola raíz
+   llamada `scene_data`. Qué pantalla carga cada una: pendiente.
+
+Sobre el resto del AFS: no tiene tabla de nombres (puntero `0`), y 1126 de las 2857 entradas
+empiezan por `00 00 01 00`. Su formato, pendiente (referencia: NeoGF de Virtual World RE).
+
+### Animación
+
+Seis capturas seguidas de la barra inferior: los botones START, B y A se ven altos en las
+capturas 1, 2, 5 y 6 y bajos en la 3 y la 4. Las dos formas son los dos sprites del atlas, así
+que el pulsado es un **cambio de fotograma** entre sprites de la misma textura, no un
+movimiento. No se ha confirmado en el código si el cambio lo hace la animación de la escena
+HSD (cambio de UV o de TObj) o el código del menú.
+
+Consecuencia para la parte 2: sustituir una sola textura (el atlas, y por separado las tiras
+de texto que llevan iconos dentro) cubre los dos fotogramas, porque la animación solo elige
+qué zona del atlas se dibuja. Como las letras son sprites aparte, para PlayStation bastaría
+con redibujar las letras y los colores de las bases.
+
+Pendiente: el HUD de combate ("NO AMMO!" con la B roja, la X gris, "CHARGE B"). No se llegó
+a un combate en esta prueba.
+
+## Release 0.0.3
+
+`GatchaForce-0.0.3-Linux-x64.tar.xz`: 105.862.640 bytes, sha256 `a1ce109d…`, 2974 entradas
+(las de la 0.0.2 más `licenses/SDL-LICENSE.txt` y `licenses/libusb-COPYING.txt`).
+
+- Ningún nombre de dato del juego, de código generado ni de textura volcada (fuera de los
+  recursos de Dolphin de `bin/Sys/Resources`).
+- 0 coincidencias de sha1 con los 8 ficheros de `extracted/Gotcha-Force-USA`.
+- 0 de 25 fragmentos de 64 bytes: 21 de la sección T1 de `main.dol` y 4 del atlas de botones.
+- `gatcha-force` pide GLIBC 2.38 (`objdump -T`), como `moderngekko-run`; dinámicas: libc,
+  libm, libstdc++, libgcc_s, libudev y libcap (`ldd`).
+- Desde la tarball descomprimida: `check-system.sh` da `Todo carga`, `--input-test` arranca
+  sin mandos, y el juego carga el módulo y se cierra con el atajo de salida (exit 0).

@@ -42,7 +42,7 @@ WIT_STAMP := .git/.recomp-wit-stamp
 
 .DEFAULT_GOAL := help
 
-.PHONY: help all check tools dolrecomp moderngekko submodules wit extract recompile run \
+.PHONY: help all check tools dolrecomp moderngekko moderngekko-patches submodules wit extract recompile run \
         llvm llvm-run clean clean-extracted clean-tools launcher dist tarball
 
 help:
@@ -106,9 +106,22 @@ dolrecomp: submodules
 		-DDOLRECOMP_ENABLE_LLVM=$(DOLRECOMP_ENABLE_LLVM) $(LLVM_CMAKE_ARG)
 	cmake --build $(DOLRECOMP_BUILD) --target dolrecomp -j$(JOBS)
 
-moderngekko: submodules
+# Parches propios sobre ModernGekko (patches/ModernGekko, ver patches/README.md).
+# Se aplican sobre el submódulo si aún no lo están; si no encajan, falla.
+moderngekko-patches: submodules
+	@for p in $(sort $(wildcard patches/ModernGekko/*.patch)); do \
+		if git -C $(MODERNGEKKO_DIR) apply --reverse --check "$(CURDIR)/$$p" 2>/dev/null; then \
+			echo "parche ya aplicado: $$p"; \
+		else \
+			git -C $(MODERNGEKKO_DIR) apply "$(CURDIR)/$$p" && echo "parche aplicado: $$p" || exit 1; \
+		fi; \
+	done
+
+# MODERNGEKKO_GAMECUBE_CONTROLLERS: el generador de perfiles de ModernGekko escribe
+# GCPadNew.ini (mando de GameCube) en vez de WiimoteNew.ini.
+moderngekko: submodules moderngekko-patches
 	cmake -S $(MODERNGEKKO_DIR) -B $(MODERNGEKKO_BUILD) -G Ninja -DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) \
-		-DBUILD_TESTING=$(BUILD_TESTING) \
+		-DBUILD_TESTING=$(BUILD_TESTING) -DMODERNGEKKO_GAMECUBE_CONTROLLERS=ON \
 		-DDOLRECOMP_ENABLE_LLVM=$(DOLRECOMP_ENABLE_LLVM) $(LLVM_CMAKE_ARG)
 	cmake --build $(MODERNGEKKO_BUILD) --target moderngekko-port -j$(JOBS)
 
@@ -181,14 +194,27 @@ TOOLCHAIN_DIR ?= build/deps/toolchain
 
 launcher: $(LAUNCHER_BIN)
 
-$(LAUNCHER_BIN): src/gatcha-force/main.cpp
+# gatcha-force enlaza el generador de perfiles de ModernGekko (frontend_config.cpp)
+# y el SDL3 estático que compila ModernGekko (hace falta `make moderngekko` antes).
+SDL_SRC  := $(MG_VENDOR)/Externals/SDL/SDL
+SDL_LIB  := $(MODERNGEKKO_BUILD)/vendor/dolphin/Externals/SDL/SDL/libSDL3.a
+USB_LIB  := $(MODERNGEKKO_BUILD)/vendor/dolphin/Externals/libusb/libusb.a
+LAUNCHER_SRCS := src/gatcha-force/main.cpp src/gatcha-force/pad.cpp \
+	$(MODERNGEKKO_DIR)/tools/frontend_config.cpp
+
+$(LAUNCHER_BIN): $(LAUNCHER_SRCS) src/gatcha-force/pad.hpp $(SDL_LIB)
 	@mkdir -p $(dir $@)
-	$(CXX) -std=c++17 -O2 -Wall -Wextra -o $@ $<
+	$(CXX) -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -DMODERNGEKKO_GAMECUBE_CONTROLLERS=1 \
+		-I$(SDL_SRC)/include -I$(MODERNGEKKO_DIR)/tools -o $@ $(LAUNCHER_SRCS) $(SDL_LIB) $(USB_LIB) \
+		-ludev -lm -ldl -lpthread
 
 # Monta la release en dist/gatcha-force. Solo lleva herramientas: nada derivado
 # del DOL ni datos del juego. Los ficheros de module/ son los que abre la
 # compilación del módulo (medido con `ninja -t deps`, ver docs/ANALISIS.md).
-dist: launcher moderngekko
+$(SDL_LIB):
+	@echo "falta $@: ejecuta antes make moderngekko" >&2; exit 1
+
+dist: moderngekko launcher
 	rm -rf $(DIST_DIR)
 	mkdir -p $(DIST_DIR)/bin $(DIST_DIR)/module/GXRuntime/include/core \
 		$(DIST_DIR)/module/GXRuntime/src/core $(DIST_DIR)/module/abi
@@ -215,6 +241,8 @@ dist: launcher moderngekko
 	cp $(MG_VENDOR)/COPYING $(DIST_DIR)/licenses/Dolphin-COPYING.txt
 	cp $(MG_VENDOR)/LICENSES/*.txt $(DIST_DIR)/licenses/Dolphin-LICENSES/
 	cp $(MG_VENDOR)/Externals/licenses.md $(DIST_DIR)/licenses/Dolphin-Externals-licenses.md
+	cp $(SDL_SRC)/LICENSE.txt $(DIST_DIR)/licenses/SDL-LICENSE.txt
+	cp $(MG_VENDOR)/Externals/libusb/libusb/COPYING $(DIST_DIR)/licenses/libusb-COPYING.txt
 	@# Toolchain recortado: binarios sin símbolos y solo las cabeceras que abre la
 	@# build del módulo (tools/toolchain-used.txt, medido con `ninja -t deps`).
 	@if [ -d $(TOOLCHAIN_DIR) ]; then \
@@ -229,7 +257,7 @@ dist: launcher moderngekko
 	@du -sh $(DIST_DIR)
 
 # Tarball para probar en Linux / Steam Deck: dist/GatchaForce-<versión>-Linux-x64.tar.xz
-VERSION ?= 0.0.2
+VERSION ?= 0.0.3
 TARBALL := dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 
 tarball: dist

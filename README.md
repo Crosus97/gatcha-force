@@ -42,9 +42,23 @@ El primer `make` descarga los submódulos (ModernGekko trae varios cientos de MB
 y compila las herramientas. El pipeline completo todavía no se ha probado con este juego:
 ver `docs/ROADMAP.md`.
 
+## Mandos
+
+Al arrancar, `gatcha-force` crea el perfil de GameCube para el mando conectado (Xbox,
+PlayStation, Switch, Steam Deck y cualquiera que reconozca SDL3), en la carpeta de datos del
+juego. Botones por letra: A→A, B→B, X→X, Y→Y, START→START, RB/R1→Z, gatillos→L/R, stick
+izquierdo→stick, stick derecho→stick C, cruceta→cruceta. Para salir del juego con el mando:
+**View/Back + LB/L1** mantenidos un segundo.
+
+`gatcha-force --input-test` lista los mandos y dice a qué botón de GameCube va cada botón que
+pulsas.
+
 ## Documentación
 
-- `docs/ANALISIS.md`: análisis del disco y del ejecutable, prueba de recompilación.
+- `docs/ANALISIS.md`: análisis del disco y del ejecutable, prueba de recompilación, mandos y
+  controles del juego.
+- `docs/PRUEBA-STEAMDECK.md`: cómo probar una release en la Deck.
+- `patches/README.md`: parches propios sobre los submódulos.
 - `docs/ROADMAP.md`: fases del proyecto y estado.
 - `CLAUDE.md`: contexto para trabajar en el repo con Claude Code.
 
