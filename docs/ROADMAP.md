@@ -131,7 +131,7 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 aprobado del runtime nativo y el hito 0. La release publicada es la **0.0.4**, que lleva el
 hito 0 y el doble núcleo por defecto. Se probó jugando en la Deck, con la build normal y con la
 build de depuración del vigilante `smc_watch` (`docs/ANALISIS.md`, "Prueba jugada de la
-candidata a 0.0.4"). El #6 sigue abierto: falta confirmar el audio.
+candidata a 0.0.4"). El #6 está cerrado con la 0.0.4: el audio va limpio en combates y menús.
 
 **Hecho en el hito 0:**
 - Scripts rescatados de los prototipos: `tools/sdkmap/` (`funcs.py`, `align.py`, `refs.py`;
