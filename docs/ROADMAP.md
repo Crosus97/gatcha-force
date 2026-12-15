@@ -158,8 +158,9 @@ límite 1,219 y 1,227 (`h0`).
   `data-o2g`, `data-o3`, `data-o3-znver2-lto` y `data-znver2`.
 - Estados `states/combate1.sav` y `states/demo1.sav`. Son memoria del juego: nunca en git ni
   en una release.
-- Nada ejecutándose. Se dejó suspendida al terminar (si no se pudo, lo dice el comentario del
-  #6).
+- Nada ejecutándose. No se pudo suspender por SSH: `systemctl suspend` pide autenticación
+  interactiva (polkit). Para suspenderla en remoto haría falta una regla de polkit para el
+  usuario `deck`.
 
 **Comandos:**
 - Variante del módulo: `GATCHA_DIRECT_CALLS=0 dist/gatcha-force/gatcha-force --prepare
