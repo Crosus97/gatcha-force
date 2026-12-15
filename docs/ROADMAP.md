@@ -111,7 +111,7 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 - [ ] Hito 0, lo que queda: coma flotante en línea y `switch` de entrada al chunk (opciones
       6 y 5 de la sección 16), con prueba de equivalencia bit a bit; proponer los dos parches
       a upstream.
-- [ ] Release 0.0.4 con el hito 0 y el doble núcleo por defecto (`CPUThread = True`). Probada
+- [x] Release 0.0.4 con el hito 0 y el doble núcleo por defecto (`CPUThread = True`). Probada
       jugando en la Deck: combates sin tirones, guardado y menú correctos. La build de
       depuración (`GATCHA_SMC_WATCH=1`) solo ve las 31 escrituras del arranque del OS en
       0x801FF4BC, que dejan la instrucción original (`docs/ANALISIS.md`, "Prueba jugada de la
@@ -127,12 +127,11 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 
 ### Estado exacto para retomar (15-12-2026, después del hito 0)
 
-**Rama.** `perf/runtime-nativo`, publicada en `origin`. Contiene la fase A, la fase B, el
-diseño aprobado del runtime nativo y el hito 0. La release publicada sigue siendo la 0.0.3.
-`make dist` en esta rama ya monta la 0.0.4, que lleva el hito 0 y el doble núcleo por defecto.
-Está probada jugando en la Deck: build normal y build de depuración con el vigilante
-`smc_watch` (`docs/ANALISIS.md`, "Prueba jugada de la candidata a 0.0.4"). Queda pendiente el
-merge a `main` y publicar la release.
+**Rama.** `perf/runtime-nativo` está integrada en `main`: la fase A, la fase B, el diseño
+aprobado del runtime nativo y el hito 0. La release publicada es la **0.0.4**, que lleva el
+hito 0 y el doble núcleo por defecto. Se probó jugando en la Deck, con la build normal y con la
+build de depuración del vigilante `smc_watch` (`docs/ANALISIS.md`, "Prueba jugada de la
+candidata a 0.0.4"). El #6 sigue abierto: falta confirmar el audio.
 
 **Hecho en el hito 0:**
 - Scripts rescatados de los prototipos: `tools/sdkmap/` (`funcs.py`, `align.py`, `refs.py`;
@@ -185,7 +184,7 @@ límite 1,219 y 1,227 (`h0`).
 1. Perfil por líneas de `h0`, para ver qué pesa ahora. Es probable que suban el `switch` de
    entrada, la coma flotante y la parte de Dolphin, porque el módulo ha adelgazado.
 2. Opción 6 (coma flotante en línea) con prueba de equivalencia contra el intérprete exacto.
-3. Decidir una release 0.0.4 con el hito 0, o seguir directamente con M0 del runtime nativo.
+3. M0 del runtime nativo (la 0.0.4 ya está publicada).
 
 ## Fase 4: Windows
 

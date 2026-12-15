@@ -26,10 +26,13 @@ El objetivo es un port nativo, no recompilación más emulación:
 
 El diseño está en `docs/RUNTIME-NATIVO.md`. El runtime nativo todavía no existe.
 
-**Estado actual (0.0.3).** El módulo corre sobre
+**Estado actual (0.0.4).** El módulo corre sobre
 [ModernGekko](https://github.com/ExpansionPak/ModernGekko), que reutiliza el núcleo de Dolphin
 (GPU, DSP, reloj e interrupciones emulados). Es un andamio temporal: sirve de referencia y para
 seguir probando mientras se construye el runtime nativo, y se retirará.
+En la Steam Deck va a 60 FPS en combate y en la demo de batalla. Lo consiguen dos parches a la
+traducción de DolRecomp (`patches/DolRecomp/`), el salto del bucle ocioso del OS y el doble
+núcleo de Dolphin (`docs/ANALISIS.md`, "hito 0").
 
 La estructura y el `Makefile` vienen de
 [ModernGekko-Template](https://github.com/ExpansionPak/ModernGekko-Template)

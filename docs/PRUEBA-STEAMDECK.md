@@ -70,7 +70,7 @@ Antes de jugar, en Konsole:
 
 ## 5. Jugar desde RecompLauncher
 
-Instala la 0.0.3 desde RecompLauncher y juega una vez desde el escritorio y otra desde Big
+Instala la 0.0.4 desde RecompLauncher y juega una vez desde el escritorio y otra desde Big
 Picture (modo juego).
 
 - Escritorio: debería abrirse en ventana. Big Picture: en pantalla completa.

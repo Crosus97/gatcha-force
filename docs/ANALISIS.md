@@ -1324,7 +1324,7 @@ capturas (la base va a 0,8 y captura cada ~24 fotogramas; `h0`, cada ~30).
 - Con ModernGekko, la demo de batalla, el caso más pesado medido, llega a 60 FPS con límite,
   con doble núcleo y casi con uno solo, y tiene margen sin límite (1,22).
 - Sin cambios de comportamiento medibles.
-- No se ha hecho una release: la 0.0.3 sigue sin estos cambios.
+- Van en la release 0.0.4, con el doble núcleo por defecto.
 
 ### Prueba jugada de la candidata a 0.0.4
 

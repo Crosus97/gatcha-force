@@ -290,7 +290,7 @@ dist: moderngekko launcher dolrecomp-patched
 	@du -sh $(DIST_DIR)
 
 # Tarball para probar en Linux / Steam Deck: dist/GatchaForce-<versión>-Linux-x64.tar.xz
-VERSION ?= 0.0.3
+VERSION ?= 0.0.4
 TARBALL := dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 
 tarball: dist
