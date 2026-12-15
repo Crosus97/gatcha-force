@@ -14,10 +14,22 @@ ni ficheros de otros juegos, ni packs de texturas o audio de terceros.
 
 ## Cómo funciona
 
+El objetivo es un port nativo, no recompilación más emulación:
+
 1. [DolRecomp](https://github.com/ExpansionPak/DolRecomp) traduce el código PowerPC de `main.dol` a C.
-2. [ModernGekko](https://github.com/ExpansionPak/ModernGekko) es el runtime contra el que se enlaza ese C.
-   Reutiliza el núcleo de Dolphin para vídeo, audio y HLE.
-3. El resultado es un módulo nativo que se ejecuta sin emulación de CPU.
+   El resultado es un módulo nativo que se ejecuta sin emulación de CPU.
+2. Las funciones del SDK de GameCube que hablan con el hardware (OS, DVD, PAD/SI, CARD,
+   AI/DSP/AX, VI…) se sustituyen por versiones nativas.
+3. Un renderizador propio traduce las órdenes GX del juego a Vulkan o D3D12, y un mezclador
+   nativo sustituye al DSP.
+4. No se emula el hardware de la consola: ni GPU, ni DSP, ni reloj de ciclos (CoreTiming).
+
+El diseño está en `docs/RUNTIME-NATIVO.md`. El runtime nativo todavía no existe.
+
+**Estado actual (0.0.3).** El módulo corre sobre
+[ModernGekko](https://github.com/ExpansionPak/ModernGekko), que reutiliza el núcleo de Dolphin
+(GPU, DSP, reloj e interrupciones emulados). Es un andamio temporal: sirve de referencia y para
+seguir probando mientras se construye el runtime nativo, y se retirará.
 
 La estructura y el `Makefile` vienen de
 [ModernGekko-Template](https://github.com/ExpansionPak/ModernGekko-Template)
@@ -60,6 +72,7 @@ pulsas.
 - `docs/PRUEBA-STEAMDECK.md`: cómo probar una release en la Deck.
 - `patches/README.md`: parches propios sobre los submódulos.
 - `docs/ROADMAP.md`: fases del proyecto y estado.
+- `docs/RUNTIME-NATIVO.md`: diseño del runtime nativo.
 - `CLAUDE.md`: contexto para trabajar en el repo con Claude Code.
 
 ## Licencia

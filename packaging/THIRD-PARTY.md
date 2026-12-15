@@ -28,3 +28,16 @@ Los binarios de LLVM y ninja son los oficiales de sus releases, sin modificar sa
 
 Las bibliotecas del sistema que usa `moderngekko-run` (libc, libstdc++, PulseAudio, X11,
 Wayland, etc.) no van en la release: son las de tu sistema.
+
+## Previstos para el runtime nativo (todavía no van en esta release)
+
+Diseño en `docs/RUNTIME-NATIVO.md` del repositorio. Se añadirán a la tabla de arriba, con su
+texto de licencia en `licenses/`, cuando entren en una release.
+
+| Componente | Uso | Licencia | Código fuente |
+|---|---|---|---|
+| nod | Lectura del disco (ISO, RVZ, GCZ…) | MIT OR Apache-2.0, a elección (`LICENSE-MIT`, `LICENSE-APACHE` de su repositorio) | https://github.com/encounter/nod |
+| aurora (incluye su CARD, derivado de kabufuda, en `lib/card`) | Backend GX (WebGPU), mandos, tarjeta, ventana | MIT | https://github.com/encounter/aurora |
+| Dawn | WebGPU: Vulkan en la Deck, D3D12 en Windows | BSD-3-Clause | https://dawn.googlesource.com/dawn |
+| SDL 3 | Ventana, mandos, audio | zlib | https://github.com/libsdl-org/SDL |
+| Melee Unlocked (mezclador AX, reloj de AI, sustituciones de E/S, adaptados) | Audio y funciones del SDK | GPL-3.0-or-later; esos ficheros, GPL-2.0-or-later (cabecera de cada uno) | https://github.com/Hero88go/melee-unlocked |

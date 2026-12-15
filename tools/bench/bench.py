@@ -41,7 +41,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-BENCH_VERSION = 1
+BENCH_VERSION = 2
 VI_HZ = 59.94  # NTSC
 GEKKO_HZ = 486e6
 SAMPLE_S = 0.2
@@ -235,6 +235,91 @@ def ft_stats(ft, budget_ms):
             'over_2x_budget': sum(1 for x in ft if x > 2 * budget_ms)}
 
 
+# --- fotogramas volcados ---------------------------------------------------------
+
+def analyze_frame_dump(folder, run_dir, w=64, h=48):
+    """Firma de 64x48 en gris de cada PNG volcado y cuántos repiten el contenido del anterior."""
+    files = sorted(folder.glob('framedump_*.png'), key=lambda f: int(re.sub(r'\D', '', f.stem) or 0))
+    if not files or not Path('/usr/bin/ffmpeg').exists():
+        return {'frames': len(files), 'error': 'sin volcado o sin ffmpeg'}
+    first = int(re.sub(r'\D', '', files[0].stem) or 0)
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-start_number', str(first), '-i',
+                          str(folder / 'framedump_%d.png'), '-vf',
+                          f'scale={w}:{h}:flags=area,format=gray', '-f', 'rawvideo', '-'],
+                         capture_output=True).stdout
+    n = len(raw) // (w * h)
+    sigs = [raw[i * w * h:(i + 1) * w * h] for i in range(n)]
+    diffs = [sum(abs(a - b) for a, b in zip(p, q)) / (w * h) for p, q in zip(sigs, sigs[1:])]
+    same = [d < 0.05 for d in diffs]
+    runs, cur = {}, 1  # longitud de las rachas de fotogramas iguales
+    for x in same:
+        if x:
+            cur += 1
+        else:
+            runs[cur] = runs.get(cur, 0) + 1
+            cur = 1
+    runs[cur] = runs.get(cur, 0) + 1
+    return {'frames': n, 'identical_to_previous': sum(same), 'diffs': [round(d, 3) for d in diffs],
+            'repeat_runs': {str(k): v for k, v in sorted(runs.items())}}
+
+
+# --- audio -------------------------------------------------------------------
+
+def wav_envelope(path, hz=100):
+    """Envolvente RMS a `hz` puntos por segundo (de audio, es decir, tiempo emulado)."""
+    import array
+    import wave
+    with wave.open(str(path)) as w:
+        rate, ch, width = w.getframerate(), w.getnchannels(), w.getsampwidth()
+        if width != 2:
+            return {'error': f'{width * 8} bits'}
+        step = max(1, rate // hz)
+        env = []
+        while True:
+            data = w.readframes(step)
+            if not data:
+                break
+            a = array.array('h', data)
+            if sys.byteorder == 'big':
+                a.byteswap()
+            env.append(int((sum(x * x for x in a) / len(a)) ** 0.5))
+        return {'rate': rate, 'channels': ch, 'seconds': rnd(w.getnframes() / rate, 2),
+                'hz': hz, 'env': env}
+
+
+# --- guion de entrada -----------------------------------------------------------
+
+def load_script(path):
+    """Guion de entrada: una orden por línea, `<fotograma> <orden> [clave=valor ...]`.
+    El fotograma cuenta desde que arranca la medición (frame_count del juego). Las órdenes son
+    las del protocolo de automatización de ModernGekko (pad, clear_pad...). `loop <n> at <f>`:
+    las órdenes desde el fotograma f se repiten cada n fotogramas; las anteriores (preludio)
+    van una sola vez. `#` comenta. Devuelve un iterador de (fotograma, orden, [clave=valor])."""
+    events, loop, start = [], None, 0
+    for line in Path(path).read_text().splitlines():
+        line = line.split('#', 1)[0].strip()
+        if not line:
+            continue
+        head, *rest = line.split()
+        if head == 'loop':
+            loop = int(rest[0])
+            start = int(rest[2]) if len(rest) >= 3 and rest[1] == 'at' else 0
+            continue
+        events.append((int(head), rest[0], rest[1:]))
+    events.sort(key=lambda e: e[0])
+    prelude = [e for e in events if loop is None or e[0] < start]
+    body = [(f - start, n, kv) for f, n, kv in events if loop is not None and f >= start]
+
+    def gen():
+        yield from prelude
+        k = 0
+        while body:
+            for f, n, kv in body:
+                yield (start + k * loop + f, n, kv)
+            k += 1
+    return gen()
+
+
 # --- ejecución ----------------------------------------------------------------
 
 def parse_status(text):
@@ -254,7 +339,8 @@ def run(args):
             sys.exit(f'bench: falta {p}')
 
     label = args.label or (f'{args.graphics}-{args.resolution}-x{args.speed_limit:g}'
-                           + ('-dual' if args.dual_core else ''))
+                           + (f'-dual{args.dual_core}' if args.dual_core else '')
+                           + (f'-idle{args.idle_pc}' if args.idle_pc else ''))
     stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     run_dir = Path(args.out).resolve() / args.variant / f'{stamp}-{label}'
     auto_dir = run_dir / 'automation'
@@ -271,9 +357,40 @@ def run(args):
         f'fullscreen={"true" if args.fullscreen else "false"}\nshow_fps_in_title=true\n'
         '[Netplay]\nnickname=Player\naddress=127.0.0.1\nport=2626\nbuffer=auto\n')
     set_ini(user / 'Config' / 'Dolphin.ini', 'Core', 'EmulationSpeed', f'{args.speed_limit:g}')
-    # Doble núcleo de Dolphin: hilo de CPU emulada aparte del de GPU (FIFO de GX). Por
-    # defecto está apagado en escritorio (MainSettings.cpp, DEFAULT_CPU_THREAD).
-    set_ini(user / 'Config' / 'Dolphin.ini', 'Core', 'CPUThread', 'True' if args.dual_core else 'False')
+    # Sin mando físico: los cuatro puertos sin dispositivo ni asignaciones, para que nadie
+    # cambie la carga sin querer (sin esta sección Dolphin usaría su perfil de teclado, y en
+    # el modo escritorio Steam convierte el mando de la Deck en teclado). La entrada del
+    # benchmark llega solo por la automatización (--script).
+    (user / 'Config' / 'GCPadNew.ini').write_text(
+        ''.join(f'[GCPad{i}]\nDevice = \n' for i in range(1, 5)))
+    # Ajustes que la release fija por juego (bin/Sys/GameSettings/GG4E08.ini) se cambian
+    # aquí en la capa de juego del usuario (User/GameSettings/GG4E08.ini), que tiene
+    # prioridad. Sin la opción, manda lo que traiga la release.
+    #  - StaticRecompIdlePC: salto del bucle ocioso del OS (0 = desactivado).
+    #  - CPUThread: doble núcleo de Dolphin (hilo de CPU aparte del de GPU).
+    game_ini = user / 'GameSettings' / 'GG4E08.ini'
+    game_ini.unlink(missing_ok=True)
+    overrides = {}
+    if args.idle_pc is not None:
+        overrides['StaticRecompIdlePC'] = args.idle_pc
+    if args.dual_core is not None:
+        overrides['CPUThread'] = 'True' if args.dual_core == 'on' else 'False'
+    for k, v in overrides.items():
+        set_ini(game_ini, 'Core', k, v)
+    # Volcado de audio de Dolphin (en tiempo emulado) para comparar comportamiento.
+    set_ini(user / 'Config' / 'Dolphin.ini', 'DSP', 'DumpAudio', 'True' if args.dump_audio else 'False')
+    set_ini(user / 'Config' / 'Dolphin.ini', 'DSP', 'DumpAudioSilent', 'True')
+    audio_dump_dir = user / 'Dump' / 'Audio'
+    # Volcado de cada fotograma como PNG (solo para ver el contenido, no el rendimiento).
+    set_ini(user / 'Config' / 'Dolphin.ini', 'Movie', 'DumpFrames', 'True' if args.dump_frames else 'False')
+    set_ini(user / 'Config' / 'GFX.ini', 'Settings', 'DumpFramesAsImages', 'True' if args.dump_frames else 'False')
+    frames_dump_dir = user / 'Dump' / 'Frames'
+    if frames_dump_dir.exists():
+        for f in frames_dump_dir.glob('*.png'):
+            f.unlink()
+    if audio_dump_dir.exists():
+        for f in audio_dump_dir.glob('*.wav'):
+            f.unlink()
     warm_file = user / 'bench-warm.json'
     warm = json.loads(read(warm_file, '{}') or '{}')
     warm_key = f'{args.graphics}-{args.resolution}'
@@ -290,6 +407,10 @@ def run(args):
 
     cmd = [str(exe), '--data', str(data), '--user-dir', str(user), '--graphics', args.graphics,
            '--automation-dir', str(auto_dir)]
+    script = load_script(args.script) if args.script else iter(())
+    script_ev = next(script, None)
+    if args.load_state:
+        cmd += ['--load-state', str(Path(args.load_state).resolve())]
     if args.mute:
         cmd.append('--mute')
     cmd += args.extra
@@ -311,6 +432,13 @@ def run(args):
     reason = None
     boot_s = None
     perf_proc, perf_window = None, None
+    trace, next_shot = [], 0.0
+    script_sent, f0 = 0, None
+    save_at = None
+    if args.save_state_at:
+        f, _, path = args.save_state_at.partition(':')
+        save_at = (int(f), str(Path(path).resolve()))
+    st = {}
     status_path = auto_dir / 'status.txt'
     try:
         next_t = time.monotonic()
@@ -361,6 +489,26 @@ def run(args):
                      '-o', str(run_dir / 'perf.data'), '--', 'sleep', str(args.perf)],
                     stdout=subprocess.DEVNULL, stderr=open(run_dir / 'perf-record.log', 'wb'))
                 perf_window = (rnd(now - t0, 1), args.perf)
+            if f0 is None:
+                f0 = prev[3]
+            while script_ev and stop_sent is None and fc - f0 >= script_ev[0]:
+                _, name, kv = script_ev
+                (auto_dir / 'commands' / f'in-{script_sent:06d}.txt').write_text(
+                    f'command={name}\n' + ''.join(f'{x}\n' for x in kv))
+                script_sent += 1
+                script_ev = next(script, None)
+            if save_at and stop_sent is None and fc - f0 >= save_at[0]:
+                Path(save_at[1]).parent.mkdir(parents=True, exist_ok=True)
+                (auto_dir / 'commands' / 'save-state.txt').write_text(
+                    f'command=save_state\npath={save_at[1]}\n')
+                save_at = None
+            if args.trace and stop_sent is None and now - t0 >= next_shot:
+                n = len(trace)
+                shot = run_dir / 'screens' / f'{n:04d}.png'
+                (auto_dir / 'commands' / f'shot-{n:04d}.txt').write_text(
+                    f'command=screenshot\npath={shot}\n')
+                trace.append({'n': n, 'frame_count': fc, 'emu_s': rnd(emu), 't': rnd(now - t0)})
+                next_shot += args.trace
             if stop_sent is None and emu >= target_emu:
                 reason = 'completo'
             elif stop_sent is None and now - t0 > args.timeout:
@@ -383,8 +531,31 @@ def run(args):
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait()
         log.close()
+        final_status = parse_status(read(status_path))
         if perf_proc is not None:
             perf_proc.wait()
+
+    # Capturas: firma de 32x24 en gris (ffmpeg, si está) para comparar comportamiento.
+    for t in trace:
+        png = run_dir / 'screens' / f"{t['n']:04d}.png"
+        if png.exists() and Path('/usr/bin/ffmpeg').exists():
+            raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(png), '-vf',
+                                  'scale=32:24:flags=area,format=gray', '-f', 'rawvideo', '-'],
+                                 capture_output=True).stdout
+            if len(raw) == 32 * 24:
+                t['sig'] = raw.hex()
+    frames_dump = None
+    if args.dump_frames and frames_dump_dir.exists():
+        frames_dump = analyze_frame_dump(frames_dump_dir, run_dir)
+
+    audio = {}
+    if args.dump_audio and audio_dump_dir.exists():
+        (run_dir / 'audio').mkdir(exist_ok=True)
+        for f in sorted(audio_dump_dir.glob('*.wav')):
+            kind = 'dsp' if f.name.endswith('_dspdump.wav') else 'dtk' if f.name.endswith('_dtkdump.wav') else f.stem
+            dest = run_dir / 'audio' / f'{kind}.wav'
+            dest.write_bytes(f.read_bytes())
+            audio[kind] = wav_envelope(dest)
 
     perf = None
     if perf_proc is not None and (run_dir / 'perf.data').exists():
@@ -467,11 +638,14 @@ def run(args):
         'apu_power_avg_w': rnd(mean(series('power_w')), 2),
     }
 
-    workload = {'scenario': 'arranque-sin-entrada', 'graphics': args.graphics,
+    scenario = 'arranque-sin-entrada'
+    if args.load_state or args.script:
+        scenario = (f"estado:{sha256(args.load_state)[:12] if args.load_state else '-'}"
+                    f"+guion:{hashlib.sha256(Path(args.script).read_bytes()).hexdigest()[:12] if args.script else '-'}")
+    workload = {'scenario': scenario, 'graphics': args.graphics,
                 'resolution': args.resolution, 'speed_limit': args.speed_limit,
                 'frames': args.frames, 'fullscreen': args.fullscreen, 'mute': args.mute,
-                'dual_core': args.dual_core,
-                'extra_args': args.extra, 'bench_version': BENCH_VERSION}
+                'extra_args': args.extra}
     build = {'variant': args.variant,
              'module_sha256': sha256(module),
              'moderngekko_run_sha256': sha256(app / 'bin' / 'moderngekko-run'),
@@ -481,8 +655,12 @@ def run(args):
                   'workload': workload,
                   'workload_fingerprint': hashlib.sha256(json.dumps(workload, sort_keys=True).encode()).hexdigest()[:16],
                   'shader_cache_previous_runs': previous_runs},
+        'config': {'game_ini_overrides': overrides, 'game_ini_release':
+                   read(app / 'bin' / 'Sys' / 'GameSettings' / 'GG4E08.ini', '')},
         'build': build, 'system': sysinfo, 'summary': summary,
-        'perf': perf, 'shutdown': shutdown, 'samples': samples,
+        'script_commands_sent': script_sent,
+        'perf': perf, 'shutdown': shutdown, 'final_status': final_status,
+        'trace': trace, 'audio': audio, 'frames_dump': frames_dump, 'samples': samples,
     }
     (run_dir / 'report.json').write_text(json.dumps(report, indent=1))
     if complete:
@@ -531,7 +709,18 @@ def main(argv=None):
     p.add_argument('--frames', type=int, default=3600, help='fotogramas de vídeo emulados (59,94/s)')
     p.add_argument('--timeout', type=float, default=300, help='segundos reales máximos')
     p.add_argument('--window', dest='fullscreen', action='store_false', help='en ventana (por defecto, pantalla completa)')
-    p.add_argument('--dual-core', action='store_true', help='Dolphin en doble núcleo (CPUThread=True)')
+    p.add_argument('--dual-core', choices=['on', 'off'],
+                   help='doble núcleo de Dolphin (CPUThread); sin la opción, lo de la release')
+    p.add_argument('--idle-pc', help='StaticRecompIdlePC (0 = desactivado); sin la opción, lo de la release')
+    p.add_argument('--trace', type=float, default=0,
+                   help='captura de pantalla cada N s reales (comprobar comportamiento, no rendimiento)')
+    p.add_argument('--load-state', help='arranca desde este estado guardado (make deck-savestate)')
+    p.add_argument('--script', help='guion de entrada del mando (ver load_script)')
+    p.add_argument('--save-state-at', metavar='FOTOGRAMA:RUTA',
+                   help='guarda el estado al llegar a ese fotograma (desde el inicio de la medición)')
+    p.add_argument('--dump-frames', action='store_true',
+                   help='vuelca cada fotograma (PNG) y cuenta los repetidos; lento, usar con pocos fotogramas')
+    p.add_argument('--dump-audio', action='store_true', help='volcado de audio de Dolphin (tiempo emulado)')
     p.add_argument('--mute', action='store_true')
     p.add_argument('--perf', type=float, default=0, help='segundos de perf record (perfil por hilo, biblioteca y símbolo)')
     p.add_argument('--perf-start', type=float, default=15, help='segundo (real, desde el arranque) en que empieza perf')

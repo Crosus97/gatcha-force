@@ -55,7 +55,9 @@ def compare(a, b, tolerance):
         if not r['summary'].get('complete'):
             problems.append(f"{label}: ejecución incompleta ({r['summary'].get('stop_reason')})")
     wa, wb = a['bench']['workload'], b['bench']['workload']
-    for k in sorted(set(wa) | set(wb)):
+    # Versión 1 del benchmark: dual_core y bench_version iban en la carga.
+    ignored = {'dual_core', 'bench_version'}
+    for k in sorted((set(wa) | set(wb)) - ignored):
         if wa.get(k) != wb.get(k):
             problems.append(f'carga distinta en {k}: {wa.get(k)} != {wb.get(k)}')
     ca, cb = a['bench']['shader_cache_previous_runs'], b['bench']['shader_cache_previous_runs']
@@ -66,6 +68,10 @@ def compare(a, b, tolerance):
 
     lines.append(f"A: {a['bench']['label']} [{a['build']['variant']}] {a['bench']['utc']}")
     lines.append(f"B: {b['bench']['label']} [{b['build']['variant']}] {b['bench']['utc']}")
+    cfg = lambda r: r.get('config', {}).get('game_ini_overrides') or (
+        {'CPUThread': 'True'} if r['bench']['workload'].get('dual_core') else {})
+    if cfg(a) != cfg(b) or a.get('config', {}).get('game_ini_release') != b.get('config', {}).get('game_ini_release'):
+        lines.append(f"   ajustes: {cfg(a)} -> {cfg(b)}")
     for k in ('module_sha256', 'moderngekko_run_sha256'):
         if a['build'].get(k) != b['build'].get(k):
             lines.append(f"   {k}: {a['build'][k][:12]} -> {b['build'][k][:12]}")

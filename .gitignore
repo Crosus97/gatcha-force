@@ -32,3 +32,11 @@ Thumbs.db
 # Release montada por make dist
 dist/
 local.mk
+
+# Estados guardados (memoria del juego): nunca en el repo ni en la release
+*.sav
+*.s[0-9][0-9]
+states/
+
+# Python
+__pycache__/

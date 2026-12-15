@@ -44,7 +44,7 @@ WIT_STAMP := .git/.recomp-wit-stamp
 
 .PHONY: help all check tools dolrecomp moderngekko moderngekko-patches submodules wit extract recompile run \
         llvm llvm-run clean clean-extracted clean-tools launcher dist tarball \
-        deck-module deck-sync deck-run deck-bench
+        deck-module deck-sync deck-run deck-bench deck-savestate
 
 # Ajustes locales sin versionar (por ejemplo DECK=deck@<ip>).
 -include local.mk
@@ -227,6 +227,8 @@ dist: moderngekko launcher
 	cp $(LAUNCHER_BIN) $(DIST_DIR)/
 	cp $(MODERNGEKKO_BUILD)/moderngekko-run $(MODERNGEKKO_BUILD)/dolrecomp $(DIST_DIR)/bin/
 	cp -r $(MODERNGEKKO_BUILD)/Sys $(DIST_DIR)/bin/
+	mkdir -p $(DIST_DIR)/bin/Sys/GameSettings
+	cp packaging/GameSettings/GG4E08.ini $(DIST_DIR)/bin/Sys/GameSettings/
 	cp $(MG_VENDOR)/module-template/module_export.c $(MG_VENDOR)/module-template/module.exports \
 		$(DIST_DIR)/module/
 	cp $(MG_VENDOR)/GXRuntime/include/core/cpu.h $(MG_VENDOR)/GXRuntime/include/core/types.h \
@@ -285,7 +287,7 @@ GAME_ISO ?= iso/Gotcha Force (USA).iso
 DECK_DATA := build/deck/data-$(VARIANT)
 DECK_ARGS ?=
 BENCH_ARGS ?=
-export DECK VARIANT SECONDS_LIMIT
+export DECK VARIANT SECONDS_LIMIT GATCHA_EXTRA_CFLAGS GATCHA_LTO
 
 deck-module: dist
 	$(DIST_DIR)/gatcha-force --prepare "--game=$(GAME_ISO)" --data $(DECK_DATA)
@@ -298,6 +300,10 @@ deck-run:
 
 deck-bench:
 	sh tools/deck/deck.sh bench $(BENCH_ARGS)
+
+# Con el juego abierto con deck-run: make deck-savestate NAME=combate1
+deck-savestate:
+	sh tools/deck/deck.sh savestate $(NAME)
 
 # --- cleanup -------------------------------------------------------------------
 

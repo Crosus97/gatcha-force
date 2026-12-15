@@ -500,8 +500,13 @@ int Prepare(const Options& o)
   const fs::path sysroot = g_exe_dir / "toolchain/sysroot";
   const char* lto_env = std::getenv("GATCHA_LTO");
   const bool lto = lto_env && std::string(lto_env) == "1";
+  // Opciones extra del compilador para pruebas de rendimiento (p. ej. "-O3 -march=native").
+  // Van detrás de -O2, así que lo sustituyen; con ThinLTO también se pasan al enlazar.
+  const char* extra_env = std::getenv("GATCHA_EXTRA_CFLAGS");
+  const std::string extra = extra_env ? extra_env : "";
   const std::string stamp_text = "copy=" + CopyIdentity(o.game) + "\ntools=" + ToolsIdentity(cc) +
-                                 "\nlto=" + (lto ? "1" : "0") + "\n";
+                                 "\nlto=" + (lto ? "1" : "0") +
+                                 (extra.empty() ? "" : "\nextra=" + extra) + "\n";
 
   if (fs::is_regular_file(stamp) && fs::is_regular_file(module) &&
       fs::is_regular_file(game_dir / "sys/main.dol") && ReadFile(stamp) == stamp_text)
@@ -578,12 +583,20 @@ int Prepare(const Options& o)
   std::string clang_flags;
   if (is_clang && fs::is_directory(sysroot))
     clang_flags += Arg("--sysroot=" + sysroot.string());
-  const std::string lto_flag = (is_clang && lto) ? " -flto=thin" : "";
+  std::string lto_flag = (is_clang && lto) ? " -flto=thin" : "";
+  std::string extra_flags;
+  {
+    std::istringstream words(extra);
+    for (std::string w; words >> w;)
+      extra_flags += Arg(w);
+  }
+  if (is_clang && lto)
+    lto_flag += extra_flags;  // ThinLTO genera el código al enlazar
   std::ofstream ninja(build / "build.ninja");
   ninja << "# Generado por gatcha-force --prepare\n"
         << "cc =" << Arg(cc) << "\n"
         << "cflags = -O2 -std=gnu11 -fPIC -fvisibility=hidden -ffp-contract=off -fno-fast-math"
-        << clang_flags << lto_flag << " -DNDEBUG"
+        << clang_flags << lto_flag << (is_clang && lto ? "" : extra_flags) << " -DNDEBUG"
         << Arg(std::string("-DMODULE_GAME_ID=\"") + kDiscId + "\"")
         << Arg("-DDOLRECOMP_CPU_HEADER=\"core/cpu.h\"") << (v3 ? " -DDOLRECOMP_MODULE_HAVE_X86_64_V3=1" : "")
         << Arg("-I" + gen.string()) << Arg("-I" + (mod_src / "GXRuntime/include").string())

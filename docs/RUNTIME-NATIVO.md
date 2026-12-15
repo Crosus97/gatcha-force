@@ -1,0 +1,676 @@
+# Runtime nativo de Gatcha Force (diseño)
+
+Estado: **diseño aprobado** (sección 15). No hay código del runtime todavía.
+Fecha: 15-12-2026. Rama `perf/runtime-nativo`.
+
+Todo lo que se afirma del binario lleva su prueba (comando o script y salida) o una fuente
+citada. Lo que es estimación se marca como tal.
+
+## 0. Resumen
+
+1. **Traductor: DolRecomp, sin cambios de fondo.** El runtime nativo carga el mismo módulo que
+   hoy carga ModernGekko (`staticrecomp_get_module`), así que los dos runtimes ejecutan
+   exactamente el mismo código del juego. Eso permite validar uno contra otro durante toda la
+   transición. Hace falta un parche pequeño a DolRecomp: puntos de entrada sustituibles que
+   también capturen las llamadas dentro del mismo chunk (sección 3.3).
+2. **Gotcha Force no es Melee en una cosa clave: tiene varios hilos.** El gestor de ADX de CRI
+   crea 4 hilos (sección 2.4). El modelo de Melee Unlocked ("un solo hilo, `OSSleepThread` =
+   esperar al siguiente evento") no sirve. El planificador de hilos del SDK se queda traducido;
+   el runtime solo pone las interrupciones y el reloj.
+3. **Vídeo: aurora como backend, con un puente a nivel de flujo GX.** El juego escribe la FIFO
+   de GX directamente (14 funciones del juego y 1 de HSD, además de las 80 de la biblioteca
+   GX), así que no basta con sustituir la API de GX: hay que leer el flujo de órdenes. aurora
+   ya decodifica ese mismo flujo (big-endian, como el hardware). El puente solo traduce las
+   órdenes que llevan direcciones de la GameCube (sección 6).
+4. **Audio: AX nativo sin emular el DSP.** Se adapta el mezclador de Melee Unlocked (port del
+   AX HLE de Dolphin) a la versión de microcódigo de Gotcha Force, que es otra (sección 7).
+5. **CRI (ADX y Sofdec) no necesita nada propio, pero no basta con AX y DVD.** También usa
+   hilos y alarmas del OS, `VIWaitForRetrace`, ARAM, la caché de datos y la biblioteca GX
+   (sección 8).
+6. **Rendimiento esperado (estimación).** Quitar el núcleo de Dolphin del hilo del juego deja
+   la demo de batalla, el caso más pesado medido, en torno a 0,96 de velocidad como mucho.
+   Para 60 estables ahí también hay que mejorar el código traducido. El perfil por líneas
+   dice dónde: el 46-50 % del tiempo del módulo es acceso a memoria, inversión de bytes,
+   coma flotante y despacho, y no el código del juego. Ninguna función del SDK pasa del 1,8 %,
+   así que sustituirlas no da velocidad (sección 10).
+7. **Plan:** 6 hitos, de "arranca y lee el disco" a "combate jugable en la Deck", cada uno
+   validado contra ModernGekko con las herramientas de `tools/bench` (sección 12).
+
+## 1. Qué emula hoy ModernGekko y cuánto cuesta
+
+ModernGekko es el núcleo de Dolphin con la CPU sustituida por el módulo de DolRecomp
+(`StaticRecompCore`). Todo lo demás es emulación de hardware:
+
+| Parte | En ModernGekko (Dolphin) | En el runtime nativo |
+|---|---|---|
+| CPU | Módulo de DolRecomp; el código copiado a RAM en tiempo de ejecución (vectores de excepción) va al JIT de Dolphin | El mismo módulo; los vectores, a su copia en el DOL (sección 3.4) |
+| Reloj | CoreTiming: planificador de eventos por ciclos | Cola de unos pocos eventos (retrace, decrementador, DMA de audio, fin de lectura de disco) sobre tiempo virtual (sección 4) |
+| Interrupciones | Registros PI emulados, excepciones del PowerPC | Entrega directa al manejador del OS en puntos seguros del despachador |
+| GPU | Procesador de órdenes, XF, rasterizado TEV en un backend de vídeo de Dolphin; hilo propio con doble núcleo | Puente de flujo GX → aurora (WebGPU/Dawn: Vulkan en la Deck, D3D12 en Windows) |
+| DSP | DSP HLE con el microcódigo AX | Mezclador AX nativo |
+| Disco | Unidad DI emulada sobre la ISO | Funciones DVD sustituidas que leen la ISO (nod o lector propio) |
+| Mandos | SI emulado + perfiles de Dolphin | `PADRead` sustituido + entrada de SDL3 |
+| Tarjeta | EXI + tarjeta emulada | `CARD*` sustituidas, ficheros `.gci`/`.raw` |
+
+**Coste medido en la Deck** (`perf record -e cpu-clock:u`, 3x, con el salto del bucle ocioso;
+`build/deck/bench-results/base/*-perf/perf-comm-dso.txt`):
+
+| Escenario | Doble núcleo | Hilo del juego: módulo | Hilo del juego: Dolphin | Hilo de vídeo (Dolphin) |
+|---|---|---|---|---|
+| Demo de batalla (`demo1.sav`) | sí | 41,02 % | 17,27 % | 33,92 % |
+| Combate (`combate1.sav` + guion) | sí | 39,15 % | 17,98 % | 33,18 % |
+| Demo de batalla | no (un hilo) | 60,66 % | 27,40 % | — |
+
+Los porcentajes son del total de muestras del proceso. En el hilo del juego de la demo con doble
+núcleo, Dolphin es 17,27 / (41,02 + 17,27) = **30 %**. Lo más pesado dentro de ese 30 % es el
+propio despachador (`StaticRecompCore::Run`, 7,5 %) y la entrada de la FIFO de GX
+(`GatherPipeBursted`, `GPFifo::Write32`, `RunGpu`); el resto está repartido (fase B,
+`docs/ANALISIS.md`).
+
+## 2. El SDK y HSD de Gotcha Force en el DOL
+
+### 2.1 Método
+
+El DOL no tiene símbolos. `GALE01_symbols.txt` (el `symbols.txt` de la decompilación de Melee,
+copiado en `port/recomp/` de Melee Unlocked) da el nombre, la dirección y el tamaño de cada
+función de Melee, **sin sus bytes**. No se usa ningún byte de Melee (regla de la ISO): solo
+tamaños y orden.
+
+1. Inicios de función en el DOL de Gotcha Force: destinos de `bl`, punteros a código con
+   prólogo `stwu r1` en las secciones de datos, y prólogos justo después de un `blr`.
+   Salen 11 661 funciones.
+2. Anclas: rachas de al menos 3 funciones consecutivas con tamaños idénticos en Melee (desde
+   0x80322000: runtime, SDK, HSD, MSL) y en Gotcha Force, que suman al menos 400 bytes y son
+   únicas en el DOL. Las bibliotecas se enlazan en otro orden en cada juego, pero dentro de
+   cada biblioteca el orden de las funciones es el del fuente.
+3. Entre dos anclas que conservan el orden, alineamiento de secuencias (Needleman-Wunsch) por
+   parecido de tamaño, aceptando diferencias de hasta el 25 %. Esas van marcadas con ¹ en el
+   apéndice: el SDK de Gotcha Force es de abril de 2003 y el de Melee de 2001, y algunas
+   funciones cambiaron de tamaño.
+
+Scripts (prototipo, todavía en el scratchpad; pasarán a `tools/sdkmap/` si se aprueba):
+`funcs.py`, `align.py`, `refs.py`. `GALE01_symbols.txt` solo se usa en desarrollo para generar
+la tabla de direcciones; no se distribuye. Ver la pregunta 4 de la sección 15.
+
+### 2.2 Resultado
+
+438 funciones emparejadas en total. 387 caen en el rango del SDK de Gotcha Force
+(0x801FF000-0x80233000) o, las de HSD, en el suyo (0x8023D000-0x8025B000):
+
+| Biblioteca | Localizadas | Rango en Gotcha Force |
+|---|---|---|
+| OS | 64 | 801FFD38-80206DC8 |
+| EXI | 13 | 802074F8-80208154 |
+| SI / PAD | 12 | 80209B44-8020A270 |
+| MTX/PSMTX/PSVEC | 20 | 8020AEFC-8020BAB8 |
+| DVD | 41 | 8020C490-80210028 |
+| VI | 1 | 802110D0 |
+| AI | 15 | 802145F0-80214CD8 |
+| AR / ARQ | 4 | 80214EBC-80215058 |
+| AX | 36 | 80216E94-80219D28 |
+| DSP | 3 | 8021CCF0-8021D01C |
+| CARD | 26 | 8021DAAC-802220E8 |
+| HSD | 123 | 8023DAE4-8025A098 |
+
+Lista completa en el apéndice A.
+
+**Comprobaciones independientes:**
+- `SelectThread` sale en 0x80206204 (552 bytes) y contiene `0x80206350`, el bucle ocioso que
+  ya se había identificado por otro camino en la fase B (comparando con `OSThread.c`).
+- Accesos a registros de hardware (`lis rX,0xCC00/0xCC01` + desplazamiento) por función,
+  calculados sin usar nada de Melee:
+  - SI (0xCC006400): 12 funciones en 80209504-8020A344, el rango SI;
+  - DI (0xCC006000): 23 funciones entre 801FF59C y 8020FC7C, el rango DVD más funciones de
+    arranque del OS;
+  - AI (0xCC006C00): 14 funciones entre 802038A4 (`SetInterruptMask`) y 80214CD8, el rango AI;
+  - FIFO de GX (0xCC008000): las 80 funciones del SDK que la escriben están en
+    80223D00-8022C2A0, la biblioteca GX.
+
+**Falsos positivos descartados:** emparejamientos con funciones de juego de Melee (`ft*`,
+`it*`, `gr*`, `Player_*`), y "GX" y "HSD" en 0x80086xxx-0x80097xxx. Ese rango no toca
+registros de GX, y HSD está en 0x8023D000-0x8025B000. Solo se usan los emparejamientos dentro
+de los rangos de arriba.
+
+**Lo que falta:** de las 196 funciones de la lista de sustitución de Melee Unlocked
+(`hle_list.txt`), se localizan 60 en esos rangos. Las demás pueden no estar en el DOL (el
+enlazador de CodeWarrior quita las funciones que no se usan) o haber cambiado de tamaño entre
+el SDK de 2001 y el de 2003. Todavía no se sabe cuál de las dos cosas pasa con cada una: por
+ejemplo con `PADRead` y con las de `CARD*` de alto nivel. Para completarlo (hito M0) hay tres
+pistas, todas solo con el DOL de Gotcha Force:
+- los registros de hardware que toca cada función;
+- las cadenas del SDK que referencia;
+- la posición entre funciones ya localizadas, como en la sección 2.4.
+
+### 2.3 Quién escribe la FIFO de GX
+
+Funciones con un `stb/sth/stw/stfs` a `0xCC008000` (script en el scratchpad, salida):
+
+| Zona | Funciones |
+|---|---|
+| Juego (< 801FF000): 80027C34, 80028154, 8002A888, 8002ACD0, 8002B034, 8002B7AC, 80050A50, 80050BF4, 80050F80, 8005116C, 800514CC, 80051658, 80080678, 80097560 | 14 |
+| SDK sin GX (801FF000-80222000) | 0 |
+| Biblioteca GX (80223D00-8022C2A0) | 80 |
+| HSD | 1 (8024B7CC) |
+| CRI y resto | 0 |
+
+El juego usa las funciones en línea de GX (`GXPosition3f32` y similares escriben directamente
+en la FIFO). Por eso el renderizador tiene que trabajar sobre el flujo de órdenes, no sobre
+llamadas a la API.
+
+### 2.4 Hilos: Gotcha Force no es Melee
+
+- La función 0x80270BD4 (536 bytes, zona de CRI) llama 4 veces a 0x8020645C y 3 veces a
+  `OSResumeThread` (0x802068E4). Está junto a 0x80271010, que referencia la cadena
+  `"1060102: Internal Error: adxm_goto_mwidle_border"` del gestor de ADX (ADXM).
+- 0x8020645C está entre `__OSReschedule` y `OSCancelThread`. En `OSThread.c` ese hueco lo
+  ocupan `OSCreateThread` y `OSExitThread` (en Melee: 0x8034B25C y 0x8034B37C, justo antes de
+  `OSCancelThread`). Es `OSCreateThread` con bastante seguridad; se confirmará en M1 leyendo la
+  cola de hilos activos (`0x800000DC`) en ejecución.
+- El código de CRI también llama a `OSSuspendThread` (2), `OSResumeThread` (6),
+  `OSDisableScheduler`/`OSEnableScheduler` y `VIWaitForRetrace` (3).
+
+Melee Unlocked sustituye `OSCreateThread` por "ignorado" y `OSSleepThread` por "esperar al
+siguiente evento" (`port/runtime/hle/hle_os.cpp`: "Melee runs one thread"). En Gotcha Force eso
+dejaría a CRI sin sus hilos. **Decisión: el planificador de hilos del SDK se queda traducido.**
+Es software puro (colas, prioridades, `OSSaveContext`/`OSLoadContext`). Lo que necesita del
+runtime es lo mismo que necesita de la consola: interrupciones, decrementador y reloj.
+
+## 3. Conexión entre el código de DolRecomp y el runtime
+
+### 3.1 La ABI que ya existe
+
+El módulo exporta `staticrecomp_get_module()`, que devuelve `StaticRecompModuleDesc`
+(`dist/gatcha-force/module/module_export.c`) con:
+- la versión de ABI;
+- `sizeof(CPUState)`;
+- el ID de juego y el punto de entrada;
+- `chassis_dispatch(ctx, address)`;
+- `chassis_on_state_loaded`;
+- los rangos de código, de código automodificable y de chunks, y sus hashes.
+
+El módulo no depende de nada del host: todo el acceso al entorno pasa por los punteros que el
+runtime pone en `CPUState` (`lib/DolRecomp/src/cpu/cpu.h`):
+- `ram` y `ram_size`: la RAM de la GameCube tal cual, big-endian, 24 MB;
+- `external_read/write` (8/16/32 bits): todo lo que no es RAM (registros de hardware
+  `0xCC00xxxx`, la FIFO de GX `0xCC008000`, EFB `0xC8000000`);
+- `spr_read/write`: registros especiales (decrementador, `HID`, `WPAR`…).
+
+**Decisión:** el runtime nativo implementa esa misma ABI. Un mismo
+`gGG4E08_recomp.so`/`.dll` sirve para los dos runtimes, sin recompilar.
+
+### 3.2 Despacho por continuaciones
+
+DolRecomp traduce por chunks de 16 KB con un `switch` sobre la dirección. Un `bl` a otro chunk
+guarda `lr`, pone `pc` y **vuelve al despachador**. Ejemplo:
+`chunk_0155_text1_8026D5E0.c`, `80270C0C: bl 0x80277BEC` →
+`ctx->lr = 0x80270C10u; ctx->pc = 0x80277BECu; return;`.
+
+Consecuencia importante: un cambio de hilo (`OSLoadContext` → `rfi`) no deja nada pendiente en
+la pila del host. El despachador sigue en el `pc` del hilo nuevo. Por eso los hilos del SDK
+funcionan sin fibras ni corrutinas en el host.
+
+El bucle del runtime nativo es pequeño:
+
+```
+mientras el juego corre:
+    si hay un evento vencido y MSR.EE está activo: entregar la interrupción (sección 4)
+    chassis_dispatch(ctx, ctx->pc)        // ejecuta hasta el siguiente salto fuera del chunk
+```
+
+### 3.3 Sustituir funciones del SDK
+
+DolRecomp ofrece `DOLRECOMP_ENABLE_REPLACEMENTS`: `dolrecomp_dispatch_replacement(ctx, addr)`
+se consulta en cada despacho (`lib/DolRecomp/README.md`, `src/backend/dispatch.c`). Pero una
+llamada dentro del mismo chunk se traduce como `goto`, sin pasar por el despachador. Ejemplo:
+`8026E380: bl 0x802713B4` → `ctx->lr = 0x8026E384u; goto label_802713B4;`. Una función
+sustituida no se vería desde ese tipo de llamadas.
+
+**Parche necesario a DolRecomp** (en `patches/DolRecomp/` y propuesto a upstream): una lista de
+direcciones de entrada (`--entry-hooks fichero`). En la etiqueta de cada una, el backend emite:
+
+```c
+label_8020D438:
+    if (dolrecomp_dispatch_replacement(ctx, 0x8020D438u)) { ctx->pc = ctx->lr; return; }
+```
+
+Así se capturan todas las llamadas, directas o no, con un coste nulo en el resto del código.
+Las funciones nativas siguen la ABI del PowerPC del SDK:
+- argumentos en `r3`-`r10` y `f1`-`f8`;
+- retorno en `r3`/`f1`;
+- vuelven a `lr`.
+
+Leen y escriben la RAM de la GameCube con ayudas big-endian. Es el mismo patrón que
+`HLE(...)`, `ARG0` y `RET()` de Melee Unlocked (`port/runtime/hle/hle.h`).
+
+### 3.4 Excepciones y código en RAM
+
+El OS copia los vectores de excepción desde el DOL a `0x80000100`-`0x80001xxx` al arrancar.
+Hoy ese código lo ejecuta el JIT de Dolphin: son las entradas `[JIT] tid` del perfil, 0,5-0,8 %.
+En el runtime nativo, el vector de una interrupción externa (`0x500`) y el del decrementador
+(`0x900`) se despachan a su copia original en el DOL. Se localiza en M1 comparando los bytes
+copiados con el DOL (prueba reproducible). Para el resto de código en RAM, el módulo ya trae
+la lista de rangos automodificables (`generated_smc.txt`). Si en M1 aparece código en RAM que
+no esté en el DOL, hará falta un intérprete pequeño, como el de Melee Unlocked
+(`port/runtime/ppc/interp.cpp`, 674 líneas, GPL-2.0-or-later).
+
+### 3.5 ¿Cambiar de traductor?
+
+El recompilador de Melee Unlocked (`port/recomp/*.py`) traduce por función. Necesita un mapa de
+símbolos completo y fiable (el de la decompilación de Melee) y está atado a Melee: Gecko,
+códigos de Slippi y direcciones fijas. Para Gotcha Force no hay mapa de símbolos.
+**Decisión: seguir con DolRecomp.** Razones:
+- funciona hoy con este DOL;
+- no necesita símbolos;
+- mantiene la validación contra ModernGekko con el mismo módulo.
+
+La calidad del código traducido es la otra mitad del rendimiento (sección 10). Se trabajará
+dentro de DolRecomp: opciones que ya tiene (`--profile-generate`/`--profile-use`) y parches.
+
+## 4. Tiempo y eventos sin CoreTiming
+
+El SDK espera de la consola un reloj (TB a 40,5 MHz y decrementador) y unas pocas
+interrupciones. No hace falta un planificador por ciclos de todo el hardware, solo una cola con
+estos eventos:
+
+| Evento | Fuente | Qué hace el runtime |
+|---|---|---|
+| Retrace de VI | 60 Hz | Interrupción VI. Es el punto de ritmo: el runtime espera aquí al tiempo real (presentación) |
+| Decrementador | `mtdec` del juego | Excepción 0x900 → alarmas del OS (`OSSetAlarm`), que usan CRI y el SDK |
+| Fin de DMA de AI | Cada 5 ms de audio | Interrupción AI → callback de AX, que prepara el siguiente bloque |
+| Fin de lectura de disco | Al completar la lectura | Interrupción DI (si la sustitución es a nivel de `DVDLow*`) o callback directo |
+| Fin de dibujo / token de GX | `GXSetDrawDone`, `GXSetDrawSync` | Interrupción PE: el puente GX la da al procesar la orden |
+| SI | Sondeo de mandos | Solo si `PADRead` no se sustituye entero |
+
+**Tiempo virtual:**
+- El TB avanza con los ciclos que ya cuenta el código traducido (`ctx->downcount`).
+- Cuando el juego está ocioso (`SelectThread`, `0x80206350`, el mismo bucle que ya salta la
+  release), el tiempo salta al siguiente evento.
+- En cada retrace el runtime espera al reloj real.
+
+Así el resultado no depende de la velocidad del PC y no hay un hilo que dispare interrupciones
+a destiempo. Es el mismo modelo que Melee Unlocked (`pump_completions`, `retrace`,
+`wait_event` en `port/runtime/host/host.cpp`), pero con hilos de verdad.
+
+Las interrupciones se entregan solo en puntos seguros:
+- al volver al despachador;
+- en el sondeo de bucles largos: hoy existe `DOLRECOMP_C_LOOP_CYCLE_BUDGET`; Melee Unlocked
+  usa un contador de saltos hacia atrás;
+- al reactivar `MSR.EE`.
+
+## 5. Subsistemas: qué se sustituye y a qué nivel
+
+Criterio: sustituir por la función de **más bajo nivel** que no dependa del hardware. Así la
+lógica de colas y callbacks del SDK, que CRI usa por dentro, se queda traducida y sigue igual
+que en la consola.
+
+| Subsistema | Nivel propuesto | Por qué | Base |
+|---|---|---|---|
+| OS: hilos, alarmas, montículos, contexto | **Traducido**, sin sustituir | Software puro; CRI depende de él (2.4) | — |
+| OS: interrupciones, reloj, caché (`DC*`, `IC*`), `OSReport`/`OSPanic`, reinicio | Sustitución de las funciones de caché, consola y reinicio; las interrupciones las da el runtime | Las de caché tocan instrucciones de caché; `OSPanic`, a log | Melee Unlocked `hle_os.cpp` (adaptar) |
+| DVD | `DVDLow*` (lectura, búsqueda, ID, estado) o sus registros DI | Las colas, `DVDReadAsyncPrio` y los callbacks se quedan como en la consola; CRI usa `DVDCancel`, `DVDGetDriveStatus` y `DVDClose` | Lector propio sobre la ISO; nod (aurora) si se quiere RVZ |
+| PAD / SI | `PADRead`, `PADInit`, `PADControlMotor`; SI sin dispositivos | Los mandos salen de SDL3 | aurora PAD (entrada, mapeo); Melee Unlocked `hle_pad.cpp` (escritura de `PADStatus`) |
+| CARD / EXI | `CARD*` de alto nivel; EXI sin dispositivos salvo SRAM/RTC | Tarjeta en ficheros `.gci`/`.raw`; base para #4 (guardado moderno) | aurora CARD (kabufuda); Melee Unlocked `hle_card.cpp` y SRAM de `hle_stubs.cpp` |
+| VI | Registros VI (XFB activo, modo) + retrace del runtime | `VIWaitForRetrace` y los callbacks de retrace se quedan traducidos | — |
+| GX | Puente de flujo GX → aurora | Sección 6 | aurora (backend); Melee Unlocked `gx_core.cpp` (referencia para resolver direcciones) |
+| AI / DSP / AX | Correo DSP → mezclador AX nativo; DMA de AI → salida de audio | Sección 7 | Melee Unlocked `ax_ucode.cpp` + `audio_core.cpp` (adaptar) |
+| AR / ARQ | Sustituidas: ARAM como búfer del host (16 MB), DMA como `memcpy` | CRI usa `ARAlloc`/`ARFree`; AX lee muestras de ARAM | Melee Unlocked `hle_stubs.cpp` (adaptar) |
+| MTX, memcpy, HSD | **Traducido** | No es hardware; Melee Unlocked tampoco los sustituye | — |
+
+## 6. Vídeo: puente GX → aurora
+
+### 6.1 Por qué aurora
+
+aurora (https://github.com/encounter/aurora, MIT, Luke Street; también en
+`melee-pc/extern/aurora`) es la capa de compatibilidad de Metaforce y de otros ports terminados.
+- **GX:** sobre WebGPU con Dawn (Vulkan, D3D12, Metal), caché de pipelines, escalado de
+  resolución y panorámico, y texturas compatibles con los packs de Dolphin (no se usan packs de
+  terceros, pero el formato sirve para la regla de la ISO si se generan en `prepare`).
+- **PAD:** SDL3, con remapeo y guardado de asignaciones.
+- **DVD:** nod, que lee ISO, RVZ y otros formatos.
+- **CARD:** `.gci` y `.raw` de Dolphin.
+- **VI, OS, mtx y THP.**
+
+**Clave para nosotros: su API de GX genera un flujo de órdenes GX big-endian, como el del
+hardware, y lo decodifica `lib/gx/command_processor.cpp`.** Por ejemplo, `fifo::write_u32`
+hace `bswap` al escribir (`lib/gx/fifo.hpp`), y las cargas de registros BP/CP/XF y los vértices
+van en el mismo formato que en la consola. Puede procesar la FIFO en un hilo propio
+(`ProcessingMode::Thread`), que hace el papel del "doble núcleo" actual.
+
+Frente al GX propio de Melee Unlocked (`gx_core.cpp` y backends D3D11/D3D12/Vulkan/GL):
+- `gx_core` está atado a Melee: lee el HUD y los menús en direcciones de Melee
+  (`gx_core.cpp`, líneas 112-190 y 968-994);
+- sus backends traen RTX, DLSS y FSR, que no necesitamos.
+
+aurora es independiente del juego y está más probada en ports completos.
+**Decisión: aurora como backend; `gx_core` solo como referencia** para resolver direcciones de
+la FIFO (líneas 336-366 y 927).
+
+### 6.2 La diferencia: punteros nativos frente a memoria de la GameCube
+
+aurora está pensada para decompilaciones: el juego es C nativo y pasa punteros del host. Por
+eso las órdenes que en el hardware llevan una dirección física de 32 bits, en aurora son
+extensiones propias con un puntero de 64 bits (`include/dolphin/gx/GXAurora.h`):
+
+| Orden en el hardware (lo que escribe nuestro código) | En aurora | Qué hace el puente |
+|---|---|---|
+| CP `ARRAY_BASE` 0xA0-0xAF (dirección física de un array de vértices) | `GX_AURORA_LOAD_ARRAYBASE` + puntero de 64 bits + tamaño + `le` | Puntero = `ram + (dir & 0x01FFFFFF)`, tamaño hasta el final de la RAM, `le = 0` (big-endian, que aurora ya admite) |
+| `CALL_DL` 0x40 (dirección + tamaño de una display list) | `GXCallDisplayList` copia la lista en la FIFO; un `CALL_DL` anidado lo ignora (`command_processor.cpp:278`) | Leer la lista de la RAM y pasarla por el puente, en línea |
+| BP `TX_SETIMAGE0-3` (dimensiones, formato y dirección >> 5 de una textura) | `GX_AURORA_LOAD_TEXOBJ` con un `GXTexObj` que lleva puntero, ID y versión | Montar el objeto a partir de los registros BP y la dirección |
+| BP `LOADTLUT0/1` (paleta desde RAM) | `GX_AURORA_LOAD_TLUT` | Igual que las texturas |
+| BP copia de EFB a textura o a XFB | `GX_AURORA_LOAD_COPY_*`; las copias se identifican por dirección destino | Tabla dirección → copia; la copia a XFB es la presentación del fotograma |
+| Lectura de EFB (`0xC8000000`) | API de readback de aurora | Por `external_read` del módulo |
+| Invalidar caché de texturas (BP 0x66) | Versión del objeto (`texDataVersion`) | Ver abajo |
+
+**Invalidación de texturas.**
+- En la consola, el juego escribe la RAM y llama a `GXInvalidateTexAll`.
+- aurora espera una versión por objeto.
+
+Opciones, de menos a más coste:
+- hash del rango de la textura en cada invalidación;
+- generaciones por bloques de 64 KB marcadas en cada escritura (lo que hace Melee Unlocked,
+  `ppc.h`, `mark_ram_write`);
+- el diario de escrituras que el módulo ya exporta (`ppc_set_mem_write_journal`).
+
+Se mide en M3.
+
+**Por comprobar en M2:**
+- que el procesador de aurora acepta las órdenes de hardware que el puente deja pasar sin
+  tocar, sobre todo las cargas de registros CP que aurora no genera;
+- que se puede alimentar con un flujo que no viene de su propia API GX. El punto de entrada
+  sería `aurora::gx::fifo::write_data`.
+
+### 6.3 Resto de aurora
+
+- **Sí:**
+  - ventana y bucle de eventos (`aurora_initialize`, `aurora_update`, `aurora_begin_frame`,
+    `aurora_end_frame`);
+  - PAD (entrada de SDL3 con remapeo; base para #5 y #2);
+  - CARD (kabufuda, `.gci`/`.raw`);
+  - ImGui, para los ajustes (#2).
+- **Con un adaptador:** sus funciones DVD/CARD/PAD usan estructuras nativas. Nuestras
+  sustituciones leen la estructura del juego en RAM (big-endian, punteros de 32 bits), llaman a
+  aurora con una copia nativa y escriben el resultado de vuelta con `bswap`.
+- **No:** OS (sin hilos ni alarmas; el nuestro se queda traducido), mtx (se queda traducido),
+  THP (Gotcha Force usa Sofdec).
+
+aurora no trae audio (no hay AI ni AX en `lib/`; solo la cabecera `include/dolphin/ai.h`). La
+salida de audio se hace con SDL3, que ya entra con aurora.
+
+**Dependencias:**
+
+| Dependencia | Licencia | Uso |
+|---|---|---|
+| Dawn | BSD-3-Clause | WebGPU: Vulkan en la Deck, D3D12 en Windows |
+| SDL3 | zlib | Ventana, mandos, audio |
+| nod | MIT OR Apache-2.0; escrito en Rust, aurora lo descarga precompilado | Lectura del disco desde el principio (ISO, RVZ, GCZ; resuelve también una tarea de la fase 2b) |
+| CARD de aurora (derivado de kabufuda, dentro de aurora) | MIT | Tarjeta de memoria (`.gci`/`.raw`) |
+| imgui | MIT | Interfaz de ajustes |
+
+Todas son herramientas de terceros con licencia libre (regla de la ISO).
+
+## 7. Audio: AX nativo
+
+- **Microcódigo de Gotcha Force:** 0x1EC0 bytes en 0x803A76C0 del DOL (lo carga
+  `__AXOutInitDSP`, 0x802180DC). Con el hash de Dolphin (`HashEctor`) da **`0xE2136399`**, el
+  mismo que Billy Hatcher o Mario Party 5 en la tabla de Dolphin (`UCodes.cpp`). Melee usa
+  `0x4E8A8B21`.
+- **Diferencias según Dolphin (`AX.cpp`):**
+  - `0xE2136399` tiene filtro paso bajo en el bloque de parámetros de cada voz (`HasLpf`);
+  - tiene la orden de compresor (`CMD_COMPRESSOR`);
+  - el mapeo de `mixer_control` es otro (`ConvertMixerControl` solo trata aparte `0x4E8A8B21`).
+- **Melee Unlocked:** `port/runtime/hle/ax_ucode.cpp` (844 líneas, GPL-2.0-or-later) es un port
+  del AX HLE de Dolphin **solo para `0x4E8A8B21`**. Se adapta a `0xE2136399` con esas tres
+  diferencias, tomando `AX.cpp` de Dolphin (GPL-2.0-or-later, en
+  `lib/ModernGekko/vendor/dolphin`) como referencia.
+- **Funcionamiento:**
+  - la biblioteca AX del juego se queda traducida y prepara listas de órdenes y bloques de
+    voces en RAM, como en la consola;
+  - el runtime intercepta el correo al DSP (`DSPSendMailToDSP` o el registro de buzón), ejecuta
+    la lista y escribe el bloque mezclado donde lo espera el DMA de AI;
+  - el fin de DMA de AI (cada 5 ms de audio) se entrega como interrupción;
+  - la salida va a SDL3.
+
+  Es el modelo de Melee Unlocked (`audio_core.cpp`) con el ritmo de la sección 4.
+
+## 8. CRI: ADX y Sofdec
+
+CRI está dentro del DOL (ADXT 8.57, ADXF 7.01, ADXGC 1.21, MWSFD 2.62, SFD 1.842, MPV 1.840:
+`docs/ANALISIS.md`), así que se traduce como el resto del juego. ¿Basta con AX y DVD nativos?
+**No del todo.** Llamadas desde la zona de CRI (0x8025B000-0x802AD000) a funciones del SDK
+localizadas (script en el scratchpad, salida resumida):
+
+| Uso | Llamadas |
+|---|---|
+| Hilos | `OSCreateThread` probable (4), `OSResumeThread` (6), `OSSuspendThread` (2), `OSGetCurrentThread` (3), `OSDisableScheduler`/`OSEnableScheduler` |
+| Interrupciones | `OSDisableInterrupts`/`OSRestoreInterrupts` |
+| Disco | `DVDInit`, `DVDClose`, `DVDCancel` (2), `DVDGetDriveStatus` (4) y otras sin nombrar en el rango DVD |
+| Audio | `AXAcquireVoice`, `AXFreeVoice` (5), `AXSetVoiceAddr`, `AXSetVoiceSrc` (2), `AXSetVoiceState` (2), más funciones sin nombrar en el rango AX |
+| ARAM | `ARAlloc`, `ARFree` |
+| Vídeo | `VIWaitForRetrace` (3); funciones sin nombrar en el rango de la biblioteca GX (0x80227240, 0x80229D90, 0x80229E88): Sofdec dibuja con GX |
+| Caché | Funciones del rango de `DC*` (entre `DCEnable` y `__OSCacheInit`) |
+
+No llama a ninguna función de DSP ni de AI directamente. El vídeo de Sofdec se decodifica en la
+CPU (MPEG-1 en el código traducido; cadenas `MWSFD_CnvFrmLowHalfARGB8888`, `MWSFD_MakeTblZ32`)
+y se dibuja como texturas GX. El sonido va por voces AX.
+
+**Conclusión:** CRI funciona sin código propio si el runtime da:
+- AX nativo;
+- DVD;
+- ARAM;
+- hilos y alarmas del OS, con su reloj e interrupciones;
+- retrace de VI;
+- el puente GX.
+
+Se valida en M3 con la intro (vídeo `sfd/op.sfd`) y la música ADX.
+
+## 9. Compilación: Windows y Deck desde el principio
+
+- **Proyecto CMake** (`runtime/`, fuera de `lib/`), que compila en:
+  - Windows con MSVC o clang-cl;
+  - Linux con clang, en el SDK de Steam Runtime sniper para la Deck (tarea ya abierta en la
+    fase 2b).
+
+  CI con las dos plataformas desde el primer commit del runtime.
+- **El módulo:**
+  - en Linux se sigue compilando en la máquina del jugador con el clang de la release;
+  - en Windows hace falta lo mismo para `.dll`: clang con el destino `x86_64-pc-windows-msvc`,
+    sin la CRT; es la fase 4 del roadmap.
+
+  La ABI de la sección 3.1 no cambia.
+- **Código sin `#ifdef` de plataforma** salvo en una capa fina: rutas, carga dinámica del
+  módulo (`dlopen`/`LoadLibrary`) y el ritmo con el reloj real. Ventana, entrada, audio y GPU
+  van por SDL3 y Dawn en las dos.
+- **Desarrollo en Windows** (RTX, depurador de Visual Studio, RenderDoc/PIX). La validación de
+  rendimiento siempre es en la Deck con `make deck-bench`, que habrá que extender a la nueva
+  ejecutable.
+
+## 10. Rendimiento esperado
+
+**Estimación a partir del perfil de la sección 1, no una medida:**
+- Si el runtime nativo costara cero, el hilo del juego de la demo de batalla perdería el 30 %
+  de Dolphin. La velocidad pasaría de 0,679 a como mucho 0,679 / 0,70 ≈ **0,96**.
+- El coste real del puente GX y de las sustituciones lo bajará algo, aunque la decodificación
+  pesada de la FIFO pasa al hilo de aurora.
+- El combate jugado ya va a ~1,0 con doble núcleo (fase B) y ganaría margen.
+
+**El resto es el código traducido:** el 41 % del total en la demo. Las opciones de compilación
+del módulo no lo mueven (fase B: `-O3` 0,686-0,687, `-O3 -march=znver2` + ThinLTO 0,679-0,680,
+frente a 0,678-0,679 de base).
+
+**Perfil por líneas** (`docs/ANALISIS.md`, fase B, sección 6). Del tiempo del módulo:
+
+| | Combate | Demo |
+|---|---|---|
+| Acceso a memoria: comprobaciones de rango (antes, la de la memoria del Wii), reservas y diario de escrituras | 21,6 % | 20,9 % |
+| Inversión de bytes big-endian | 9,9 % | 10,6 % |
+| Semántica de coma flotante en funciones fuera de línea | 6,4 % | 8,6 % |
+| Despacho entre chunks | 5,7 % | 6,2 % |
+| `switch` de entrada al chunk | 10,8 % | 10,5 % |
+| Las instrucciones del juego propiamente dichas | ~41 % | ~38 % |
+
+Ninguna función del juego, de HSD o del SDK pasa del 1,8 %, y todo el SDK sin GX es el 5-7 %.
+**Sustituir funciones del SDK no da rendimiento.** Se sustituyen por corrección (hardware), no
+por velocidad.
+
+**Palancas en el módulo** (DolRecomp y las cabeceras de `GXRuntime` que compila el módulo).
+Valen igual con ModernGekko que con el runtime nativo, así que se pueden medir con el
+benchmark actual antes de M1:
+
+1. **Acceso a memoria rápido:**
+   - en GameCube, quitar la comprobación de la memoria del Wii;
+   - reservar 4 GB de espacio virtual para que una carga sea `*(base + dir)` sin comprobar el
+     rango, con las direcciones de hardware en páginas que fallan y se atienden en el
+     manejador de fallos (lo que Dolphin llama *fastmem*);
+   - quitar la comprobación de reserva y del diario cuando no están activos.
+
+   Hasta el 21 % del módulo.
+2. **Menos `switch`:** entrar por el principio de la función conocida en vez de por la
+   dirección exacta, cuando el despacho viene de un `bl`. Hasta el 10 %.
+3. **Coma flotante en línea** para los casos comunes (redondeo a simple, `fmadds`), con la
+   ruta lenta solo para los casos raros.
+4. **Llamadas directas entre chunks** y PGO (`--profile-generate`/`--profile-use`, que
+   DolRecomp ya tiene).
+
+**Estimación, no medida:** si 1 y 2 recortan la mitad de lo que pesan, el módulo baja un 15 %.
+Junto con quitar Dolphin, la demo pasaría de 0,68 a ≈ 0,68 / (0,70 × 0,85) ≈ 1,1, con margen
+para 60 estables.
+
+## 11. Qué se reutiliza
+
+### Melee Unlocked (GPL-3.0-or-later; ficheros con cabecera GPL-2.0-or-later)
+
+| Fichero | Uso |
+|---|---|
+| `port/runtime/hle/ax_ucode.{h,cpp}` | **Adaptar** a `0xE2136399` (sección 7) |
+| `port/runtime/hle/audio_core.{h,cpp}` | **Adaptar**: reloj de DMA de AI y buzón del DSP |
+| `port/runtime/hle/hle.h` | **Adaptar**: macros `HLE`, `ARG*`, `RET` sobre `CPUState` de DolRecomp en vez de `ppc::Context` |
+| `port/runtime/hle/hle_dvd.cpp` | **Referencia**: aquí se sustituye a más bajo nivel (sección 5) |
+| `port/runtime/hle/hle_pad.cpp` | **Adaptar**: escritura de `PADStatus` en RAM |
+| `port/runtime/hle/hle_card.cpp` | **Adaptar** o sustituir por CARD de aurora |
+| `port/runtime/hle/hle_stubs.cpp` | **Adaptar** las partes de SRAM, EXI vacío y ARAM/ARQ |
+| `port/runtime/host/host.cpp` (eventos, retrace, entrega de interrupciones) | **Referencia**; se escribe de cero para varios hilos |
+| `port/runtime/gx/gx_core.cpp` | **Referencia** para resolver direcciones en la FIFO |
+| `port/runtime/ppc/interp.cpp` | **Solo si** aparece código en RAM fuera del DOL (3.4) |
+| `port/recomp/*` | **No**: otro traductor |
+| `GALE01_symbols.txt` | Solo en desarrollo, para el mapa de la sección 2 |
+
+**Fuera:** todo lo de Slippi, YouGame, Gecko y mods, el lobby y el chat, las IAs, RTX, DLSS,
+FSR y XeSS, el lanzador, las repeticiones y el `port/runtime/abi/` de Melee.
+
+### aurora (MIT)
+
+GX y su backend, PAD, CARD, ventana e ImGui (sección 6). DVD/nod, opcional.
+
+### Se escribe de cero
+
+- el bucle del runtime y la carga del módulo con su ABI;
+- el reloj y la cola de eventos para varios hilos;
+- el puente GX → aurora;
+- las sustituciones a nivel `DVDLow*`, ARAM y VI;
+- el parche de puntos de entrada de DolRecomp;
+- las herramientas de validación (sección 12).
+
+Todo lo copiado conserva su cabecera y se apunta en `THIRD-PARTY.md`.
+
+## 12. Plan por hitos
+
+Cada hito se valida contra ModernGekko con el **mismo módulo**. Herramientas que ya existen o
+que se añaden:
+- `tools/bench/behavior.py`: capturas emparejadas por fotograma, envolvente y desfase de audio,
+  contadores por fotograma;
+- `bench.py --trace`: capturas cada N fotogramas y volcado de audio en tiempo emulado.
+
+Nuevo:
+- **diario de escrituras en RAM:** el módulo ya exporta `ppc_set_mem_write_journal` y
+  ModernGekko lo usa en su verificador lockstep (`StaticRecompLockstep.h`);
+- **hash de la RAM por retrace en los dos runtimes,** para encontrar el primer fotograma en que
+  divergen.
+
+| Hito | Qué funciona | Cómo se valida | Esfuerzo (estimación) |
+|---|---|---|---|
+| **M0. Mapa y herramientas** | `tools/sdkmap` completo para las funciones de la sección 5; parche de puntos de entrada en DolRecomp; esqueleto CMake que compila en Windows y Linux | Cada dirección con su prueba (registros que toca, posición, cadenas); CI en las dos plataformas | 1-2 semanas |
+| **M1. Arranca y lee el disco** | Carga del módulo, despachador, reloj, interrupciones, vectores de excepción, `DVDLow*`, ARAM, SRAM, VI sin imagen (presentación nula) | Las mismas líneas de `OSReport` que ModernGekko; los mismos ficheros leídos y en el mismo orden; la cola de hilos con los 4 hilos de CRI; hashes de RAM iguales hasta el primer evento que dependa del tiempo | 2-4 semanas |
+| **M2. Imagen** | Puente GX → aurora; presentación en la copia a XFB | Capturas de los logos y el título contra ModernGekko (`behavior.py`: diferencia de firma similar al ruido entre dos ejecuciones iguales, como en la fase B) | 4-6 semanas |
+| **M3. Intro con imagen y sonido** | AX nativo (`0xE2136399`), DMA de AI, salida SDL3; Sofdec y ADX | Vídeo `op.sfd` completo; envolvente de audio y desfase contra ModernGekko (fase B: desfase 0 ms, r ≥ 0,98); misma duración de la intro | 2-4 semanas |
+| **M4. Combate jugable** | PAD (SDL3 + aurora), CARD, texturas copiadas de EFB, lecturas de EFB si el juego las usa | `combate1.sav` no vale entre runtimes (es un estado de Dolphin): se llega al combate con un guion de mando desde el arranque y se compara con las capturas de ModernGekko; demo de batalla sin entrada | 3-5 semanas |
+| **M5. Deck y release** | Ritmo a 60, rendimiento, empaquetado en RecompLauncher, ajustes (#2) | `make deck-bench` en los mismos escenarios que la fase B; objetivo: velocidad ≥ 0,99 y p5 ≥ 0,95 en demo y combate | 2-4 semanas, más lo que pida la sección 10 |
+
+**Total estimado: 3,5 a 6 meses de trabajo a tiempo parcial.** Es una estimación gruesa: el
+puente GX y los detalles del AX son lo menos predecible. ModernGekko sigue siendo la release
+hasta que M4 esté validado.
+
+## 13. Riesgos
+
+| Riesgo | Efecto | Mitigación |
+|---|---|---|
+| Hilos y tiempo: el orden de las interrupciones cambia el orden entre hilos de CRI | Cortes de audio o vídeo, bloqueos | Tiempo virtual determinista; comparar trazas de cambios de hilo con ModernGekko (M1) |
+| El puente GX no cubre algo del flujo (copias de EFB usadas como textura, lecturas de EFB, cargas de TMEM precargada) | Gráficos rotos en efectos concretos | Inventario de órdenes por escena con un contador en el puente; `gx_core` como referencia |
+| El procesador de aurora asume flujos generados por su API | Hay que parchear aurora | Parches pequeños y propuestos a upstream; aurora es MIT |
+| Microcódigo AX distinto (`0xE2136399`) | Audio con filtros o volumen mal | Diferencias acotadas por Dolphin (sección 7); comparar envolventes |
+| Código en RAM fuera del DOL | Hace falta intérprete | Inventario en M1 con el diario de escrituras; intérprete de Melee Unlocked si hace falta |
+| Mapa del SDK incompleto o con errores | Sustituir la función equivocada | Solo se sustituye lo que tiene al menos dos pruebas independientes (sección 2) |
+| Rendimiento: el código traducido no llega a 60 en la demo | Objetivo de la Deck sin cumplir | Sección 10; medir pronto (M1 ya da el coste del despachador sin Dolphin) |
+| Windows: compilar el módulo como `.dll` en la máquina del jugador | Retrasa la release de Windows | Fase 4; no bloquea la Deck |
+| Dawn es grande (tamaño y tiempo de compilación) | Releases más pesadas | Precompilado de `encounter/dawn` (lo que usa aurora) |
+
+## 14. Licencias
+
+- Gatcha Force: GPL-3.0-or-later.
+- Melee Unlocked: GPL-3.0-or-later; sus ficheros de runtime llevan cabecera GPL-2.0-or-later
+  (o derivan de Dolphin, GPL-2.0-or-later), compatibles.
+- aurora (con su CARD) e imgui: MIT. nod: MIT OR Apache-2.0. Dawn: BSD-3-Clause. SDL3: zlib.
+- Nada del código decompilado de Melee (sin licencia) se copia.
+- `THIRD-PARTY.md` se actualiza con cada fichero que entre.
+
+## 15. Decisiones (aprobadas el 15-12-2026)
+
+1. **Enfoque aprobado:** DolRecomp como traductor, aurora con un puente a nivel de flujo GX,
+   mezclador AX adaptado de Melee Unlocked e hilos del SDK traducidos.
+2. **Disco:** nod desde el principio (ISO, RVZ, GCZ). Licencia MIT OR Apache-2.0, apuntada en
+   `packaging/THIRD-PARTY.md`.
+3. **Tarjeta:** se guarda en `.gci`, un fichero por partida y compatible con la carpeta de
+   Dolphin. Se pueden importar imágenes `.raw`.
+4. **`GALE01_symbols.txt`:** solo como herramienta de desarrollo, fuera del repo. Lo que se
+   guarda en el repo es el mapa de Gotcha Force (direcciones del DOL de Gotcha Force).
+5. **Ubicación:** `runtime/` en este repositorio.
+6. **Orden de trabajo:** antes del hito M1 va un hito previo de mejoras en la traducción de
+   DolRecomp (sección 10: acceso a memoria, orden de bytes y despacho), medidas con
+   ModernGekko en la demo. Primero se documentan las opciones con su ganancia estimada y se
+   para antes de implementar. Estado y siguiente paso: `docs/ROADMAP.md`.
+
+## Apéndice A. Funciones del SDK localizadas en el DOL de Gotcha Force
+
+¹ = localizada por orden y tamaño parecido (no idéntico). Sin marca = tamaño idéntico al de
+Melee. Ojo: `OSLoadFPUContext` y `OSSaveFPUContext` comparten dirección en el `symbols.txt` de
+Melee, y por eso salen con la misma aquí.
+
+**OS (hilos, interrupciones, contexto, memoria)** (64 localizadas; 9 de ellas en la lista de Melee Unlocked):
+`OSAllocFromHeap` 801FFD38, `OSFreeToHeap` 801FFE34, `OSSetCurrentHeap` 801FFEB0, `OSInitAlloc` 801FFEC0, `OSCreateHeap` 801FFF30, `OSDestroyHeap` 801FFF9C, `OSCheckHeap` 801FFFB0, `OSGetArenaHi` 80200310, `OSGetArenaLo` 80200318, `OSSetArenaHi` 80200320, `OSSetArenaLo` 80200328, `OSAllocFromArenaLo` 80200330, `__OSInitAudioSystem` 8020035C, `__OSStopAudioSystem` 80200518, `DCEnable` 802005F0, `__OSCacheInit` 80200934, `__OSLoadFPUContext` 80200A28, `__OSSaveFPUContext` 80200B4C, `OSLoadFPUContext` 80200C74, `OSSaveFPUContext` 80200C74, `OSSetCurrentContext` 80200C7C, `OSGetCurrentContext` 80200CD8, `OSSaveContext` 80200CE4, `OSLoadContext` 80200D64, `OSGetStackPointer` 80200E3C, `OSDisableInterrupts` 802037B4, `OSEnableInterrupts` 802037C8, `OSRestoreInterrupts` 802037DC, `__OSSetInterruptHandler` 80203800, `__OSGetInterruptHandler` 8020381C, `__OSInterruptInit` 80203830, `SetInterruptMask` 802038A4, `__OSMaskInterrupts` 80203B7C, `__OSDispatchInterrupt` 80203C04¹, `__OSModuleInit` 80204020, `__OSInitMemoryProtection` 80204204¹, `__OSUnlockAllMutex` 8020431C, `OSRegisterResetFunction` 802046E8, `__OSDoHotReset` 80204870, `OSResetSystem` 802048B8¹, `__OSResetSWInterruptHandler` 80204B70¹, `OSGetResetButtonState` 80204C94¹, `__OSInitSram` 802050A4¹, `__OSLockSram` 802051E0, `__OSLockSramEx` 8020523C, `__OSUnlockSram` 802055D4, `__OSUnlockSramEx` 802055F8, `__OSSyncSram` 8020561C, `OSGetSoundMode` 80205750, `OSSetSoundMode` 802057D0, `OSGetProgressiveMode` 80205874, `OSSetProgressiveMode` 802058E4, `OSInitThreadQueue` 80205F04, `OSGetCurrentThread` 80205F14, `OSDisableScheduler` 80205F20, `OSEnableScheduler` 80205F60, `__OSGetEffectivePriority` 80206008, `SelectThread` 80206204¹, `__OSReschedule` 8020642C, `OSCancelThread` 80206728, `OSResumeThread` 802068E4, `OSSuspendThread` 80206B6C, `OSSleepThread` 80206CDC, `OSWakeupThread` 80206DC8
+
+**DVD** (41 localizadas; 9 de ellas en la lista de Melee Unlocked):
+`Read` 8020C490, `SeekTwiceBeforeRead` 8020C5A0, `DVDLowRead` 8020C620, `DVDLowSeek` 8020C8B8, `DVDLowWaitCoverClose` 8020C94C, `DVDLowReadDiskID` 8020C978, `DVDLowStopMotor` 8020CA1C, `DVDLowRequestError` 8020CAA8, `DVDLowInquiry` 8020CB34, `DVDLowAudioStream` 8020CBD0, `DVDLowRequestAudioStatus` 8020CC68, `DVDLowAudioBufferConfig` 8020CCF4, `DVDLowReset` 8020CD90, `DVDLowBreak` 8020CE4C, `DVDLowClearCallback` 8020CE60¹, `__DVDLowSetWAType` 8020CE7C, `__DVDFSInit` 8020CEC0, `DVDConvertPathToEntrynum` 8020CEF8, `DVDClose` 8020D2B4, `DVDReadAsyncPrio` 8020D438¹, `DVDInit` 8020D4FC¹, `cbForStateReadingFST` 8020D728¹, `cbForStateGoToRetry` 8020DED4¹, `cbForStateCheckID2` 8020E168¹, `cbForStateMotorStopped` 8020E6EC¹, `DVDReadAbsAsyncPrio` 8020F380, `DVDReadAbsAsyncForBS` 8020F45C, `DVDReadDiskID` 8020F52C, `DVDReset` 8020F78C, `DVDGetDriveStatus` 8020F81C, `DVDSetAutoInvalidation` 8020F8C8, `DVDCancelAsync` 8020F928¹, `DVDCancel` 8020FBA4¹, `DVDGetCurrentDiskID` 8020FC74, `DVDCheckDisk` 8020FC7C¹, `__DVDPrepareResetAsync` 8020FD74, `__DVDClearWaitingQueue` 8020FE90, `__DVDPushWaitingQueue` 8020FEC8, `__DVDPopWaitingQueue` 8020FF30, `__DVDCheckWaitingQueue` 8020FFD0, `__DVDDequeueWaitingQueue` 80210028
+
+**SI / PAD** (12 localizadas; 8 de ellas en la lista de Melee Unlocked):
+`SIEnablePollingInterrupt` 80209B44, `SIRegisterPollingHandler` 80209BDC, `SIUnregisterPollingHandler` 80209CA8, `SIInit` 80209D9C¹, `__SITransfer` 80209E50, `SIGetStatus` 8020A05C, `SISetCommand` 8020A0D8, `SITransferCommands` 8020A0EC, `SISetXY` 8020A0FC¹, `SIEnablePolling` 8020A168, `SIDisablePolling` 8020A204, `SIGetResponseRaw` 8020A270
+
+**EXI** (13 localizadas; 11 de ellas en la lista de Melee Unlocked):
+`SetExiInterruptMask` 802074F8, `EXIImm` 802075EC, `EXIImmEx` 80207848, `EXIDma` 802078E8, `EXISync` 802079D4¹, `EXIClearInterrupts` 80207C20, `EXISetExiCallback` 80207C68, `__EXIProbe` 80207CE4, `EXIProbe` 80207E58, `EXIProbeEx` 80207ED8, `EXIAttach` 80207F8C, `EXIDetach` 80208098, `EXISelect` 80208154
+
+**AI** (15 localizadas; 12 de ellas en la lista de Melee Unlocked):
+`AIRegisterDMACallback` 802145F0, `AIInitDMA` 80214634, `AIStartDMA` 802146BC, `AISetStreamPlayState` 802146D4, `AIGetStreamPlayState` 802147AC, `AISetDSPSampleRate` 802147BC, `AIGetDSPSampleRate` 8021489C, `__AI_set_stream_sample_rate` 802148B0, `AIGetStreamSampleRate` 80214984, `AISetStreamVolLeft` 80214994, `AIGetStreamVolLeft` 802149B0, `AISetStreamVolRight` 802149C0, `AIGetStreamVolRight` 802149DC, `__AICallbackStackSwitch` 80214C80, `__AI_SRC_INIT` 80214CD8
+
+**AR / ARQ** (4 localizadas; 4 de ellas en la lista de Melee Unlocked):
+`ARRegisterDMACallback` 80214EBC, `ARStartDMA` 80214F00, `ARAlloc` 80214FF0, `ARFree` 80215058
+
+**DSP** (3 localizadas; 0 de ellas en la lista de Melee Unlocked):
+`__DSP_exec_task` 8021CCF0, `__DSP_boot_task` 8021CE90, `__DSP_insert_task` 8021D01C
+
+**AX** (36 localizadas; 0 de ellas en la lista de Melee Unlocked):
+`__AXAllocInit` 80216E94, `__AXPushFreeStack` 80216F48, `__AXPushCallbackStack` 80216F68, `__AXPopCallbackStack` 80216F78, `__AXRemoveFromStack` 80216F94, `AXFreeVoice` 80217028, `AXAcquireVoice` 802170A8, `__AXAuxInit` 8021721C¹, `__AXGetAuxAInput` 80217300, `__AXGetAuxAOutput` 80217354, `__AXGetAuxBInput` 802173D0, `__AXGetAuxBOutput` 80217404, `__AXGetCommandListCycles` 802176AC, `__AXGetCommandListAddress` 802176B4, `__AXClInit` 80217DA0¹, `__AXOutInitDSP` 802180DC¹, `__AXOutInit` 802181A8¹, `AXRegisterCallback` 80218548, `__AXGetStudio` 80218550, `__AXPrintStudio` 8021855C, `__AXSPBInit` 80218954, `__AXDepopVoice` 80218980, `__AXGetNumVoices` 80218A14, `__AXServiceVPB` 80218A1C¹, `__AXSyncPBs` 80219168¹, `__AXGetPBs` 802193E0, `__AXSetPBDefault` 802193EC¹, `__AXVPBInit` 8021942C, `AXSetVoiceState` 802196F0, `AXSetVoiceMix` 80219798¹, `AXSetVoiceVe` 802199EC, `AXSetVoiceAddr` 80219A44, `AXSetVoiceAdpcm` 80219B54, `AXSetVoiceSrc` 80219BF8, `AXSetVoiceSrcRatio` 80219C90, `AXSetVoiceAdpcmLoop` 80219D28
+
+**CARD** (26 localizadas; 7 de ellas en la lista de Melee Unlocked):
+`__CARDStart` 8021DAAC, `__CARDReadSegment` 8021DC60, `__CARDWritePage` 8021DD94, `__CARDEraseSector` 8021DEB0, `CARDInit` 8021DF90¹, `__CARDSetDiskID` 8021E044, `__CARDGetControlBlock` 8021E07C, `__CARDPutControlBlock` 8021E134, `CARDFreeBlocks` 8021E1C8, `__CARDRead` 8021F86C, `CARDGetXferredBytes` 8021F8D0, `__CARDAllocBlock` 8021FA8C, `__CARDFreeBlock` 8021FBA4, `__CARDUpdateFatBlock` 8021FC40, `__CARDUpdateDir` 8021FE8C, `__CARDCheckSum` 8021FF50, `VerifyID` 80220100, `__CARDVerify` 80220848, `CARDCheckExAsync` 802208D4, `CARDCheckAsync` 80220E64, `CARDProbeEx` 80220F58¹, `__CARDMountCallback` 802214E4¹, `CARDMountAsync` 8022161C, `__CARDFormatRegionAsync` 80221A48, `CARDFormatAsync` 802220A0, `__CARDCompareFileName` 802220E8
+
+**VI** (1 localizadas; 0 de ellas en la lista de Melee Unlocked):
+`VIWaitForRetrace` 802110D0
+

@@ -1,8 +1,20 @@
 # Contexto para Claude Code
 
-Gatcha Force es el nombre del proyecto: port no oficial de Gotcha Force (GameCube, `GG4E08`) a Linux x86_64 (Steam Deck) y Windows
-mediante recompilación estática: DolRecomp genera C a partir de `main.dol` y ModernGekko
-es el runtime (núcleo derivado de Dolphin).
+Gatcha Force es el nombre del proyecto: port nativo no oficial de Gotcha Force (GameCube,
+`GG4E08`) a Linux x86_64 (Steam Deck) y Windows.
+
+Objetivo: un **port nativo**, no recompilación más emulación.
+- El código del juego se traduce con DolRecomp (C generado a partir de `main.dol`).
+- Las funciones del SDK que hablan con el hardware (OS, DVD, PAD/SI, CARD, AI/DSP/AX, VI…) se
+  reimplementan en nativo.
+- Renderizador propio que traduce las órdenes GX a Vulkan/D3D12 (diseño en `docs/RUNTIME-NATIVO.md`).
+- Mezclador de audio nativo.
+- Sin emulación de hardware ni CoreTiming.
+
+ModernGekko (núcleo de Dolphin con GPU, DSP, reloj e interrupciones emulados) es un andamio
+temporal: sirve de referencia y para seguir probando durante la transición, y se retirará.
+El runtime nativo se desarrolla en Windows y se valida en la Steam Deck; tiene que compilar en
+los dos desde el principio.
 
 ## Reglas
 
@@ -30,4 +42,5 @@ es el runtime (núcleo derivado de Dolphin).
 
 - `docs/ANALISIS.md`: hechos verificados del disco y del ejecutable.
 - `docs/ROADMAP.md`: fases y estado. Actualizarlo al cerrar tareas.
+- `docs/RUNTIME-NATIVO.md`: diseño del runtime nativo (camino principal del proyecto).
 - `docs/PLANTILLA-ModernGekko.md`: README original de la plantilla (dependencias, targets).

@@ -1027,3 +1027,212 @@ Con el salto, `loop_80206350` desaparece del perfil.
 4. En esta carga, el salto del bucle ocioso y los ajustes de la fase B apuntan a 60 FPS sin
    cambiar de runtime: la CPU ya tiene margen (Null 1,43). Antes de decidir la fase C hay
    que medir el combate, que no se alcanza sin entrada.
+
+## Rendimiento en la Steam Deck (fase B, #6)
+
+Misma Deck y mismas condiciones que en la fase A (LCD, conectada a la corriente, TDP por
+defecto, modo escritorio, 1280x800). Benchmark `tools/bench/bench.py` (versión 2), resultados en
+`build/deck/bench-results/<variante>/` (fuera del repo). Velocidad 1,0 = 60 FPS.
+
+### 1. Salto del bucle ocioso (`StaticRecompIdlePC`)
+
+En la release desde esta rama: `packaging/GameSettings/GG4E08.ini` →
+`bin/Sys/GameSettings/GG4E08.ini` con `[Core] StaticRecompIdlePC = 0x80206350`.
+
+**Comprobación estática:**
+- Nada salta a `0x80206350` desde fuera de `SelectThread`.
+- No hay punteros a esa dirección en el DOL.
+- No está en la lista de código automodificable.
+- Con el JIT, Dolphin trata ese bucle igual: `PPCAnalyzer::IsBusyWaitLoop`
+  (`PPCAnalyst.cpp:572`).
+
+**Comprobación dinámica:** cuatro ejecuciones de 120 s a 1x con capturas y audio
+(`comp-base-1/2`, `comp-idle-1/2`), comparadas con `tools/bench/behavior.py`.
+
+| Medida | Sin salto | Con salto |
+|---|---|---|
+| Interrupciones nativas por fotograma (`native_exc`) | 21,2 | 21,2 |
+| Ganchos de framebuffer por fotograma | 1,000 | 1,000 |
+| Ciclos cobrados / ciclos emulados | 1,00 | 0,21 (el 79 % era espera) |
+| Audio: desfase por ventanas de 5 s | 0 ms | 0 ms en todas; r ≥ 0,982 contra sin salto (1,000 entre ejecuciones iguales) |
+| Pantallas (firma 64x48, mediana de diferencia) | 2,7-3,6 entre ejecuciones iguales | 2,7-3,6 contra sin salto |
+
+Mismas pantallas, misma duración y mismo número de fotogramas. Con el fichero de la release,
+sin forzar nada: velocidad 0,969 y 0,986 (Vulkan 3x, arranque de 60 s).
+
+### 2. Doble núcleo de Dolphin
+
+Con el salto, Vulkan 3x, arranque: 0,992-0,993 (p5 0,95-0,98), 59,4 FPS.
+
+**Efectos secundarios:**
+- Audio idéntico al de un núcleo (r = 1,000).
+- Contadores iguales, salvo las ráfagas de la FIFO de GX (×0,52, esperado: las consume el
+  hilo de vídeo).
+- Nueve ejecuciones sin cuelgues.
+
+No se ha cambiado la release: `CPUThread` sigue por defecto en un núcleo.
+
+### 3. Resolución interna
+
+| Resolución | Un núcleo | Doble núcleo |
+|---|---|---|
+| 1x (640x528) | ~0,97 | 0,995-0,996 |
+| 2x (1280x1056) | ~0,97 | 0,994-0,995 |
+| 3x (1920x1080, el valor por defecto) | ~0,97 | 0,992-0,993 |
+
+La resolución apenas importa: la GPU no es el límite. Las capturas de las tres están tomadas
+(`shots-*`), pero sin comparar.
+
+**Tirón fijo** en los fotogramas 592, 594 y 774 de la intro (hacia los 10 y 13 s), en todas
+las configuraciones y también en la 0.0.3 sin tocar: VBlank máximo de ~52 ms. Probablemente es
+una carga del propio juego. Sin investigar.
+
+### 4. Combate
+
+**Escenarios:**
+- **Combate** (`combate1.sav`): estado guardado en el menú de pausa de un combate de Story
+  jugado en la Deck, con el guion `tools/bench/scenarios/combate.txt` (START para reanudar,
+  stick en círculo, A, B y stick C). 60 s.
+- **Demo:** la "simulación de batalla" que el juego pone tras dejar el menú quieto, desde
+  `demo1.sav` (fotograma 5400), sin entrada. 30 s.
+
+Los estados se quedan en la Deck (`~/gatcha-force-dev/states`) y `.gitignore` los excluye.
+
+Velocidad media, Vulkan 3x:
+
+| Escenario | 0.0.3 base | Un núcleo + salto | Doble núcleo + salto |
+|---|---|---|---|
+| Combate | 0,629 (37,8 FPS) | 0,954 y 0,938 | 0,999 (60 FPS) y 0,978 |
+| Demo | 0,488 (29 FPS) | 0,624 y 0,666 | 0,679 y 0,678 (~41 FPS) |
+| Demo larga desde el arranque (130 s) | 0,601 | 0,811 | 0,823 y 0,877 |
+
+**Los dos escenarios difieren mucho:** la demo es bastante más pesada que el combate jugado. En
+la demo con doble núcleo, el hilo del juego va al 96 % y la GPU sigue lejos del límite.
+
+En los dos, el juego hace unas 60 copias de XFB por segundo emulado
+(`game_fps_per_emulated_s` 60,2-60,8).
+
+**El combate se dibuja a 60, no a 30.** Prueba: volcado de cada fotograma
+(`--dump-frames --frames 300`, 640x528, doble núcleo) y firma 64x48 en gris de cada imagen
+(`frames-combate-2`, `frames-demo-2`).
+
+| Escenario | Fotogramas | Idénticos al anterior | Rachas de repetición |
+|---|---|---|---|
+| Combate | 306 | 1 | 304 de 1, 1 de 2 |
+| Demo | 311 | 0 | 311 de 1 |
+
+Un juego a 30 internos daría la mitad de los fotogramas idénticos al anterior, alternando. Aquí
+cada fotograma es distinto. Por eso, a 40 FPS en el contador de la ventana el combate va a
+40/60 = 0,67 de velocidad: todo a cámara lenta, con 40 imágenes distintas por segundo y un
+ritmo irregular (p5 por debajo de la media). Eso explica que se sienta peor que unos 40 FPS
+normales. No son 20 imágenes por segundo.
+
+### 5. Opciones de compilación del módulo
+
+Compiladas con el clang 23 de la release (`GATCHA_EXTRA_CFLAGS`, `GATCHA_LTO`). Medidas con el
+salto, Vulkan 3x:
+
+| Variante | Compilar | Demo doble núcleo | Combate doble núcleo | Demo un núcleo |
+|---|---|---|---|---|
+| Base (`-O2`) | — | 0,679 y 0,678 | 0,999 y 0,978 | 0,624 y 0,666 |
+| `-O3` | 543 s | 0,687 y 0,686 | 0,977 | 0,605 |
+| `-O3 -march=znver2` + ThinLTO | — | 0,680 y 0,679 | 0,944 | 0,614 |
+
+`-march=znver2` solo y ThinLTO solo (555 s y 663 s de compilación) no se midieron: la tanda se
+recortó tras el cambio de dirección hacia el runtime nativo.
+
+**Sin ganancia por encima del ruido entre ejecuciones.** El código traducido no mejora con
+opciones del compilador; lo que pesa es su forma (sección 10 de `docs/RUNTIME-NATIVO.md`).
+
+### 6. Perfil
+
+`perf record -e cpu-clock:u`, Vulkan 3x, con el salto, base:
+
+| Escenario | Doble núcleo | Hilo del juego: módulo | Hilo del juego: Dolphin | Hilo de vídeo |
+|---|---|---|---|---|
+| Combate | sí | 39,15 % | 17,98 % | 33,18 % |
+| Demo | sí | 41,02 % | 17,27 % | 33,92 % |
+| Combate | no | 58,68 % | 27,96 % | — |
+| Demo | no | 60,66 % | 27,40 % | — |
+
+Dolphin dentro del hilo del juego (demo, doble núcleo):
+
+| Función | % |
+|---|---|
+| `StaticRecompCore::Run` | 7,5 |
+| `ModManager::Dispatch` | 1,06 |
+| `GatherPipeBursted` | 0,99 |
+| `HookExternalWrite` | 0,89 |
+| `GPFifo::Write32` | 0,58 |
+| `HandlesAddress` | 0,54 |
+| `IsHostCallAddress` | 0,48 |
+| `RunGpu` | 0,4 |
+
+El hilo de vídeo pasa la mayor parte del tiempo esperando: `SetCPStatusFromGPU` 11 % y
+`RunGpuLoop` 11 %.
+
+**Perfil por líneas del módulo** (variante `o2g`: `-O2 -gline-tables-only`, mismo código que la
+base). Medida de la variante: combate 0,997, demo 0,666.
+
+Método:
+1. En la Deck, `perf script -F ip,dso --comm "CPU thread"`: solo muestras del módulo en el hilo
+   del juego.
+2. En el PC, IP → dirección virtual del `.so` (base del `MMAP2` del propio `perf.data`).
+3. `addr2line -e gGG4E08_recomp.so` → línea del C generado.
+4. Línea → dirección PowerPC con el comentario `// 80xxxxxx:` anterior. El C se regeneró con
+   DolRecomp a partir del mismo DOL; `prepare` borra el suyo al terminar.
+
+Las muestras del módulo, por tipo de código:
+
+| | Combate (15 060 muestras) | Demo (13 718) |
+|---|---|---|
+| Instrucciones traducidas + `switch` de despacho dentro del chunk | 51,7 % | 48,8 % |
+| Acceso a memoria (`get_ram_ptr`, reservas, diario de escrituras; `cpu.h:170-300`) | 21,6 % | 20,9 % |
+| Inversión de bytes big-endian (`types.h`) | 9,9 % | 10,6 % |
+| Semántica de coma flotante (`cpu_interpreter_float.c`) | 6,4 % | 8,6 % |
+| Despacho entre chunks (`generated.h`, `module_export.c`) | 5,7 % | 6,2 % |
+| Comprobación de FP perezosa (`cpu.h:400`) | 1,9 % | 1,8 % |
+| Resto de `cpu.h` y `cpu.c` | 2,8 % | 3,1 % |
+
+Dentro de la primera fila, el `switch` (saltar a la etiqueta de la dirección en cada entrada al
+chunk) es el 10,8 % y el 10,5 %. La línea más caliente de todo el módulo es `cpu.h:188`, la
+comprobación de que la dirección cae en la RAM, con el 9 % en el combate. Antes comprueba la
+memoria del Wii (`exram`), que en GameCube es nula.
+
+Las instrucciones traducidas, por zona del DOL (en % de las muestras del módulo):
+
+| Zona | Combate | Demo |
+|---|---|---|
+| HSD (8023D000-8025B000) | 12,8 % | 12,2 % |
+| Juego (< 801FF000) | 7,4 % | 9,1 % |
+| SDK sin GX | 7,0 % | 5,3 % |
+| Biblioteca GX (80223D00-8022C2A0) | 5,2 % | 4,7 % |
+| CRI y resto (≥ 8025B000) | 2,7 % | 1,9 % |
+
+Ninguna función se lleva más del 1,8 %. Las primeras:
+- `SelectThread` (1,74 % en el combate);
+- `HSD_MObjSetup`, `HSD_SetupTevStage`, `HSD_SetupChannel`, `HSD_SetupPEMode` y
+  `HSD_TObjAssignResources` (0,3-0,6 % cada una);
+- 8024B7CC, la función de HSD que escribe la FIFO de GX directamente (0,72 % en la demo).
+
+Matrices (`PSMTX*`/`PSVEC*`, 8020AEFC-8020BAB8): 1,2 % en el combate y 1,6 % en la demo.
+
+**Conclusión del perfil:**
+- Sustituir funciones del SDK por versiones nativas, al estilo de Melee Unlocked, ganaría poco
+  en tiempo: todo el SDK sin GX es el 5-7 % y las matrices el 1-2 %. Melee Unlocked tampoco
+  sustituye matemáticas, `memcpy` ni GX (`port/recomp/hle_list.txt`: solo E/S y sistema).
+- Lo que pesa es la forma del código traducido. Acceso a memoria, inversión de bytes,
+  coma flotante y despacho suman el 46-50 % del tiempo del módulo, más el 10-11 % del `switch`.
+- Esa parte es del módulo (DolRecomp y las cabeceras de `GXRuntime`), no del runtime, así que
+  se mejora igual con ModernGekko que con el runtime nativo (`docs/RUNTIME-NATIVO.md`,
+  sección 10).
+
+### Conclusión de la fase B
+
+- **El salto del bucle ocioso va en la release.**
+- **El doble núcleo da el resto en la intro y en el combate jugado,** sin efectos secundarios
+  medidos.
+- **La demo de batalla se queda en ~0,68:** el límite es el hilo del juego, con un 30 % de
+  Dolphin y un 70 % de código traducido.
+- Ni la resolución ni las opciones de compilación lo mueven.
+- No se optimiza más ModernGekko: el proyecto pasa al runtime nativo (`docs/RUNTIME-NATIVO.md`).

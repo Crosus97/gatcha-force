@@ -6,6 +6,8 @@
 #                              preparados en el PC a ~/gatcha-force-dev en la Deck
 #   deck.sh run [args...]      arranca el juego en la sesión gráfica de la Deck y trae el log
 #   deck.sh bench [args...]    ejecuta tools/bench/bench.py en la Deck y trae el resultado
+#   deck.sh savestate <nombre> guarda el estado del juego que está abierto con `run` en
+#                              ~/$DECK_DIR/states/<nombre>.sav (para el benchmark de combate)
 #
 # Variables: DECK (usuario@host), DECK_DIR (por defecto gatcha-force-dev, relativo al
 # home de la Deck), DATA (el {data} preparado en el PC), VARIANT (nombre del {data} en la
@@ -59,7 +61,9 @@ run)
   [ -n "${SECONDS_LIMIT:-}" ] && limit="timeout -s INT ${SECONDS_LIMIT}"
   set +e
   $SSH "$DECK" "$REMOTE_ENV
-    cd ~ && $limit '$DECK_DIR/app/gatcha-force' --data '$DECK_DIR/data-$VARIANT' $args > '$log' 2>&1
+    rm -rf '$DECK_DIR/automation-run'
+    cd ~ && $limit '$DECK_DIR/app/gatcha-force' --data '$DECK_DIR/data-$VARIANT' \
+      --automation-dir '$DECK_DIR/automation-run' $args > '$log' 2>&1
     code=\$?; echo \"exit=\$code\" >> '$log'; exit \$code"
   code=$?
   set -e
@@ -84,8 +88,30 @@ bench)
   rsync -a "$DECK:$DECK_DIR/bench-results/" "$OUT/bench-results/"
   exit $code
   ;;
+savestate)
+  # El juego tiene que estar abierto con `deck.sh run` (que activa la automatización; el
+  # mando físico sigue mandando: el override se suelta en cuanto cambia un control).
+  name=${1:?falta el nombre del estado}
+  $SSH "$DECK" sh -s -- "$DECK_DIR" "$name" <<'EOS'
+set -e
+a="$HOME/$1/automation-run"; out="$HOME/$1/states/$2.sav"
+[ -d "$a/commands" ] || { echo "no hay juego abierto con deck-run" >&2; exit 1; }
+mkdir -p "$(dirname "$out")"
+f="save-$(date +%s).txt"
+printf 'command=save_state\npath=%s\n' "$out" > "$a/commands/$f"
+i=0
+while [ $i -lt 100 ]; do
+  [ -e "$a/processed/$f" ] && break
+  [ -e "$a/failed/$f" ] && { grep last_error "$a/status.txt" >&2; exit 1; }
+  sleep 0.1; i=$((i + 1))
+done
+[ -e "$a/processed/$f" ] || { echo "el juego no ha procesado la orden" >&2; exit 1; }
+sleep 1
+ls -la "$out"
+EOS
+  ;;
 *)
-  echo "uso: deck.sh sync | run [args] | bench [args]" >&2
+  echo "uso: deck.sh sync | run [args] | bench [args] | savestate <nombre>" >&2
   exit 2
   ;;
 esac

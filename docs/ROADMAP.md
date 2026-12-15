@@ -2,6 +2,15 @@
 
 Estado: [x] hecho, [ ] pendiente.
 
+**Dirección del proyecto (15-12-2026).** El objetivo es un port nativo:
+- código del juego traducido con DolRecomp;
+- funciones del SDK reimplementadas en nativo;
+- renderizador GX propio y mezclador de audio nativo;
+- sin emulación de hardware ni CoreTiming.
+
+ModernGekko es un andamio temporal que se retirará. El camino principal es la fase C
+(`docs/RUNTIME-NATIVO.md`). Las fases 1-3 describen el andamio actual.
+
 ## Fase 0: análisis
 
 - [x] Verificar el dump y extraer el disco.
@@ -29,7 +38,9 @@ Estado: [x] hecho, [ ] pendiente.
 ## Fase 2: entender el código
 
 - [ ] Mapa de símbolos: firmas del Dolphin SDK y de HSD (decompilación de Melee).
-      DolRecomp acepta un fichero MAP para nombrar funciones en la salida.
+      DolRecomp acepta un fichero MAP para nombrar funciones en la salida. Primer paso hecho
+      por tamaño y orden de enlace (`docs/RUNTIME-NATIVO.md`, sección 2); falta completarlo
+      para las funciones del SDK que reimplementa el runtime nativo.
 - [ ] Documentar el formato de los contenedores AFS y de los ficheros que contienen.
       Referencia: proyecto NeoGF de Virtual World RE.
 
@@ -86,11 +97,85 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 - [x] Fase A: `make deck-sync`, `deck-run` y `deck-bench`; `tools/bench` (`bench.py`,
       `compare.py`); medición base de la 0.0.3 en la Deck. Cuello de botella: CPU, un solo
       hilo al 96-98 %, con el 27-30 % en el bucle ocioso del Dolphin OS (`0x80206350`).
-- [ ] Fase B: `StaticRecompIdlePC` para Gotcha Force, doble núcleo de Dolphin, opciones de
-      compilación del módulo, `DOLRECOMP_C_MAX_CALL_DEPTH` y `LOOP_CYCLE_BUDGET`, resolución
-      interna. Cada cambio medido contra la base.
-- [ ] Medir el combate (necesita entrada automatizada o un estado guardado).
-- [ ] Fase C: diseño de un runtime nativo (`docs/RUNTIME-NATIVO.md`).
+- [x] Fase B sobre ModernGekko (`docs/ANALISIS.md`): salto del bucle ocioso
+      (`StaticRecompIdlePC`, en la release), doble núcleo, resolución interna y opciones de
+      compilación del módulo, medidos contra la base. No se optimiza más ModernGekko.
+- [x] Medir el combate: `combate1.sav` con guion de mando y la demo de batalla (`demo1.sav`).
+- [x] Fase C, diseño: `docs/RUNTIME-NATIVO.md`, aprobado el 15-12-2026 (decisiones en su
+      sección 15).
+- [ ] **Hito 0, traducción** (antes del runtime): mejorar el código que genera DolRecomp y
+      las cabeceras `GXRuntime` del módulo, medido con ModernGekko en la demo de batalla.
+- [ ] Hitos del runtime nativo (`docs/RUNTIME-NATIVO.md`, sección 12):
+  - [ ] M0: mapa del SDK completo (`tools/sdkmap`), parche de puntos de entrada en DolRecomp y
+        esqueleto CMake en `runtime/` (Windows y Linux).
+  - [ ] M1: arranca y lee el disco.
+  - [ ] M2: imagen (puente GX → aurora).
+  - [ ] M3: intro con imagen y sonido.
+  - [ ] M4: combate jugable.
+  - [ ] M5: Deck y release.
+
+### Estado exacto para retomar (15-12-2026)
+
+**Rama.** `perf/runtime-nativo`, publicada en `origin`. Contiene la fase A, la fase B y el
+diseño aprobado. ModernGekko sigue siendo la release (0.0.3 + salto del bucle ocioso en
+`packaging/GameSettings/GG4E08.ini`).
+
+**En la Deck** (`deck@10.210.10.107`, en `local.mk`):
+- `~/gatcha-force-dev/` con las variantes `data-base`, `data-o3`, `data-o3-znver2-lto` y
+  `data-o2g` (`-gline-tables-only`).
+- Estados `states/combate1.sav` y `states/demo1.sav`. Son memoria del juego: nunca en git ni
+  en una release.
+- Nada ejecutándose.
+
+**Medida de referencia para el hito 0** (base, `-O2`, doble núcleo, salto del bucle ocioso,
+Vulkan 3x):
+- demo de batalla desde `demo1.sav`, 1800 fotogramas: velocidad 0,679 y 0,678;
+- combate desde `combate1.sav` con `tools/bench/scenarios/combate.txt`: 0,999 y 0,978.
+
+**Comandos:**
+- `make deck-sync VARIANT=<v>` + `make deck-bench VARIANT=<v> ARGS=...`.
+- Para variantes de compilación: `GATCHA_EXTRA_CFLAGS=... dist/gatcha-force/gatcha-force
+  --prepare --game=<iso> --data build/deck/data-<v>`, y después
+  `DATA=build/deck/data-<v> VARIANT=<v> sh tools/deck/deck.sh sync` (con `DECK` exportado si
+  no se pasa por `make`).
+
+**Perfil por líneas del módulo** (`docs/ANALISIS.md`, fase B, sección 6). Del tiempo del
+módulo en la demo:
+- acceso a memoria 20,9 %; la línea más caliente es `cpu.h:188` de `GXRuntime`, la
+  comprobación de rango, después de la de la memoria del Wii;
+- inversión de bytes 10,6 %;
+- coma flotante fuera de línea 8,6 %;
+- despacho entre chunks 6,2 %;
+- `switch` de entrada al chunk 10,5 %.
+
+Método: `perf script` en la Deck → `addr2line` en el PC → comentario `// 80xxxxxx:` del C
+regenerado.
+
+**Siguiente paso: hito 0, solo documentación.**
+1. Añadir a `docs/RUNTIME-NATIVO.md` una sección "Hito 0: mejoras en la traducción" con las
+   opciones y la ganancia estimada de cada una, a partir del perfil:
+   - acceso a memoria sin comprobación de rango (RAM de la GameCube mapeada en una dirección
+     fija, sin la comprobación de la memoria del Wii, sin reservas ni diario cuando no se
+     usan);
+   - inversión de bytes;
+   - despacho (`switch` de entrada al chunk, llamadas entre chunks);
+   - coma flotante en línea;
+   - PGO.
+
+   Para cada opción: dónde se cambia (DolRecomp `src/backend`, `GXRuntime/include/core/cpu.h`
+   y `types.h`), si va como parche en `patches/`, y cómo se mide (`deck-bench` en la demo
+   contra la referencia de arriba).
+2. **PARAR** y enseñárselo al usuario antes de implementar nada.
+3. Preguntar antes de cada commit.
+
+Prototipos de la sesión anterior, copiados a `build/prototipos/` (ignorado por git, solo en
+el PC de desarrollo):
+- `sdkmap/`: `funcs.py`, `align.py`, `refs.py` y el resultado `align.json`;
+- `perfmap/`: `attr.py`, `cat.py` y las muestras ya resueltas.
+
+Llevan rutas del scratchpad escritas en el código. Su método está descrito
+en `docs/RUNTIME-NATIVO.md` (sección 2.1) y `docs/ANALISIS.md` (fase B, sección 6). El mapa se
+rehará como `tools/sdkmap` en M0.
 
 ## Fase 4: Windows
 
