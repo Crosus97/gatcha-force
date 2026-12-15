@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -511,13 +512,18 @@ int Prepare(const Options& o)
   //   verificador lockstep de ModernGekko).
   const char* direct_env = std::getenv("GATCHA_DIRECT_CALLS");
   const bool direct_calls = !(direct_env && std::string(direct_env) == "0");
+  // - GATCHA_SMC_WATCH=1: build de depuración que avisa en stderr de cualquier store sobre
+  //   el código del DOL (src/module/smc_watch.c). Lleva el diario de escrituras.
+  const char* smc_env = std::getenv("GATCHA_SMC_WATCH");
+  const bool smc_watch = smc_env && std::string(smc_env) == "1";
   const char* journal_env = std::getenv("GATCHA_MEM_JOURNAL");
-  const bool mem_journal = journal_env && std::string(journal_env) == "1";
+  const bool mem_journal = smc_watch || (journal_env && std::string(journal_env) == "1");
   const std::string stamp_text = "copy=" + CopyIdentity(o.game) + "\ntools=" + ToolsIdentity(cc) +
                                  "\nlto=" + (lto ? "1" : "0") +
                                  (extra.empty() ? "" : "\nextra=" + extra) +
                                  "\ndirect_calls=" + (direct_calls ? "1" : "0") +
-                                 "\nmem_journal=" + (mem_journal ? "1" : "0") + "\n";
+                                 "\nmem_journal=" + (mem_journal ? "1" : "0") +
+                                 (smc_watch ? "\nsmc_watch=1" : "") + "\n";
 
   if (fs::is_regular_file(stamp) && fs::is_regular_file(module) &&
       fs::is_regular_file(game_dir / "sys/main.dol") && ReadFile(stamp) == stamp_text)
@@ -570,6 +576,30 @@ int Prepare(const Options& o)
   // 4. build.ninja equivalente a vendor/dolphin/module-template/CMakeLists.txt.
   Progress(0.32, "Preparando la compilación");
   std::vector<fs::path> sources = {mod_src / "module_export.c"};
+  if (smc_watch)
+  {
+    // Secciones de código de main.dol (cabecera DOL: 7 de texto; offsets en 0x00,
+    // direcciones en 0x48 y tamaños en 0x90, big-endian).
+    const std::string dol = ReadFile(game_dir / "sys/main.dol");
+    if (dol.size() < 0x100)
+      Fail("main.dol no tiene cabecera DOL.");
+    auto be32 = [&](size_t at) {
+      const auto* b = reinterpret_cast<const unsigned char*>(dol.data() + at);
+      return (uint32_t(b[0]) << 24) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 8) | b[3];
+    };
+    std::ofstream inc(build / "smc_ranges.inc");
+    for (int i = 0; i < 7; ++i)
+    {
+      const uint32_t addr = be32(0x48 + 4 * i), size = be32(0x90 + 4 * i);
+      if (size == 0 || addr < 0x80000000u)
+        continue;
+      char line[64];
+      std::snprintf(line, sizeof line, "{0x%08Xu, 0x%08Xu},\n", addr - 0x80000000u,
+                    addr - 0x80000000u + size);
+      inc << line;
+    }
+    sources.push_back(mod_src / "smc_watch.c");
+  }
   for (const char* s : {"cpu.c", "cpu_exception.c", "cpu_interpreter.c", "cpu_interpreter_table.c",
                         "cpu_interpreter_float.c", "cpu_interpreter_integer.c"})
     sources.push_back(mod_src / "GXRuntime/src/core" / s);
