@@ -103,8 +103,16 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 - [x] Medir el combate: `combate1.sav` con guion de mando y la demo de batalla (`demo1.sav`).
 - [x] Fase C, diseño: `docs/RUNTIME-NATIVO.md`, aprobado el 15-12-2026 (decisiones en su
       sección 15).
-- [ ] **Hito 0, traducción** (antes del runtime): mejorar el código que genera DolRecomp y
+- [x] **Hito 0, traducción** (antes del runtime): mejorar el código que genera DolRecomp y
       las cabeceras `GXRuntime` del módulo, medido con ModernGekko en la demo de batalla.
+      Acceso a memoria solo de GameCube y llamadas directas entre chunks: demo sin límite de
+      0,80 a 1,22, con límite a 60 FPS, sin cambios de comportamiento
+      (`docs/RUNTIME-NATIVO.md`, sección 16; `docs/ANALISIS.md`, "hito 0").
+- [ ] Hito 0, lo que queda: coma flotante en línea y `switch` de entrada al chunk (opciones
+      6 y 5 de la sección 16), con prueba de equivalencia bit a bit; proponer los dos parches
+      a upstream.
+- [ ] Release con el hito 0 (sería la 0.0.4): `make dist` ya lleva los parches. Falta decidir
+      si se activa el doble núcleo y probarla desde RecompLauncher.
 - [ ] Hitos del runtime nativo (`docs/RUNTIME-NATIVO.md`, sección 12):
   - [ ] M0: mapa del SDK completo (`tools/sdkmap`), parche de puntos de entrada en DolRecomp y
         esqueleto CMake en `runtime/` (Windows y Linux).
@@ -114,68 +122,62 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
   - [ ] M4: combate jugable.
   - [ ] M5: Deck y release.
 
-### Estado exacto para retomar (15-12-2026)
+### Estado exacto para retomar (15-12-2026, después del hito 0)
 
-**Rama.** `perf/runtime-nativo`, publicada en `origin`. Contiene la fase A, la fase B y el
-diseño aprobado. ModernGekko sigue siendo la release (0.0.3 + salto del bucle ocioso en
-`packaging/GameSettings/GG4E08.ini`).
+**Rama.** `perf/runtime-nativo`, publicada en `origin`. Contiene la fase A, la fase B, el
+diseño aprobado del runtime nativo y el hito 0. La release publicada sigue siendo la 0.0.3.
+`make dist` en esta rama ya monta una release con el hito 0, pero no se ha publicado.
+
+**Hecho en el hito 0:**
+- Scripts rescatados de los prototipos: `tools/sdkmap/` (`funcs.py`, `align.py`, `refs.py`;
+  `GALE01_symbols.txt` se pasa como argumento) y `tools/bench/` (`perf_lines.py`,
+  `perf_cat.py`, `perf_attr.py`). Dan la misma salida, byte a byte, que los prototipos.
+  `build/prototipos/` ya no hace falta.
+- Parches sin tocar `lib/` (`patches/README.md`):
+  - `patches/DolRecomp/0001-c-direct-calls.patch`, que se aplica en `make dolrecomp-patched`;
+  - `patches/DolRecomp/GXRuntime/0001-gamecube-memory-fast-path.patch`, que se aplica en
+    `make dist`.
+- `gatcha-force --prepare` los activa por defecto. `GATCHA_DIRECT_CALLS=0` y
+  `GATCHA_MEM_JOURNAL=1` los desactivan.
+
+**Medidas** (Deck, doble núcleo, Vulkan 3x, misma sesión):
+
+| | Base | Hito 0 |
+|---|---|---|
+| Demo sin límite | 0,798 y 0,802 | 1,219 y 1,227 |
+| Demo con límite | 0,798 y 0,801 | 0,998 y 0,997 |
+| Combate con límite | 1,000 y 0,999 (p5 0,95-0,96) | 1,000 y 1,000 (p5 0,998) |
+| Demo, un núcleo | 0,683 | 0,983 |
+
+La referencia de la fase B (demo 0,679 y 0,678) no se reproduce: aquella sesión tenía otra carga
+en la Deck (`docs/ANALISIS.md`, "hito 0"). **Nueva referencia para lo siguiente:** demo sin
+límite 1,219 y 1,227 (`h0`).
 
 **En la Deck** (`deck@10.210.10.107`, en `local.mk`):
-- `~/gatcha-force-dev/` con las variantes `data-base`, `data-o3`, `data-o3-znver2-lto` y
-  `data-o2g` (`-gline-tables-only`).
+- `~/gatcha-force-dev/` con las variantes `data-base`, `data-mem` y `data-h0`, y las antiguas
+  `data-o2g`, `data-o3`, `data-o3-znver2-lto` y `data-znver2`.
 - Estados `states/combate1.sav` y `states/demo1.sav`. Son memoria del juego: nunca en git ni
   en una release.
-- Nada ejecutándose.
-
-**Medida de referencia para el hito 0** (base, `-O2`, doble núcleo, salto del bucle ocioso,
-Vulkan 3x):
-- demo de batalla desde `demo1.sav`, 1800 fotogramas: velocidad 0,679 y 0,678;
-- combate desde `combate1.sav` con `tools/bench/scenarios/combate.txt`: 0,999 y 0,978.
+- Nada ejecutándose. Se dejó suspendida al terminar (si no se pudo, lo dice el comentario del
+  #6).
 
 **Comandos:**
-- `make deck-sync VARIANT=<v>` + `make deck-bench VARIANT=<v> ARGS=...`.
-- Para variantes de compilación: `GATCHA_EXTRA_CFLAGS=... dist/gatcha-force/gatcha-force
-  --prepare --game=<iso> --data build/deck/data-<v>`, y después
-  `DATA=build/deck/data-<v> VARIANT=<v> sh tools/deck/deck.sh sync` (con `DECK` exportado si
-  no se pasa por `make`).
+- Variante del módulo: `GATCHA_DIRECT_CALLS=0 dist/gatcha-force/gatcha-force --prepare
+  --game=<iso> --data build/deck/data-<v>` (o `GATCHA_EXTRA_CFLAGS=...`), y después
+  `DATA=build/deck/data-<v> VARIANT=<v> sh tools/deck/deck.sh sync` con `DECK` exportado.
+- Medida: `VARIANT=<v> sh tools/deck/deck.sh bench --graphics Vulkan --load-state
+  /home/deck/gatcha-force-dev/states/demo1.sav --frames 1800 --dual-core on --speed-limit 0`.
+- Comportamiento: lo mismo con `--resolution 640x528 --trace 0.5 --dump-audio`, y
+  `python3 tools/bench/behavior.py <A> <B>` sobre `build/deck/bench-results/...`.
+- Perfil por líneas: variante con `GATCHA_EXTRA_CFLAGS=-gline-tables-only`, `--perf 20` en el
+  bench. Después, en la Deck, se sacan las IP del hilo del juego (`ips-module.txt`, como en
+  la fase B). Luego `tools/bench/perf_lines.py`, `perf_cat.py` y `perf_attr.py` en el PC.
 
-**Perfil por líneas del módulo** (`docs/ANALISIS.md`, fase B, sección 6). Del tiempo del
-módulo en la demo:
-- acceso a memoria 20,9 %; la línea más caliente es `cpu.h:188` de `GXRuntime`, la
-  comprobación de rango, después de la de la memoria del Wii;
-- inversión de bytes 10,6 %;
-- coma flotante fuera de línea 8,6 %;
-- despacho entre chunks 6,2 %;
-- `switch` de entrada al chunk 10,5 %.
-
-Método: `perf script` en la Deck → `addr2line` en el PC → comentario `// 80xxxxxx:` del C
-regenerado.
-
-**Siguiente paso: hito 0, solo documentación.**
-1. Añadir a `docs/RUNTIME-NATIVO.md` una sección "Hito 0: mejoras en la traducción" con las
-   opciones y la ganancia estimada de cada una, a partir del perfil:
-   - acceso a memoria sin comprobación de rango (RAM de la GameCube mapeada en una dirección
-     fija, sin la comprobación de la memoria del Wii, sin reservas ni diario cuando no se
-     usan);
-   - inversión de bytes;
-   - despacho (`switch` de entrada al chunk, llamadas entre chunks);
-   - coma flotante en línea;
-   - PGO.
-
-   Para cada opción: dónde se cambia (DolRecomp `src/backend`, `GXRuntime/include/core/cpu.h`
-   y `types.h`), si va como parche en `patches/`, y cómo se mide (`deck-bench` en la demo
-   contra la referencia de arriba).
-2. **PARAR** y enseñárselo al usuario antes de implementar nada.
-3. Preguntar antes de cada commit.
-
-Prototipos de la sesión anterior, copiados a `build/prototipos/` (ignorado por git, solo en
-el PC de desarrollo):
-- `sdkmap/`: `funcs.py`, `align.py`, `refs.py` y el resultado `align.json`;
-- `perfmap/`: `attr.py`, `cat.py` y las muestras ya resueltas.
-
-Llevan rutas del scratchpad escritas en el código. Su método está descrito
-en `docs/RUNTIME-NATIVO.md` (sección 2.1) y `docs/ANALISIS.md` (fase B, sección 6). El mapa se
-rehará como `tools/sdkmap` en M0.
+**Siguiente paso recomendado:**
+1. Perfil por líneas de `h0`, para ver qué pesa ahora. Es probable que suban el `switch` de
+   entrada, la coma flotante y la parte de Dolphin, porque el módulo ha adelgazado.
+2. Opción 6 (coma flotante en línea) con prueba de equivalencia contra el intérprete exacto.
+3. Decidir una release 0.0.4 con el hito 0, o seguir directamente con M0 del runtime nativo.
 
 ## Fase 4: Windows
 

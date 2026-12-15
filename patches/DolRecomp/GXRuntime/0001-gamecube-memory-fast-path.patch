@@ -1,0 +1,72 @@
+--- a/include/core/cpu.h
++++ b/include/core/cpu.h
+@@ -171,9 +171,25 @@
+ extern PPCMemWriteJournal g_mem_write_journal;
+ extern void* g_mem_write_journal_user;
+ 
++/* Gatcha Force (patches/DolRecomp/GXRuntime): DOLRECOMP_CPU_GEKKO is defined by
++ * the generated header of a GameCube build, where there is no MEM2, so generated
++ * code skips the EXRAM test below. DOLRECOMP_NO_MEM_WRITE_JOURNAL compiles the
++ * write journal out of every store: only ModernGekko's lockstep verifier sets
++ * it, and that needs a module built without the flag. */
++#if defined(DOLRECOMP_NO_MEM_WRITE_JOURNAL)
++#define PPC_MEM_WRITE_JOURNAL(offset, size) ((void)(offset))
++#else
++#define PPC_MEM_WRITE_JOURNAL(offset, size) \
++    do { \
++        if (g_mem_write_journal && (offset) != (u32)-1) \
++            g_mem_write_journal((offset), (size), g_mem_write_journal_user); \
++    } while (0)
++#endif
++
+ static GXRUNTIME_ALWAYS_INLINE u8* get_ram_ptr(CPUState* cpu, u32 addr, u32 size, u32* out_offset) {
+     u32 masked_addr = addr & ~0x40000000u;
+     
++#if !defined(DOLRECOMP_CPU_GEKKO)
+     // Check MEM2 (EXRAM) first as it is much more common in Wii titles
+     if (cpu->exram) {
+         u32 offset = masked_addr - 0x90000000u;
+@@ -182,6 +198,7 @@
+             return cpu->exram + offset;
+         }
+     }
++#endif
+     
+     // Check MEM1
+     u32 offset = masked_addr - 0x80000000u;
+@@ -220,7 +237,7 @@
+         return;
+     }
+     clear_matching_reservation(cpu, addr);
+-    if (g_mem_write_journal && offset != (u32)-1) g_mem_write_journal(offset, 8, g_mem_write_journal_user);
++    PPC_MEM_WRITE_JOURNAL(offset, 8);
+     write_be64(ptr, value);
+ }
+ 
+@@ -244,7 +261,7 @@
+         return;
+     }
+     clear_matching_reservation(cpu, addr);
+-    if (g_mem_write_journal && offset != (u32)-1) g_mem_write_journal(offset, 4, g_mem_write_journal_user);
++    PPC_MEM_WRITE_JOURNAL(offset, 4);
+     write_be32(ptr, value);
+ }
+ 
+@@ -268,7 +285,7 @@
+         return;
+     }
+     clear_matching_reservation(cpu, addr);
+-    if (g_mem_write_journal && offset != (u32)-1) g_mem_write_journal(offset, 2, g_mem_write_journal_user);
++    PPC_MEM_WRITE_JOURNAL(offset, 2);
+     write_be16(ptr, value);
+ }
+ 
+@@ -292,7 +309,7 @@
+         return;
+     }
+     clear_matching_reservation(cpu, addr);
+-    if (g_mem_write_journal && offset != (u32)-1) g_mem_write_journal(offset, 1, g_mem_write_journal_user);
++    PPC_MEM_WRITE_JOURNAL(offset, 1);
+     *ptr = value;
+ }
+ 

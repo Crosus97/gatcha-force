@@ -1,6 +1,7 @@
 # Runtime nativo de Gatcha Force (diseño)
 
-Estado: **diseño aprobado** (sección 15). No hay código del runtime todavía.
+Estado: **diseño aprobado** (sección 15). Hito 0 hecho (sección 16). No hay código del
+runtime todavía.
 Fecha: 15-12-2026. Rama `perf/runtime-nativo`.
 
 Todo lo que se afirma del binario lleva su prueba (comando o script y salida) o una fuente
@@ -32,7 +33,9 @@ citada. Lo que es estimación se marca como tal.
    Para 60 estables ahí también hay que mejorar el código traducido. El perfil por líneas
    dice dónde: el 46-50 % del tiempo del módulo es acceso a memoria, inversión de bytes,
    coma flotante y despacho, y no el código del juego. Ninguna función del SDK pasa del 1,8 %,
-   así que sustituirlas no da velocidad (sección 10).
+   así que sustituirlas no da velocidad (sección 10). **Hito 0 (sección 16):** dos parches
+   del módulo (acceso a memoria solo de GameCube y llamadas directas entre chunks) llevan la
+   demo de 0,80 a 1,22 sin límite de velocidad, ya con ModernGekko.
 7. **Plan:** 6 hitos, de "arranca y lee el disco" a "combate jugable en la Deck", cada uno
    validado contra ModernGekko con las herramientas de `tools/bench` (sección 12).
 
@@ -88,9 +91,10 @@ tamaños y orden.
    apéndice: el SDK de Gotcha Force es de abril de 2003 y el de Melee de 2001, y algunas
    funciones cambiaron de tamaño.
 
-Scripts (prototipo, todavía en el scratchpad; pasarán a `tools/sdkmap/` si se aprueba):
-`funcs.py`, `align.py`, `refs.py`. `GALE01_symbols.txt` solo se usa en desarrollo para generar
-la tabla de direcciones; no se distribuye. Ver la pregunta 4 de la sección 15.
+Scripts: `tools/sdkmap/funcs.py` (paso 1), `align.py` (pasos 2 y 3) y `refs.py` (cadenas y
+llamadas de una función). El uso va en la cabecera de cada uno. `GALE01_symbols.txt` se pasa
+como argumento: solo se usa en desarrollo para generar la tabla de direcciones, y no entra en
+el repo ni se distribuye (sección 15, decisión 4).
 
 ### 2.2 Resultado
 
@@ -535,6 +539,10 @@ benchmark actual antes de M1:
 Junto con quitar Dolphin, la demo pasaría de 0,68 a ≈ 0,68 / (0,70 × 0,85) ≈ 1,1, con margen
 para 60 estables.
 
+**Medido en el hito 0 (sección 16):** el acceso a memoria solo de GameCube y las llamadas
+directas entre chunks (la palanca 4) llevan la demo de 0,80 a 1,22 sin límite, todavía con
+ModernGekko. Ojo: la base de esa sesión es 0,80, no el 0,68 de la fase B (sección 16.3).
+
 ## 11. Qué se reutiliza
 
 ### Melee Unlocked (GPL-3.0-or-later; ficheros con cabecera GPL-2.0-or-later)
@@ -637,6 +645,122 @@ hasta que M4 esté validado.
    DolRecomp (sección 10: acceso a memoria, orden de bytes y despacho), medidas con
    ModernGekko en la demo. Primero se documentan las opciones con su ganancia estimada y se
    para antes de implementar. Estado y siguiente paso: `docs/ROADMAP.md`.
+
+## 16. Hito 0: mejoras en la traducción
+
+Estado: **hecho el 15-12-2026** para las opciones 1 y 3. Las demás quedan documentadas y sin
+implementar. Detalle de las medidas en `docs/ANALISIS.md`, "Hito 0".
+
+### 16.1 De dónde sale el código que compila el módulo
+
+- `prepare` usa el `dolrecomp` de la release. Antes de este hito era el que compila ModernGekko
+  desde `lib/ModernGekko/vendor/dolphin/DolRecomp` (otro submódulo, anidado). Sus fuentes
+  (`src/`) son idénticos a los de `lib/DolRecomp` (`diff -rq`, sin diferencias).
+- Las cabeceras que incluye el C generado (`cpu.h`, `types.h`) y el resto del runtime de CPU
+  del módulo (`cpu.c`, `cpu_interpreter_float.c`…) son las de
+  `lib/ModernGekko/vendor/dolphin/GXRuntime`. `make dist` las copia a
+  `dist/gatcha-force/module/GXRuntime`. La cabecera `src/cpu/cpu.h` de DolRecomp no se usa.
+- **Parches sin tocar `lib/`** (`patches/README.md`):
+  - `patches/DolRecomp/*.patch`: `make dolrecomp-patched` copia los fuentes de
+    `vendor/dolphin/DolRecomp` a `build/dolrecomp-src`, aplica los parches y compila ahí.
+    Ese es el `dolrecomp` que lleva ahora la release.
+  - `patches/DolRecomp/GXRuntime/*.patch`: `make dist` los aplica sobre la copia de
+    `GXRuntime` en `dist/`.
+- Las opciones `--semantics fast`, `--profile-generate`/`--profile-use` y `--state-in-memory`
+  de DolRecomp **solo funcionan con el backend LLVM**. El backend C, que es el que usa la
+  release, no las lee (`src/app/pipeline.c`: solo las copia a los trabajos de LLVM).
+
+### 16.2 Opciones, con la estimación previa a implementar
+
+La estimación sale del perfil por líneas de la demo (`docs/ANALISIS.md`, fase B, sección 6,
+variante `o2g`). El módulo es el 70 % del hilo del juego con doble núcleo:
+41,02 / (41,02 + 17,27). Si una parte del módulo pesa `p` y se elimina una fracción `f`,
+la velocidad se multiplica, como mucho, por `1 / (1 − 0,70 · p · f)`.
+
+| # | Opción | Peso en el perfil | Estimación previa | Qué cambia | Riesgo | Sirve para |
+|---|---|---|---|---|---|---|
+| 1 | **Acceso a memoria solo de GameCube**: sin la comprobación de MEM2 (`exram`) y sin el diario de escrituras en cada store | `cpu.h:170-300`, 20,9 %. Las líneas 175-190 (`get_ram_ptr`), 13,8 %. La 247 (diario de `mem_write32`), 3,4 % | ×1,05-1,08 (la mitad del 21 %) | Parche de `GXRuntime/include/core/cpu.h` y `-DDOLRECOMP_NO_MEM_WRITE_JOURNAL` en `prepare` | Bajo. En GameCube `exram` es nulo: Dolphin no reserva la región `WII_ONLY` (`Source/Core/Core/HW/Memmap.cpp:118` y `:129`) y ModernGekko copia ese puntero (`StaticRecompCore_Run.cpp:63`). El diario solo lo usa el verificador lockstep de ModernGekko (`StaticRecompLockstep.cpp:60`) | Los dos runtimes: es código del módulo |
+| 2 | **RAM en una dirección fija** (o *fastmem*: 4 GB reservados y fallos de página para el hardware) | La comprobación de rango que queda tras la opción 1 | ×1,02-1,04 (después de la 1) | En ModernGekko, la memoria de Dolphin y un manejador de fallos que sepa reanudar código C compilado. En el runtime nativo, `mmap` fijo y la carga de `cpu->ram` como constante | Alto en ModernGekko: el código C no se puede reanudar a mitad de instrucción tras un fallo, como hace el JIT de Dolphin. Bajo en el runtime nativo con dirección fija y comprobación de rango | Solo el runtime nativo |
+| 3 | **Llamadas directas entre chunks**: un `bl` a otro chunk llama a `func_<chunk>()` en vez de volver al despachador del runtime | Despacho entre chunks, 6,2 % del módulo. Y en el hilo del juego, Dolphin: `StaticRecompCore::Run` 7,5 %, `ModManager::Dispatch` 1,06 %, `HandlesAddress` 0,54 % e `IsHostCallAddress` 0,48 % del proceso | ×1,10-1,20 | DolRecomp ya lo trae (`emit_cross_chunk_call`, commit `98f77b6`), pero nadie llama a `emit_set_chunk_table` desde que se reescribió el backend LLVM (`f0a86be`; antes iba tras `DOLRECOMP_UNSAFE_DIRECT_CALLS`). Parche: opción `--c-direct-calls`, que `prepare` pasa | Medio. La llamada directa se salta las comprobaciones del despachador: hash del chunk (código automodificable), ganchos de host y mods. En Gotcha Force no hay mods, y ningún chunk falla la verificación en ninguna ejecución medida (`smc_failed=0`). Recursión del host acotada a 24 niveles (`DOLRECOMP_C_MAX_CALL_DEPTH`) | Los dos runtimes. En el nativo, además, ahorra trabajo a su despachador |
+| 4 | **Inversión de bytes**: guardar la RAM en little-endian | `types.h`, 10,6 %. El 6,2 % está en `types.h:45` (`__builtin_bswap32`) | ≈ 0 | — | Muy alto: DMA, GPU, DSP y disco leen la RAM en big-endian, en Dolphin y en aurora | — |
+| 5 | **`switch` de entrada al chunk** (4096 casos): entrar por el principio de la función | 10,5 % | ×1,03-1,05 | DolRecomp: un punto de entrada por función en vez de un `switch` por chunk. Las llamadas directas aún pasan por el `switch` del chunk destino | Medio-alto: cambia la estructura de todo el C generado | Los dos runtimes |
+| 6 | **Coma flotante en línea**: ruta rápida en línea para `fadds`, `fmuls`, `fmadds`…, y el intérprete exacto solo para NaN, infinitos y excepciones activas | `cpu_interpreter_float.c`, 8,6 %, más la comprobación de FP perezosa (`cpu.h:401`), 1,8 % | ×1,03-1,05 | `GXRuntime`: versiones `static inline` de `ni_add`/`ni_mul`/`ni_madd_msub` y de la actualización de FPRF. El redondeo de `fmadds` a simple (`force_25bit_c`) y `fma()` de libm, que sin `-mfma` es una llamada | Medio: la semántica debe seguir siendo exacta (NaN, FPRF, redondeo de 25 bits), o la demo de batalla puede desviarse | Los dos runtimes |
+| 7 | **PGO** | — | Desconocida. `-O3`, `-march=znver2` y ThinLTO no ganaron nada (fase B, sección 5) | El PGO de DolRecomp es solo del backend LLVM. El de clang necesita el runtime de perfiles (no está en la toolchain de la release) y un perfil sacado de ejecutar el juego | **Regla de la ISO:** un perfil generado aquí es un dato derivado del juego y no puede ir en la release. Habría que hacerlo en la máquina del jugador, con una ejecución de entrenamiento durante `prepare` | Los dos runtimes |
+
+Sobre la opción 4: en las direcciones más calientes de `types.h:45`, la instrucción anterior es
+la carga de la RAM del juego. Ejemplo: en `0x441706a`, `mov (%rcx,%rax,1),%eax` y después
+`bswap %eax` (`objdump -d` de la variante `o2g`). El temporizador de `perf` cuenta la muestra
+en la instrucción siguiente a la que estaba esperando. Ese 6 % es casi todo espera de memoria,
+y `bswap` cuesta un ciclo.
+
+### 16.3 Implementadas y medidas
+
+Orden elegido por relación ganancia/riesgo: la 1 (riesgo bajo y parche pequeño) y la 3 (ya
+escrita en DolRecomp, solo había que conectarla).
+
+| Parche | Fichero |
+|---|---|
+| Opción 1 | `patches/DolRecomp/GXRuntime/0001-gamecube-memory-fast-path.patch`: con `DOLRECOMP_CPU_GEKKO` (lo define el `generated.h` de GameCube) se quita la rama de MEM2. Con `DOLRECOMP_NO_MEM_WRITE_JOURNAL` se compila sin el diario |
+| Opción 3 | `patches/DolRecomp/0001-c-direct-calls.patch`: opción `--c-direct-calls`. Sin ella, el C generado es idéntico al de antes (`diff -rq`). Con ella, 35 367 de los 41 348 `bl` del DOL pasan a ser llamadas directas |
+| `prepare` | `src/gatcha-force/main.cpp`: las dos activadas por defecto. `GATCHA_DIRECT_CALLS=0` y `GATCHA_MEM_JOURNAL=1` las desactivan para medir o para usar el verificador lockstep. Las dos quedan en `prepared.txt`, así que cambiarlas fuerza la recompilación |
+
+Medidas en la Deck en la misma sesión, doble núcleo, Vulkan 3x, con el salto del bucle ocioso:
+
+| | Base | Opción 1 (`mem`) | Opciones 1 + 3 (`h0`) |
+|---|---|---|---|
+| Demo, sin límite de velocidad | 0,798 y 0,802 | 0,951 y 0,957 | **1,219 y 1,227** |
+| Demo, con límite (60 FPS) | 0,798 y 0,801 (p5 0,66-0,67) | 0,950 y 0,942 (p5 0,78-0,80) | **0,998 y 0,997** (p5 0,96 y 0,92) |
+| Combate, con límite | 1,000 y 0,999 (p5 0,96 y 0,95) | 1,000 y 1,001 (p5 0,99) | **1,000 y 1,000** (p5 0,998) |
+| Hilo del juego en el combate | 97 % | 68 % | 57-60 % |
+| Demo, **un núcleo** (como la release), con límite | 0,683 | — | **0,983** |
+| `.text` del módulo | 67,0 MB | 49,0 MB | — |
+
+**La medida de referencia de la fase B (demo 0,679 y 0,678) no se reproduce:** la base da ahora
+0,798-0,802 con el mismo módulo, el mismo estado y los mismos argumentos. En aquella sesión
+todos los núcleos de la Deck estaban al 33-61 % y el hilo del juego al 97 %. Hoy están al
+10-30 %. Había otra carga en la Deck. Por eso las variantes se comparan con la base medida en
+la misma sesión.
+
+**La opción 1 da más de lo estimado** (×1,19 frente a ×1,05-1,08): la llamada indirecta al
+diario detrás de cada store obligaba al compilador a dar por perdido todo lo que tuviera de
+`CPUState` en registros. Sin ella, el módulo ocupa un 27 % menos. En `func_8025D5E0`, las
+llamadas indirectas bajan de 1258 a 884.
+
+**La opción 3 también** (×1,28 sobre la 1, frente a ×1,10-1,20): el despachador de
+ModernGekko hace mucho más que el de la prueba de upstream (+2,9 % en Mario Kart DD, según el
+mensaje de `98f77b6`).
+
+**Comportamiento igual** (`tools/bench/behavior.py`, capturas cada 0,5 s y audio de Dolphin,
+640x528). Solo se compara `h0`, que incluye la opción 1:
+
+| Comparación | Pantallas: diferencia media / p50 | Audio: desfase por ventanas de 5 s | Contadores por fotograma |
+|---|---|---|---|
+| Arranque 120 s, base contra base | 8,78 / 3,11 | 0 ms, r = 1,000 | iguales |
+| Arranque, `h0` contra `h0` | 11,21 / 4,35 | 0 ms, r = 1,000 | iguales |
+| Arranque, base contra `h0` (dos parejas) | 9,29 / 2,87 y 9,32 / 3,03 | 0 ms, r ≥ 0,998 | iguales salvo `native` ×0,29 |
+| Demo 30 s, base contra base | 9,10 / 5,76 | 0 ms, r = 1,000 | iguales |
+| Demo, `h0` contra `h0` | 12,56 / 6,73 | 0 ms, r = 1,000 | iguales (±1 %) |
+| Demo, base contra `h0` (dos parejas) | 14,06 / 8,88 y 15,36 / 9,58 | 0 ms, r = 1,000 | iguales salvo `native` ×0,26 |
+
+- En los contadores, `cycles`, `bursts`, `native_exc` y `hook_fb` por fotograma coinciden
+  (±1 %), y `smc_failed` y `fallback` siguen en 0. `native` (despachos desde el chasis) baja a
+  una cuarta parte: es justo el efecto de las llamadas directas.
+- La demo con `h0` difiere de la base algo más que dos ejecuciones iguales entre sí, pero los
+  cortes de escena siguen la misma secuencia. La diferencia de posición cabe en la separación
+  entre capturas: cada 0,5 s de tiempo real son ~30 fotogramas a velocidad 1,0 y ~24 a 0,8, y
+  la base va a 0,8. En el arranque, que va a ~1,0 en las dos, no hay diferencia por encima del
+  ruido.
+
+### 16.4 Lo que queda
+
+- Opción 6 (coma flotante en línea) y 5 (`switch`): las siguientes por peso. Necesitan una
+  prueba de equivalencia bit a bit contra el intérprete antes de medir.
+- Opción 2 (dirección fija): en el runtime nativo, M1.
+- Opción 7 (PGO): solo si se resuelve generarlo en la máquina del jugador.
+- Proponer los dos parches a upstream: DolRecomp (`--c-direct-calls`) y GXRuntime
+  (ModernGekko).
+- Si el runtime nativo necesita el diario para invalidar texturas (sección 6.2), hará falta
+  una versión en línea (generaciones por bloque) en vez de la llamada por puntero.
 
 ## Apéndice A. Funciones del SDK localizadas en el DOL de Gotcha Force
 

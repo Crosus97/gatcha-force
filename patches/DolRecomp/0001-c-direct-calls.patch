@@ -1,0 +1,65 @@
+--- a/src/app/cli.h
++++ b/src/app/cli.h
+@@ -32,6 +32,7 @@
+     int fast_semantics;
+     int state_in_memory;
+     int lockstep_instrumentation;
++    int c_direct_calls;
+ } CliOptions;
+ 
+ void print_usage(const char* argv0);
+--- a/src/app/cli.c
++++ b/src/app/cli.c
+@@ -17,6 +17,7 @@
+     fprintf(stderr, "  --cpu gekko|broadway|espresso  Select CPU profile (default: broadway)\n");
+     fprintf(stderr, "  --backend c|llvm               Select generated-code backend (default: c)\n");
+     fprintf(stderr, "  --state-in-memory              Keep non-native guest state in CPUState\n");
++    fprintf(stderr, "  --c-direct-calls               C backend: call other chunks directly on bl\n");
+     fprintf(stderr, "  --targets <set>                host, x86-64-v2, x86-64-v3, aarch64, aarch64-a57\n");
+     fprintf(stderr, "  --semantics exact|fast         PowerPC floating-point semantics (default: exact)\n");
+     fprintf(stderr, "  --instrumentation none|lockstep  Compile release or state-journal objects\n");
+@@ -193,6 +194,11 @@
+             continue;
+         }
+ 
++        if (strcmp(arg, "--c-direct-calls") == 0) {
++            opts->c_direct_calls = 1;
++            continue;
++        }
++
+         if (strcmp(arg, "--state-in-memory") == 0) {
+             opts->state_in_memory = 1;
+             continue;
+--- a/src/app/pipeline.c
++++ b/src/app/pipeline.c
+@@ -1398,10 +1398,29 @@
+             file_count++;
+         }
+ 
++        // --c-direct-calls (Gatcha Force, patches/DolRecomp): hand the emitter
++        // every chunk entry known so far, so a cross-chunk bl becomes a direct
++        // call to func_<chunk>() (emit_cross_chunk_call, from 98f77b6) instead
++        // of a return to the chassis. A target in a later section is not in
++        // the table yet and keeps the return form. Off by default: a direct
++        // call skips the chassis checks (chunk hash, host calls, mods).
++        u32* chunk_starts = NULL;
++        if (options->c_direct_calls) {
++            chunk_starts = (u32*)malloc((size_t)funcs.count * sizeof(u32));
++            if (chunk_starts) {
++                for (u32 i = 0; i < funcs.count; ++i)
++                    chunk_starts[i] = funcs.ranges[i].start;
++                emit_set_chunk_table(chunk_starts, funcs.count);
++            }
++        }
++
+         u32 active_jobs = effective_chunk_jobs(section_job_count, jobs);
+         printf("  writing %u chunks with %u job%s\n",
+                section_job_count, active_jobs, active_jobs == 1 ? "" : "s");
+-        if (!run_chunk_jobs(chunk_jobs, section_job_count, jobs)) {
++        int chunks_ok = run_chunk_jobs(chunk_jobs, section_job_count, jobs);
++        emit_set_chunk_table(NULL, 0);
++        free(chunk_starts);
++        if (!chunks_ok) {
+             smc_analysis_free(&smc);
+             function_list_free(&funcs);
+             free(chunk_jobs);

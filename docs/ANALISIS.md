@@ -1236,3 +1236,92 @@ Matrices (`PSMTX*`/`PSVEC*`, 8020AEFC-8020BAB8): 1,2 % en el combate y 1,6 % en 
   Dolphin y un 70 % de código traducido.
 - Ni la resolución ni las opciones de compilación lo mueven.
 - No se optimiza más ModernGekko: el proyecto pasa al runtime nativo (`docs/RUNTIME-NATIVO.md`).
+
+## Rendimiento en la Steam Deck: hito 0 (#6)
+
+Mejoras en el código que genera DolRecomp, con ModernGekko. Diseño, opciones descartadas y
+estimaciones: `docs/RUNTIME-NATIVO.md`, sección 16. Medido el 15-12-2026, en las mismas
+condiciones que la fase B (LCD, conectada a la corriente, TDP por defecto, modo escritorio).
+Resultados en `build/deck/bench-results/{base,mem,h0}/*-h0-*`; guiones en
+`build/deck/hito0-*.sh` (fuera del repo).
+
+### Variantes
+
+| Variante | Qué lleva | `prepare` en el PC (16 hilos) |
+|---|---|---|
+| `base` | El módulo de la fase B (sin parches del hito 0) | — (ya estaba) |
+| `mem` | Cabecera `cpu.h` sin la comprobación de MEM2 y sin el diario de escrituras (`GATCHA_DIRECT_CALLS=0`) | 128 s |
+| `h0` | `mem` + llamadas directas entre chunks: lo que hace ahora `prepare` por defecto | 146 s |
+
+Las tres con el clang 23 de la release, `-O2`, y el mismo `cflags` salvo
+`-DDOLRECOMP_NO_MEM_WRITE_JOURNAL` (`build.ninja` de cada `{data}`).
+
+### La referencia de la fase B no se reproduce
+
+Mismo módulo (`data-base`), mismo estado y mismos argumentos que la referencia (demo 0,679 y
+0,678):
+
+| Sesión | Velocidad | CPU del proceso por núcleo | Hilo del juego |
+|---|---|---|---|
+| Fase B (`20261215T003328Z-demo-dualon-1`) | 0,679 | 33-61 % en los 8 | 96,6 % |
+| Hito 0 (`20261215T023634Z-h0-demo-1`) | 0,798 | 10-49 % | 97,2 % |
+
+En la fase B, los núcleos que no usa el juego iban muy cargados: había otra carga en la Deck
+(sin identificar). Todas las comparaciones del hito 0 son contra la base medida en la misma
+sesión.
+
+### Velocidad
+
+Doble núcleo, Vulkan 3x, con el salto del bucle ocioso. Demo: `demo1.sav`, 1800 fotogramas.
+Combate: `combate1.sav` + `tools/bench/scenarios/combate.txt`, 3600 fotogramas.
+
+| Escenario | `base` | `mem` | `h0` |
+|---|---|---|---|
+| Demo, sin límite (`--speed-limit 0`) | 0,798 y 0,802 | 0,951 y 0,957 | **1,219 y 1,227** (p5 0,89 y 1,07) |
+| Demo, con límite | 0,798 y 0,801 (p5 0,66 y 0,67) | 0,950 y 0,942 (p5 0,78 y 0,80) | **0,998 y 0,997** (p5 0,96 y 0,92) |
+| Combate, con límite | 1,000 y 0,999 (p5 0,96 y 0,95) | 1,000 y 1,001 (p5 0,99) | **1,000 y 1,000** (p5 0,998) |
+| Hilo del juego en el combate | 97 % | 68 % | 57-60 % |
+| Demo, un núcleo (`--dual-core off`, como la release), con límite | 0,683 | — | **0,983** (p5 0,88) |
+| Arranque 120 s, 640x528, con capturas y audio | 0,887 | — | 1,000 y 1,000 |
+
+Respecto a la base, `mem` multiplica la velocidad de la demo sin límite por 1,19 y `h0` por
+1,53. Con límite, la demo de batalla pasa de ~48 a ~60 FPS, y con un solo núcleo de ~41 a ~59.
+
+### Por qué la opción de memoria da tanto
+
+`size -A` y `objdump -d` de los dos módulos:
+- `.text`: 66 985 459 bytes (`base`) frente a 49 005 619 (`mem`), un 27 % menos.
+- En `func_8025D5E0`: 57 241 instrucciones y 1258 llamadas indirectas en `base`, frente a
+  53 359 y 884 en `mem`.
+
+Cada store llamaba por puntero al diario (`g_mem_write_journal`), aunque estuviera vacío. Para
+el compilador era una llamada a una función desconocida que podía leer y escribir `CPUState`.
+
+### Comportamiento
+
+`tools/bench/behavior.py`, capturas cada 0,5 s (`--trace 0.5`) y volcado de audio, 640x528,
+doble núcleo:
+
+| Comparación | Pantallas (media / p50) | Audio | Contadores por fotograma |
+|---|---|---|---|
+| Arranque, base contra base (`comp-dual-1/2` de la fase B) | 8,78 / 3,11 | 0 ms, r = 1,000 | iguales |
+| Arranque, `h0` contra `h0` | 11,21 / 4,35 | 0 ms, r = 1,000 | iguales |
+| Arranque, base contra `h0` | 9,29 / 2,87; 9,32 / 3,03 | 0 ms, r ≥ 0,998 | iguales; `native` ×0,29 |
+| Demo, base contra base | 9,10 / 5,76 | 0 ms, r = 1,000 | iguales |
+| Demo, `h0` contra `h0` | 12,56 / 6,73 | 0 ms, r = 1,000 | ±1 % |
+| Demo, base contra `h0` | 14,06 / 8,88; 15,36 / 9,58 | 0 ms, r = 1,000 | iguales; `native` ×0,26 |
+
+`smc_failed=0` y `fallback=0` en todas las ejecuciones. Así, la llamada directa nunca se ha
+saltado un chunk que el chasis habría mandado al intérprete. Ciclos emulados (`cycles`),
+interrupciones (`native_exc`) y ganchos (`hook_fb`) por fotograma son iguales. En la demo, los
+cortes de escena siguen la misma secuencia, con desfases que caben en la separación entre
+capturas (la base va a 0,8 y captura cada ~24 fotogramas; `h0`, cada ~30).
+
+### Conclusión del hito 0
+
+- Los dos parches van en `prepare` por defecto: `patches/DolRecomp/0001-c-direct-calls.patch` y
+  `patches/DolRecomp/GXRuntime/0001-gamecube-memory-fast-path.patch`.
+- Con ModernGekko, la demo de batalla, el caso más pesado medido, llega a 60 FPS con límite,
+  con doble núcleo y casi con uno solo, y tiene margen sin límite (1,22).
+- Sin cambios de comportamiento medibles.
+- No se ha hecho una release: la 0.0.3 sigue sin estos cambios.

@@ -44,7 +44,7 @@ WIT_STAMP := .git/.recomp-wit-stamp
 
 .PHONY: help all check tools dolrecomp moderngekko moderngekko-patches submodules wit extract recompile run \
         llvm llvm-run clean clean-extracted clean-tools launcher dist tarball \
-        deck-module deck-sync deck-run deck-bench deck-savestate
+        deck-module deck-sync deck-run deck-bench deck-savestate dolrecomp-patched
 
 # Ajustes locales sin versionar (por ejemplo DECK=deck@<ip>).
 -include local.mk
@@ -133,6 +133,25 @@ moderngekko: submodules moderngekko-patches
 
 tools: dolrecomp moderngekko
 
+# DolRecomp con los parches propios (patches/DolRecomp, ver patches/README.md). No toca
+# lib/: copia los fuentes del DolRecomp que compila ModernGekko (vendor/dolphin/DolRecomp)
+# a build/dolrecomp-src, aplica los parches y compila ahí. Es el dolrecomp de la release.
+DOLRECOMP_PATCHED_SRC   := build/dolrecomp-src
+DOLRECOMP_PATCHED_BUILD := build/dolrecomp-patched
+
+dolrecomp-patched: submodules
+	rm -rf $(DOLRECOMP_PATCHED_SRC)
+	mkdir -p $(DOLRECOMP_PATCHED_SRC)
+	cd $(MODERNGEKKO_DIR)/vendor/dolphin/DolRecomp && git ls-files -z | tar --null -T - -cf - | \
+		tar -C $(CURDIR)/$(DOLRECOMP_PATCHED_SRC) -xf -
+	@for p in $(sort $(wildcard patches/DolRecomp/*.patch)); do \
+		patch -s -p1 --forward --no-backup-if-mismatch -d $(DOLRECOMP_PATCHED_SRC) < "$$p" && \
+		echo "parche aplicado: $$p" || exit 1; \
+	done
+	cmake -S $(DOLRECOMP_PATCHED_SRC) -B $(DOLRECOMP_PATCHED_BUILD) -G Ninja -DCMAKE_BUILD_TYPE=$(CMAKE_BUILD_TYPE) \
+		-DBUILD_TESTING=OFF -DDOLRECOMP_ENABLE_LLVM=OFF
+	cmake --build $(DOLRECOMP_PATCHED_BUILD) --target dolrecomp -j$(JOBS)
+
 # Wii ISO extraction needs Wiimms ISO Tools; DolRecomp downloads its own
 # copy into extern/wit on first use. GameCube extraction doesn't need this,
 # but running it unconditionally keeps the pipeline simple.
@@ -220,12 +239,12 @@ $(LAUNCHER_BIN): $(LAUNCHER_SRCS) src/gatcha-force/pad.hpp $(SDL_LIB)
 $(SDL_LIB):
 	@echo "falta $@: ejecuta antes make moderngekko" >&2; exit 1
 
-dist: moderngekko launcher
+dist: moderngekko launcher dolrecomp-patched
 	rm -rf $(DIST_DIR)
 	mkdir -p $(DIST_DIR)/bin $(DIST_DIR)/module/GXRuntime/include/core \
 		$(DIST_DIR)/module/GXRuntime/src/core $(DIST_DIR)/module/abi
 	cp $(LAUNCHER_BIN) $(DIST_DIR)/
-	cp $(MODERNGEKKO_BUILD)/moderngekko-run $(MODERNGEKKO_BUILD)/dolrecomp $(DIST_DIR)/bin/
+	cp $(MODERNGEKKO_BUILD)/moderngekko-run $(DOLRECOMP_PATCHED_BUILD)/dolrecomp $(DIST_DIR)/bin/
 	cp -r $(MODERNGEKKO_BUILD)/Sys $(DIST_DIR)/bin/
 	mkdir -p $(DIST_DIR)/bin/Sys/GameSettings
 	cp packaging/GameSettings/GG4E08.ini $(DIST_DIR)/bin/Sys/GameSettings/
@@ -240,6 +259,11 @@ dist: moderngekko launcher
 		$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_table.c \
 		$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_private.h \
 		$(DIST_DIR)/module/GXRuntime/src/core/
+	@# Parches propios sobre las cabeceras y fuentes de GXRuntime que compila el módulo.
+	@for p in $(sort $(wildcard patches/DolRecomp/GXRuntime/*.patch)); do \
+		patch -s -p1 --forward --no-backup-if-mismatch -d $(DIST_DIR)/module/GXRuntime < "$$p" && \
+		echo "parche aplicado: $$p" || exit 1; \
+	done
 	cp $(MG_VENDOR)/Source/Core/Core/PowerPC/StaticRecomp/StaticRecompABI.h $(DIST_DIR)/module/abi/
 	cp recomplauncher.json packaging/check-system.sh packaging/THIRD-PARTY.md $(DIST_DIR)/
 	mkdir -p $(DIST_DIR)/licenses/Dolphin-LICENSES
@@ -287,7 +311,7 @@ GAME_ISO ?= iso/Gotcha Force (USA).iso
 DECK_DATA := build/deck/data-$(VARIANT)
 DECK_ARGS ?=
 BENCH_ARGS ?=
-export DECK VARIANT SECONDS_LIMIT GATCHA_EXTRA_CFLAGS GATCHA_LTO
+export DECK VARIANT SECONDS_LIMIT GATCHA_EXTRA_CFLAGS GATCHA_LTO GATCHA_DIRECT_CALLS GATCHA_MEM_JOURNAL
 
 deck-module: dist
 	$(DIST_DIR)/gatcha-force --prepare "--game=$(GAME_ISO)" --data $(DECK_DATA)

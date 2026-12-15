@@ -504,9 +504,20 @@ int Prepare(const Options& o)
   // Van detrás de -O2, así que lo sustituyen; con ThinLTO también se pasan al enlazar.
   const char* extra_env = std::getenv("GATCHA_EXTRA_CFLAGS");
   const std::string extra = extra_env ? extra_env : "";
+  // Hito 0 (docs/RUNTIME-NATIVO.md, sección 16). Activadas por defecto; las variables
+  // sirven para medir sin ellas:
+  // - GATCHA_DIRECT_CALLS=0: sin llamadas directas entre chunks (dolrecomp --c-direct-calls).
+  // - GATCHA_MEM_JOURNAL=1: con el diario de escrituras en cada store (lo necesita el
+  //   verificador lockstep de ModernGekko).
+  const char* direct_env = std::getenv("GATCHA_DIRECT_CALLS");
+  const bool direct_calls = !(direct_env && std::string(direct_env) == "0");
+  const char* journal_env = std::getenv("GATCHA_MEM_JOURNAL");
+  const bool mem_journal = journal_env && std::string(journal_env) == "1";
   const std::string stamp_text = "copy=" + CopyIdentity(o.game) + "\ntools=" + ToolsIdentity(cc) +
                                  "\nlto=" + (lto ? "1" : "0") +
-                                 (extra.empty() ? "" : "\nextra=" + extra) + "\n";
+                                 (extra.empty() ? "" : "\nextra=" + extra) +
+                                 "\ndirect_calls=" + (direct_calls ? "1" : "0") +
+                                 "\nmem_journal=" + (mem_journal ? "1" : "0") + "\n";
 
   if (fs::is_regular_file(stamp) && fs::is_regular_file(module) &&
       fs::is_regular_file(game_dir / "sys/main.dol") && ReadFile(stamp) == stamp_text)
@@ -535,9 +546,13 @@ int Prepare(const Options& o)
   const fs::path out = build / "dolrecomp-output";
   fs::remove_all(out);
   const unsigned jobs = std::max(1u, std::thread::hardware_concurrency());
-  RunOrFail({Tool("dolrecomp"), "-j" + std::to_string(jobs), "--backend=c", "--cpu", "gekko",
-             "--gamecube", (game_dir / "sys/main.dol").string(), out.string()},
-            "DolRecomp");
+  std::vector<std::string> recomp = {Tool("dolrecomp"), "-j" + std::to_string(jobs), "--backend=c",
+                                     "--cpu", "gekko", "--gamecube"};
+  if (direct_calls)
+    recomp.push_back("--c-direct-calls");
+  recomp.push_back((game_dir / "sys/main.dol").string());
+  recomp.push_back(out.string());
+  RunOrFail(recomp, "DolRecomp");
   const fs::path gen = out / "generated";
   if (!fs::is_regular_file(gen / "generated.h"))
     Fail("DolRecomp no ha generado generated.h.");
@@ -597,6 +612,7 @@ int Prepare(const Options& o)
         << "cc =" << Arg(cc) << "\n"
         << "cflags = -O2 -std=gnu11 -fPIC -fvisibility=hidden -ffp-contract=off -fno-fast-math"
         << clang_flags << lto_flag << (is_clang && lto ? "" : extra_flags) << " -DNDEBUG"
+        << (mem_journal ? "" : " -DDOLRECOMP_NO_MEM_WRITE_JOURNAL")
         << Arg(std::string("-DMODULE_GAME_ID=\"") + kDiscId + "\"")
         << Arg("-DDOLRECOMP_CPU_HEADER=\"core/cpu.h\"") << (v3 ? " -DDOLRECOMP_MODULE_HAVE_X86_64_V3=1" : "")
         << Arg("-I" + gen.string()) << Arg("-I" + (mod_src / "GXRuntime/include").string())
