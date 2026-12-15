@@ -1325,3 +1325,49 @@ capturas (la base va a 0,8 y captura cada ~24 fotogramas; `h0`, cada ~30).
   con doble núcleo y casi con uno solo, y tiene margen sin límite (1,22).
 - Sin cambios de comportamiento medibles.
 - No se ha hecho una release: la 0.0.3 sigue sin estos cambios.
+
+### Prueba jugada de la candidata a 0.0.4
+
+Build: los dos parches, el salto del bucle ocioso y el doble núcleo, que ahora va por defecto
+(`CPUThread = True` en `packaging/GameSettings/GG4E08.ini`). El módulo es idéntico byte a byte
+al `h0` medido. Partidas en la Deck lanzadas con `tools/deck/deck.sh run`.
+
+**Build normal** (`data-prueba`): dos combates sin tirones, y guardar y volver al menú funcionan.
+Al cerrar: `smc_failed=0` y `fallback=0`.
+
+**Build de depuración** (`data-smc`): `GATCHA_SMC_WATCH=1 gatcha-force --prepare` compila en el
+módulo `src/module/smc_watch.c` con el diario de escrituras. El vigilante avisa de cualquier
+store de la CPU del juego que caiga dentro de las secciones de código de `main.dol`
+(0x80003100-0x802B0160, según la cabecera DOL). Sirve para comprobar que las llamadas directas
+entre chunks, que se saltan la verificación por hash del despachador, son seguras.
+- En una partida con combate, guardado y vuelta al menú, todos los avisos caen en **una sola
+  dirección, 0x801FF4BC, 31 escrituras en total** (`build/deck/logs/run-smc-20261215-210248.log`).
+  Al cerrar: `smc_failed=0` y `fallback=0`.
+- Las hace la rutina de arranque del OS que instala los vectores de excepción, en 0x801FF17C.
+  Por cómo está hecha parece `__OSInitExceptions`, aunque no aparece en el mapa del SDK
+  (`tools/sdkmap/align.py`). Leído en el DOL:
+  - lee la instrucción original con `lwz r25,0(r30)` en 0x801FF1A0, con r30 = 0x801FF4BC;
+  - para cada excepción escribe `r25 | n` con `or r0,r25,r20` y `stw r0,0(r30)`
+    (0x801FF288-0x801FF28C) y copia la plantilla a memoria baja;
+  - al terminar deja la instrucción original con `stw r25,0(r30)` en 0x801FF3D8.
+  El código queda como en el disco, y la verificación por hash del despachador tampoco ve
+  cambios.
+- El vigilante no ve las escrituras que no hace la CPU del juego (DMA del DVD, de ARAM y de la
+  GPU). Esas las sigue cubriendo el hash del despachador en los chunks que despacha.
+
+**Tirón pequeño en el menú inicial de la intro.** Es el mismo tirón fijo de la fase B
+(sección 3, "Resolución interna"), pero ahora más corto:
+
+| Arranque, doble núcleo, 640x528 con traza | Fotogramas del VBlank máximo | VBlank máximo |
+|---|---|---|
+| Base (`comp-dual-1`, fase B) | 611 (10,2 s) y 792-793 (13,2 s) | 51,5-53,5 ms |
+| `h0` (`h0-comp-arranque`, dos ejecuciones) | 601 (10,0 s) y 793 (13,2 s) | 27,4-31,4 ms |
+
+La partida jugada no llevaba traza, así que el tirón que se ve allí no está medido. Se atribuye
+a este por el sitio en que aparece. Sigue sin investigar; probablemente es una carga del propio
+juego.
+
+**Aparte:**
+- Los vídeos van a tirones ([#7](https://github.com/Crosus97/gatcha-force/issues/7)).
+- El atajo View + LB no cierra el juego ([#5](https://github.com/Crosus97/gatcha-force/issues/5)).
+  Las dos partidas se cerraron por SSH con SIGINT.

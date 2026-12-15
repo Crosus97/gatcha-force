@@ -111,8 +111,11 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 - [ ] Hito 0, lo que queda: coma flotante en línea y `switch` de entrada al chunk (opciones
       6 y 5 de la sección 16), con prueba de equivalencia bit a bit; proponer los dos parches
       a upstream.
-- [ ] Release con el hito 0 (sería la 0.0.4): `make dist` ya lleva los parches. Falta decidir
-      si se activa el doble núcleo y probarla desde RecompLauncher.
+- [ ] Release 0.0.4 con el hito 0 y el doble núcleo por defecto (`CPUThread = True`). Probada
+      jugando en la Deck: combates sin tirones, guardado y menú correctos. La build de
+      depuración (`GATCHA_SMC_WATCH=1`) solo ve las 31 escrituras del arranque del OS en
+      0x801FF4BC, que dejan la instrucción original (`docs/ANALISIS.md`, "Prueba jugada de la
+      candidata a 0.0.4").
 - [ ] Hitos del runtime nativo (`docs/RUNTIME-NATIVO.md`, sección 12):
   - [ ] M0: mapa del SDK completo (`tools/sdkmap`), parche de puntos de entrada en DolRecomp y
         esqueleto CMake en `runtime/` (Windows y Linux).
@@ -126,7 +129,10 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 
 **Rama.** `perf/runtime-nativo`, publicada en `origin`. Contiene la fase A, la fase B, el
 diseño aprobado del runtime nativo y el hito 0. La release publicada sigue siendo la 0.0.3.
-`make dist` en esta rama ya monta una release con el hito 0, pero no se ha publicado.
+`make dist` en esta rama ya monta la 0.0.4, que lleva el hito 0 y el doble núcleo por defecto.
+Está probada jugando en la Deck: build normal y build de depuración con el vigilante
+`smc_watch` (`docs/ANALISIS.md`, "Prueba jugada de la candidata a 0.0.4"). Queda pendiente el
+merge a `main` y publicar la release.
 
 **Hecho en el hito 0:**
 - Scripts rescatados de los prototipos: `tools/sdkmap/` (`funcs.py`, `align.py`, `refs.py`;
@@ -154,7 +160,8 @@ en la Deck (`docs/ANALISIS.md`, "hito 0"). **Nueva referencia para lo siguiente:
 límite 1,219 y 1,227 (`h0`).
 
 **En la Deck** (`deck@10.210.10.107`, en `local.mk`):
-- `~/gatcha-force-dev/` con las variantes `data-base`, `data-mem` y `data-h0`, y las antiguas
+- `~/gatcha-force-dev/` con `data-prueba` (candidata a 0.0.4) y `data-smc` (depuración con
+  `smc_watch`); las variantes `data-base`, `data-mem` y `data-h0`, y las antiguas
   `data-o2g`, `data-o3`, `data-o3-znver2-lto` y `data-znver2`.
 - Estados `states/combate1.sav` y `states/demo1.sav`. Son memoria del juego: nunca en git ni
   en una release.
