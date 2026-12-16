@@ -188,7 +188,15 @@ límite 1,219 y 1,227 (`h0`).
 
 ## Fase 4: Windows
 
-- [ ] Build con MSVC (Visual Studio 2022), que es la vía que documenta la plantilla.
+- [ ] Versión para Windows ([#19](https://github.com/Crosus97/gatcha-force/issues/19)). Con el runtime nativo el motor es el mismo
+      (aurora con D3D12/Vulkan); falta el módulo como DLL, el toolchain empaquetado para
+      Windows y sustituir lo que depende de Linux.
+
+## Runtime nativo
+
+- [ ] Sustituir ModernGekko por un motor propio (aurora + Melee Unlocked)
+      ([#9](https://github.com/Crosus97/gatcha-force/issues/9)). Diseño aprobado en `docs/RUNTIME-NATIVO.md`, seis hitos.
+      Las mejoras que dependen de él llevan la etiqueta `runtime-nativo` en GitHub.
 
 ## Fase 5: mejoras
 
@@ -208,9 +216,20 @@ Todas se construyen solo a partir de la ISO del jugador (regla de `CLAUDE.md`).
 - [ ] Guardado moderno: sin pantallas de tarjeta de memoria, solo un icono propio mientras guarda
       ([#4](https://github.com/Crosus97/gatcha-force/issues/4)). Primer paso: documentar
       el flujo actual y las llamadas `CARD*` del SDK.
-- [ ] Framerate. Requiere entender primero el código de cámara y render.
-- [ ] Mandos ([#5](https://github.com/Crosus97/gatcha-force/issues/5)), parte 2: iconos
-      según el mando. Investigado (`docs/ANALISIS.md`, "Iconos de botones"): atlas de
+- [ ] Más de 60 FPS en pantalla interpolando las animaciones de HSD
+      ([#11](https://github.com/Crosus97/gatcha-force/issues/11)), como Melee Unlocked.
+- [ ] Apuntado con giroscopio ([#10](https://github.com/Crosus97/gatcha-force/issues/10)).
+- [ ] Caché de shaders precompilada en la preparación ([#12](https://github.com/Crosus97/gatcha-force/issues/12)).
+- [ ] Opciones gráficas: resolución interna, MSAA, anisotrópico y filtros
+      ([#13](https://github.com/Crosus97/gatcha-force/issues/13)). FSR/DLSS no hacen falta: la carga de GPU es muy baja.
+- [ ] Texturas en HD generadas desde la ISO del jugador (ampliación de [#3](https://github.com/Crosus97/gatcha-force/issues/3)):
+      primero la interfaz, después probar las 3D.
+- [ ] Saltar logos y vídeos de inicio, cargas más rápidas ([#14](https://github.com/Crosus97/gatcha-force/issues/14)).
+- [ ] Importar partidas de Dolphin `.gci`/`.raw` ([#15](https://github.com/Crosus97/gatcha-force/issues/15)).
+- [ ] Aceptar RVZ y GCZ además de ISO ([#16](https://github.com/Crosus97/gatcha-force/issues/16)).
+- [ ] Volumen de música y efectos por separado ([#17](https://github.com/Crosus97/gatcha-force/issues/17)).
+- [ ] Logros con Recomp Achievements ([#18](https://github.com/Crosus97/gatcha-force/issues/18)).
+- [ ] Iconos según el mando ([#8](https://github.com/Crosus97/gatcha-force/issues/8), antes parte 2 del #5). Investigado (`docs/ANALISIS.md`, "Iconos de botones"): atlas de
       128×128 C8 en las entradas 2498 y 2499 de `afs_data.afs`, con el pulsado como cambio de
       sprite. Falta: el HUD de combate, ver en pantalla una sustitución de textura y decidir
       cómo se generan los iconos nuevos en `prepare`.
@@ -219,5 +238,9 @@ Todas se construyen solo a partir de la ISO del jugador (regla de `CLAUDE.md`).
 - [ ] Completar la tabla jugando: Y, Z, L, R, stick C y el combate.
 
 ## Pendiente de decidir
+
+- [ ] Multijugador en línea con rollback ([#20](https://github.com/Crosus97/gatcha-force/issues/20)): primero estudiar los modos
+      multijugador del juego y si la lógica es determinista.
+- [ ] Traducción al español ([#21](https://github.com/Crosus97/gatcha-force/issues/21)): decidir si cumple la regla de la ISO.
 
 - [x] Licencia del repositorio: GPL-3.0-or-later (`LICENSE`).
