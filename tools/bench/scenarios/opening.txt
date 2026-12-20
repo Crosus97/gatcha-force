@@ -1,0 +1,6 @@
+# Guion para el benchmark del vídeo del opening (op.sfd), con `--load-state opening.sav`.
+# El estado se guardó en STORY, en la ventana CONTINUE/REPLAY con REPLAY seleccionado
+# ("Begin a new game with the Gotcha Borgs you've collected"). A empieza la partida nueva y
+# el juego reproduce el vídeo (docs/ANALISIS.md, "Vídeos Sofdec").
+0  pad port=0 a=1
+6  clear_pad port=0

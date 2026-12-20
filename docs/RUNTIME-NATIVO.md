@@ -467,6 +467,9 @@ y se dibuja como texturas GX. El sonido va por voces AX.
 
 Se valida en M3 con la intro (vídeo `sfd/op.sfd`) y la música ADX.
 
+Medido en el #7 (sección 17): el MPEG-1 de CRI usa un DC intra de 11 bits (`IDCPREC = 3`), y
+el vídeo pesa sobre todo por los paired single que usan la IDCT y la compensación de movimiento.
+
 ## 9. Compilación: Windows y Deck desde el principio
 
 - **Proyecto CMake** (`runtime/`, fuera de `lib/`), que compila en:
@@ -761,6 +764,98 @@ mensaje de `98f77b6`).
   (ModernGekko).
 - Si el runtime nativo necesita el diario para invalidar texturas (sección 6.2), hará falta
   una versión en línea (generaciones por bloque) en vez de la llamada por puntero.
+
+## 17. Vídeos Sofdec a tirones (#7): opciones
+
+Estado: **diagnóstico hecho (20-12-2026), sin implementar.** Las medidas y el perfil están en
+`docs/ANALISIS.md`, "Vídeos Sofdec". Lo que es estimación se marca como tal.
+
+### 17.1 Diagnóstico
+
+- **Dónde:** el opening (`op.sfd`, MPEG-1 640x448 a 29,97 fps) va a 0,64-0,67 de velocidad en
+  la Deck con la 0.0.4, con uno o con dos núcleos, y a 0,733 sin límite. El límite es el hilo
+  del juego, al 96 %.
+- **En qué se va el hilo del juego** (perfil por líneas, aproximado):
+
+  | Parte | % del hilo del juego |
+  |---|---|
+  | Instrucciones *paired single* del Gekko traducidas: helpers fuera de línea del módulo más `scalbnf` de libm | ~52 % |
+  | Funciones de vídeo de CRI (DCT, MPV, MPS, MWSFD/CFT) en los chunks | ~25 % |
+  | Resto del código traducido | ~5 % |
+  | Dolphin, del que la caché de texturas es menos del 1 % | ~12 % |
+
+- **La causa principal es cómo traduce el módulo los paired single,** no Dolphin:
+  - `psq_l`/`psq_st` solo tienen camino rápido para floats sin cuantizar. CRI usa enteros
+    cuantizados (IDCT y compensación de movimiento), que van a la ruta lenta con `ldexp`.
+  - `ps_add`, `ps_sub` y `ps_mul` son siempre llamadas a funciones con la semántica completa
+    de NaN, FPSCR y FPRF.
+- **Objetivo:** con el mismo trabajo, el hilo del juego tiene que tardar un 27 % menos para
+  llegar a 1,0 de media (0,733 sin límite). Para que el p5 (0,557) también llegue, un 40 %
+  menos.
+
+### 17.2 Opciones, por ganancia estimada y riesgo
+
+**Opción 0 (nueva). Paired single rápidos en el módulo.** Extiende la opción 6 del hito 0
+(sección 16) a los paired single, en las cabeceras de `GXRuntime` que compila el módulo,
+como parche en `patches/DolRecomp/GXRuntime/`:
+- `psq_l`/`psq_st` en línea también para los tipos cuantizados 4-7, con la escala como tabla
+  de potencias de dos en `float` en vez de `ldexp`;
+- `ps_add`, `ps_sub` y `ps_mul` en línea con un camino rápido para los casos normales;
+- NaN, infinitos y excepciones de FPSCR habilitadas siguen por la ruta lenta de ahora.
+
+| | |
+|---|---|
+| Ganancia | **Estimación:** si se recorta entre la mitad y tres cuartos de ese ~52 %, el hilo del juego baja un 26-39 %; la velocidad sin límite pasaría de 0,733 a ~0,99-1,20. Puede quedarse justo en el extremo bajo. |
+| Riesgo | Bajo-medio. Prueba de equivalencia bit a bit contra los helpers actuales (valores aleatorios y especiales: NaN, infinitos, desnormales, todos los tipos y escalas de GQR), y después `behavior.py` en el arranque, la demo y el vídeo. |
+| Alcance | Todo el juego: `PSMTX`/`PSVEC` y HSD también usan paired single, así que el combate y la demo también ganan. |
+| Runtime nativo | **Sí**: el módulo es el mismo con los dos runtimes. |
+| Esfuerzo | Días. |
+
+**Opción a. Funciones calientes de CRI en nativo, bit a bit.** Se sustituyen:
+- 8027C0DC (DCT, 132 paired single: la IDCT);
+- 8028876C, 80288B64 y 802891D4 (MPV, con `psq_l`/`ps_add`/`psq_st`: compensación de
+  movimiento y copias, sin comprobar);
+- 8028955C y 80291C24 (MPV, sin paired single: probablemente lectura de bits y VLC, sin
+  comprobar);
+- 802AFD0C (conversión de color de MWSFD/CFT).
+
+| | |
+|---|---|
+| Ganancia | **Estimación:** juntas son la mayor parte del ~25 % de CRI y del ~52 % de paired single. En C nativo con SIMD, la velocidad sin límite podría pasar de 2. |
+| Riesgo | Medio-alto. (1) Hace falta un mecanismo para sustituir funciones que también capture las llamadas dentro del mismo chunk: el parche de puntos de entrada de DolRecomp (sección 3.3, hito M0), que no está hecho. (2) Hay que entender cada función a partir del binario. (3) Para que sea bit a bit hay que reproducir el redondeo de los paired single del Gekko (simple precisión, `ps_mul` con el operando C truncado a 25 bits). La prueba: ejecutar la traducida y la nativa con las mismas entradas, sacadas de la memoria durante el vídeo. |
+| Runtime nativo | **Sí.** |
+| Esfuerzo | Semanas. Se puede hacer por partes: la IDCT sola ya es lo más pesado. |
+
+**Opción b. Sofdec entero en nativo, con pl_mpeg.** El vídeo sale de la ISO del jugador, así que
+cumple la regla. pl_mpeg:
+- licencia MIT, compatible con GPL-3.0-or-later (`third_party/pl_mpeg/README.md`);
+- decodifica los dos vídeos con dos parches propios: el DC intra de 11 bits (`IDCPREC = 3`) y
+  las cabeceras de secuencia repetidas;
+- cuesta ~3 ms por fotograma en el PC de desarrollo (en la Deck, sin medir);
+- frente a lo que dibuja el juego da r 0,9998 de media en firmas de 32x24, pero **no es bit a
+  bit**, porque su IDCT no es la de CRI.
+
+| | |
+|---|---|
+| Ganancia | La mayor: la decodificación sale del código traducido. **Estimación:** en la Deck, ~6 ms por fotograma, menos del 20 % de un núcleo, y además puede ir en otro hilo. |
+| Riesgo | Alto. Hay que decidir dónde se corta: en la decodificación de imagen de MPV, entregando el fotograma en el formato de CRI en la memoria de la GameCube, o en la API `mwPly*`. Cualquiera de los dos obliga a entender las estructuras internas de CRI: búferes de fotograma, imágenes de referencia, anillos SJ, hilos y la sincronía con el ADX, que se queda traducido. La validación es por imagen, no bit a bit. |
+| Runtime nativo | **Sí**, y encaja con M3 ("intro con imagen y sonido", sección 12). |
+| Esfuerzo | Semanas. |
+
+**Opción c. Caché de texturas de Dolphin. Descartada.** El hash y la decodificación de las
+texturas del fotograma son el 0,6 % del proceso, y el hilo de vídeo va al 10 %. No hay nada que
+ganar. Además, no serviría para el runtime nativo.
+
+### 17.3 Recomendación
+
+1. **Opción 0 primero:** es la de menos riesgo, se mide en días con el escenario `opening1.sav`
+   y mejora todo el juego. Si deja el vídeo a 1,0 con el p5 por encima de 0,95, se cierra el #7.
+   Con el vídeo a 1,0 se vuelve a medir la sincronía de imagen y audio (`docs/ANALISIS.md`,
+   "Imagen y audio").
+2. **Si no llega,** la opción a solo para la IDCT (8027C0DC), que es la función más pesada.
+   Necesita antes el parche de puntos de entrada de M0.
+3. **La opción b queda para el runtime nativo (M3),** si allí hiciera falta, con pl_mpeg y sus
+   dos parches ya probados.
 
 ## Apéndice A. Funciones del SDK localizadas en el DOL de Gotcha Force
 

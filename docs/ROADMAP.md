@@ -116,6 +116,17 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
       depuración (`GATCHA_SMC_WATCH=1`) solo ve las 31 escrituras del arranque del OS en
       0x801FF4BC, que dejan la instrucción original (`docs/ANALISIS.md`, "Prueba jugada de la
       candidata a 0.0.4").
+- [ ] Vídeos Sofdec a tirones ([#7](https://github.com/Crosus97/gatcha-force/issues/7)), rama
+      `fix/videos-sofdec`:
+  - [x] Inventario (dos vídeos MPEG-1, `op.sfd` y `ed.sfd`, en `poq_adx_usa.afs`), `IDCPREC = 3`
+        y pl_mpeg con dos parches, que coincide con lo que dibuja el juego.
+  - [x] Escenario `opening1.sav` + `tools/bench/scenarios/opening.txt`: 0,64-0,67 con límite y
+        0,733 sin límite, con uno o con dos núcleos. Perfil: ~52 % del hilo del juego en paired
+        single traducidos, ~25 % en CRI y ~12 % en Dolphin (caché de texturas < 1 %).
+  - [ ] Elegir opción (`docs/RUNTIME-NATIVO.md`, sección 17). Recomendada: paired single
+        rápidos en el módulo.
+  - [ ] Volver a medir la sincronía de imagen y audio con el vídeo a 1,0.
+  - [ ] Ending (`ed.sfd`): sin escenario; hace falta un estado guardado al final de la historia.
 - [ ] Hitos del runtime nativo (`docs/RUNTIME-NATIVO.md`, sección 12):
   - [ ] M0: mapa del SDK completo (`tools/sdkmap`), parche de puntos de entrada en DolRecomp y
         esqueleto CMake en `runtime/` (Windows y Linux).

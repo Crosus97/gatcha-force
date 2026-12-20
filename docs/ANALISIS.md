@@ -1441,10 +1441,31 @@ python3 -I tools/sofdec/ppm2png.py build/sofdec/frames/*.ppm
 
 `sfddec` lee el `IDCPREC` del propio flujo; con `--idcprec 0` reproduce el fallo.
 
-**Pendiente:** en el opening, los fotogramas 1470-1530 salen pixelados de forma uniforme
-durante 2 s; el 450 y el 2000 salen limpios.
-Puede ser un efecto del propio vídeo o un error del decodificador. Hay que compararlo con lo
-que dibuja el juego en ModernGekko antes de dar el decodificador por bueno.
+**Segundo fallo de pl_mpeg: las cabeceras de secuencia repetidas.** El opening tiene cuatro
+secuencias (empiezan en las imágenes 0, 1302, 1545 y 2262) y cada una trae sus matrices de
+cuantificación. Las secuencias 1, 3 y 4 llevan matrices diminutas (intra de 1 a 8, no intra
+todo a 1), que van con el DC de 11 bits. La 2 lleva la intra plana a 32 y la no intra por
+defecto. pl_mpeg solo lee la primera cabecera (`plm_video_has_header`); luego busca códigos de
+imagen y se salta las demás. Por eso, en la secuencia 2 usaba las matrices de la 1 y los AC
+salían unas 32 veces más pequeños: imágenes pixeladas de la 1302 a la 1544.
+`patches/pl_mpeg/0002-sequence-header-matrices.patch` recarga las matrices en cada cabecera
+de secuencia.
+
+**Comparación con lo que dibuja el juego** (`op-frames`, más abajo): 4842 fotogramas
+volcados por ModernGekko, firmas de 32x24 en gris con el ffmpeg de la Deck, emparejadas con
+las de `sfddec --sig` (`tools/sofdec/match_dump.py`). Correlación del fotograma del juego con
+la imagen del vídeo que le corresponde:
+
+| Secuencia (imágenes) | Fotogramas | Solo 0001: r media / mínima | 0001 + 0002: r media / mínima |
+|---|---|---|---|
+| 1 (0-1301) | 2443 | 0,9998 / 0,950 | 0,9998 / 0,950 |
+| 2 (1302-1544) | 482 / 486 | 0,9943 / 0,953 | **0,9998 / 0,997** |
+| 3 (1545-2261) | 1337 | 0,9997 / 0,995 | 0,9997 / 0,995 |
+| 4 (2262-2472) | 409 | 1,0000 / 0,994 | 1,0000 / 0,994 |
+
+Comprobado también a ojo: la imagen 1500 que dibuja el juego (`framedump_2995.png`) sale
+limpia, igual que la de pl_mpeg con los dos parches. Con el parche 0001 solo, salía pixelada.
+Es una comparación a resolución de firma, no bit a bit: la IDCT de pl_mpeg no es la de CRI.
 
 **Coste nativo** (PC de desarrollo, Ryzen 7 5800X3D en WSL2, `cc -O2`): 3,0-3,2 ms por
 fotograma sin la conversión a RGB, y 1,2-1,5 ms más con `plm_frame_to_rgb`. A 29,97 fps son
@@ -1486,6 +1507,165 @@ en la Deck, durante el vídeo).
 
 ### Cuándo se reproduce el opening
 
-No sale en los primeros 120 s del arranque sin entrada: logo de Capcom, intro en 3D en tiempo
-real, título, menú y demo de batalla. Capturas cada 0,5 s de
-`build/deck/bench-results/h0/20261215T025844Z-h0-comp-arranque/screens`, vistas a mano.
+- **No sale en el bucle sin entrada.** En los primeros 120 s del arranque sin tocar nada no
+  hay vídeo: logo de Capcom, intro en 3D en tiempo real, título, menú y demo de batalla.
+  Capturas cada 0,5 s de `build/deck/bench-results/h0/20261215T025844Z-h0-comp-arranque/screens`,
+  vistas a mano. Lo que sale con el título quieto es la demo de batalla, que también se
+  dibuja en tiempo real.
+- **Sale al empezar partida nueva en STORY.** Estado `opening1.sav`, en la Deck
+  (`~/gatcha-force-dev/states`, nunca en git), guardado en la ventana CONTINUE/REPLAY con
+  REPLAY seleccionado ("Begin a new game with the Gotcha Borgs you've collected").
+- **Escenario:** `tools/bench/scenarios/opening.txt` pulsa A y el vídeo empieza a los ~2,3 s
+  emulados. Termina hacia los 85 s, con el logo, y siguen viñetas de la historia en tiempo
+  real. Medida: 5100 fotogramas (85 s emulados).
+
+### Velocidad durante el vídeo (Deck, 0.0.4)
+
+Build `data-prueba` (la 0.0.4: hito 0, salto del bucle ocioso), Vulkan 3x, 20-12-2026, LCD
+conectada a la corriente, modo escritorio. Resultados en `build/deck/bench-results/prueba/*-op-*`.
+
+```
+VARIANT=prueba make deck-bench BENCH_ARGS="--label op-dual-1 --dual-core on --graphics Vulkan \
+  --load-state /home/deck/gatcha-force-dev/states/opening1.sav \
+  --script /home/deck/gatcha-force-dev/bench/scenarios/opening.txt --frames 5100"
+```
+
+| Ejecución | Velocidad | p5 | FPS | Hilo del juego | Hilo de vídeo |
+|---|---|---|---|---|---|
+| Doble núcleo, con límite (como la release) | 0,671 y 0,643 | 0,52 y 0,50 | 39,6 y 37,9 | 96 % | 10 % |
+| Un núcleo, con límite | 0,644 y 0,646 | 0,50 y 0,49 | 38,1 y 38,0 | 96 % | — |
+| Doble núcleo, sin límite | **0,733** | 0,56 | 42,9 | 97 % | 9 % |
+| Calibración (640x528, con capturas y audio) | 0,690 | 0,51 | 40,9 | 90 % | 11 % |
+
+- Se reproducen los ~40 FPS del #7.
+- El doble núcleo no ayuda: el límite es el hilo del juego, al 96-97 % de un núcleo, mientras
+  que el hilo de vídeo de Dolphin va al 10 %.
+- Sin límite solo llega a 0,733: para ir a tiempo real, el hilo del juego tiene que hacer el
+  mismo trabajo en un 27 % menos de tiempo.
+- Velocidad por tramos de 5 s emulados (calibración): 0,59-0,72 durante todo el vídeo, salvo
+  un tramo a 0,90 hacia los 50 s, y 1,00 en cuanto termina.
+
+### Imagen y audio
+
+**Audio:** `tools/sofdec/av_sync.py` decodifica el ADX del SFD (algoritmo público de ADX) y
+busca cada ventana de 5 s en el volcado `dsp.wav` de la calibración, que está en tiempo
+emulado. El audio aparece en 14 de 16 ventanas, con r de 0,81 a 0,97, y empieza a sonar a los
+2,05-2,11 s del volcado. En 70 s solo se corre 0,06 s, así que en tiempo emulado suena a su
+ritmo y limpio.
+
+Los trompicones que se oyen jugando son de tiempo real. A 0,65 de velocidad el juego genera
+0,65 s de audio por segundo real, y la salida se queda sin datos.
+
+**Imagen:** `tools/sofdec/match.py` empareja las capturas de la calibración (una por segundo,
+con su tiempo emulado) con las imágenes del vídeo. 127 de 146 capturas tienen r ≥ 0,99.
+- La imagen 7 sale a los 2,60 s emulados, es decir, el vídeo empezó hacia los 2,36 s.
+- La 2348 sale a los 81,62 s, cuando a 29,97 fps tocaría la 2376.
+- La imagen se va retrasando: unas 29,6 imágenes por segundo emulado y ~0,9 s de retraso al
+  final.
+
+El audio no se retrasa, así que al final del vídeo la imagen va ~0,9 s por detrás del sonido
+también en tiempo emulado.
+
+En el volcado de fotogramas (`op-frames`):
+- De las 1025 imágenes que se distinguen de sus vecinas, solo 22 no se muestran nunca, y hay un
+  único salto (de la 2260 a la 2267). El vídeo se ve casi entero, con esperas.
+- El juego hace 56,8-59,2 copias a XFB por segundo emulado durante la medida, por debajo de
+  59,94, con uno y con dos núcleos.
+
+**Sin determinar:** por qué la imagen se retrasa en tiempo emulado. Las copias a XFB por
+segundo emulado no siguen a la velocidad real (59,03 a 0,67, 58,53 a 0,73, 59,12 y 58,75 con
+un núcleo), así que no está demostrado que sea un efecto de la lentitud.
+
+Hipótesis por comprobar:
+- que en tiempo emulado el decodificador de CRI no quepa en el tiempo de un fotograma (cómo
+  cobra ciclos el código traducido);
+- la sincronización CPU-GPU de Dolphin.
+
+Se resuelve midiendo otra vez cuando el vídeo vaya a 1,0.
+
+**Pendiente de revisar:** en la captura de los 2,6 s de la calibración, la imagen del vídeo
+sale con líneas horizontales alternas. El nombre `MWSFD_CnvFrmLowHalfARGB8888` apunta a una
+conversión a media altura. Sin investigar.
+
+### Perfil del vídeo
+
+Variante `opg` (la 0.0.4 con `-gline-tables-only`; va igual: 0,689), `--perf 60
+--perf-start 20`, doble núcleo y límite, `build/deck/bench-results/opg/20261220T195649Z-op-perf`.
+Método de la fase B (`perf_lines.py` y `perf_cat.py`), más `tools/bench/perf_inline.py`, que
+lleva los helpers en línea a la función PowerPC que los llama (`addr2line -i`). El C se
+regeneró con el `dolrecomp` de la release y las opciones de `prepare`, sobre el mismo DOL (SHA-1
+`91b32873…`).
+
+**Por hilo y biblioteca** (% de las muestras del proceso):
+
+| | % |
+|---|---|
+| Hilo del juego: módulo | 69,63 |
+| Hilo del juego: `moderngekko-run` (Dolphin) | 9,90 |
+| Hilo del juego: `libm` (`scalbnf32` 4,22 + `scalbnf32x` 0,42 + `lroundf32` 0,34…) | 5,59 |
+| Hilo de vídeo | 7,01 + 0,52 del driver Vulkan |
+| Hilo de audio | 3,53 |
+
+Dentro del hilo del juego: el módulo es el 82 %, libm el 7 % y Dolphin el 12 %.
+
+**Dolphin pesa poco, y la caché de texturas casi nada:**
+- `GetHash64_SSE42_CRC32`, el hash de texturas, 0,38 %;
+- `TexDecoder_DecodeImpl_I8_SSSE3` 0,23 %: el fotograma llega como texturas I8, es decir,
+  planos de 8 bits;
+- `StaticRecompCore::Run` 2,83 %;
+- la invalidación de la caché de instrucciones (`OnICacheInvalidate` y `JitBaseBlockCache`)
+  1,6 %;
+- `ModManager::Dispatch` 1,00 %.
+
+**Dentro del módulo** (47 341 muestras, `perf_inline.py`):
+
+| | % del módulo |
+|---|---|
+| Helpers *paired single* fuera de línea: `ppc_ps_add_op` 12,3, `ppc_ps_sub_op` 11,9, `ppc_psq_load_inline` 7,4, `psq_load_value` 5,6, `ppc_psq_store_inline` 4,1, `psq_store_value` 4,1, `ppc_ps_mul_op` 3,7, `ppc_psq_load` 3,4, `ppc_psq_store` 2,6 | **55,1** |
+| Código de los chunks con sus helpers en línea (memoria, inversión de bytes) | 36,9 |
+| … de ello, funciones de la zona de vídeo de CRI (≥ 0x8027B000) | 31,1 |
+| `ppc_fsubs` y `ppc_fmuls` | 1,9 |
+| Despacho (`selected_dispatch`, `chassis_dispatch`, `switch`) | 2,8 |
+
+Con la clasificación de la fase B (`perf_cat.py`): semántica de coma flotante 29,4 %, `cpu.c`
+13,9 %, inversión de bytes 11,3 %, acceso a memoria 8,5 %. En el combate, la coma flotante era
+el 6-8 %.
+
+**Por qué pesan tanto los paired single** (`dist/gatcha-force/module/GXRuntime`):
+- `ppc_psq_load_inline` y `ppc_psq_store_inline` solo tienen camino rápido para el tipo 0 de la
+  GQR (float sin cuantizar).
+- CRI carga y guarda enteros cuantizados, de 8 y 16 bits. Así, cada `psq_l` y cada `psq_st` van
+  a `ppc_psq_load` o `ppc_psq_store` fuera de línea, y de ahí a `psq_dequant`, que usa
+  `ldexp`, o a `psq_quantize_int`, que usa `ldexpf`. Esas son las llamadas a `scalbnf` de libm.
+- `ppc_ps_add_op`, `ppc_ps_sub_op` y `ppc_ps_mul_op` siempre son llamadas a funciones con la
+  semántica completa de NaN, FPSCR y FPRF (`cpu_interpreter_float.c:738`).
+
+**Funciones PowerPC calientes**, con sus helpers en línea (% del módulo), y el recuento estático
+de instrucciones paired single de cada una (lectura del DOL):
+
+| Función | % | Librería (por posición, sección de librerías) | Paired single |
+|---|---|---|---|
+| 8027C0DC (904 bytes) | 7,55 | DCT (entre SFX y MPS) | 132: 36 `ps_sub`, 30 `ps_add`, 23 `psq_l`, 17 `psq_st`, 10 `ps_mul`: la forma de una IDCT |
+| 8028955C | 7,17 | MPV | 0 |
+| 80291C24 | 4,65 | MPV o SFH | 0 |
+| 80288B64 (636 bytes) | 1,61 | MPV | 64: 32 `psq_l`, 16 `ps_add`, 16 `psq_st` |
+| 802AFD0C | 1,32 | MWSFD/CFT | 0 |
+| 8027E48C | 1,19 | MPS | 0 |
+| 802964C8 | 1,05 | MPV o SFH | 0 |
+| 8028876C (1016 bytes) | 0,63 | MPV | 194: 81 `psq_l`, 80 `ps_add`, 32 `psq_st` |
+| 802891D4 (380 bytes) | 0,56 | MPV | 64: 32 `psq_l`, 32 `psq_st` |
+
+En todo el DOL hay 2883 instrucciones paired single, 464 de ellas en la zona de CRI (≥
+0x8027B000). El resto es sobre todo `PSMTX`/`PSVEC` (8020AEFC-8020BAB8) y el juego. Sin pila
+de llamadas no se puede repartir el 55 % de los helpers entre CRI y el resto. Durante el vídeo
+el juego hace poco más, y las funciones de CRI con paired single son las que más muestras
+propias tienen. Las funciones de 0 paired single con mucho peso (8028955C, 80291C24) serán
+probablemente la lectura de bits y los VLC. Su papel exacto está sin comprobar.
+
+**Resumen del hilo del juego durante el vídeo:**
+- ~52 % en paired single: helpers del módulo más libm (estimación: 55,1 % de 82 % + 7 %);
+- ~25 % en las funciones de vídeo de CRI;
+- ~5 % en el resto del código traducido;
+- ~12 % en Dolphin, del que la caché de texturas es menos del 1 %.
+
+Opciones de arreglo: `docs/RUNTIME-NATIVO.md`, sección 17.

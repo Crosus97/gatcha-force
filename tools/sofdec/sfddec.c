@@ -2,12 +2,13 @@
 // Decodifica el vídeo elemental de un SFD (el .m1v de sfd_info.py --es) con pl_mpeg
 // parcheado (patches/pl_mpeg/0001-intra-dc-precision.patch) y mide cuánto tarda.
 //
-// Uso: sfddec <fichero.m1v> [--idcprec N] [--out <carpeta> fotograma ...]
+// Uso: sfddec <fichero.m1v> [--idcprec N] [--sig <fichero>] [--out <carpeta> fotograma ...]
 //
 // Sin --idcprec, la precisión del DC intra se lee de los datos de usuario de la secuencia
 // (etiqueta IDCPREC del MPV de CRI; 0 si no está). Con --out escribe los fotogramas pedidos
 // (número de orden de salida, desde 0) en <carpeta>/fNNNNN.ppm. Compilar con
-// `make sofdec-tools`.
+// `make sofdec-tools`. Con --sig escribe, por fotograma, una línea con la luminancia media de
+// 32x24 celdas (firma para emparejar con capturas del juego: tools/sofdec/match.py).
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,13 +42,14 @@ static int find_idcprec(const char *path) {
 
 int main(int argc, char **argv) {
   if (argc < 2) {
-    fprintf(stderr, "uso: sfddec <fichero.m1v> [--idcprec N] [--out <carpeta> fotograma ...]\n");
+    fprintf(stderr, "uso: sfddec <fichero.m1v> [--idcprec N] [--sig <fichero>] [--out <carpeta> fotograma ...]\n");
     return 2;
   }
   int prec = -1, first_frame_arg = argc;
-  const char *out = NULL;
+  const char *out = NULL, *sigpath = NULL;
   for (int i = 2; i < argc; i++) {
     if (!strcmp(argv[i], "--idcprec") && i + 1 < argc) prec = atoi(argv[++i]);
+    else if (!strcmp(argv[i], "--sig") && i + 1 < argc) sigpath = argv[++i];
     else if (!strcmp(argv[i], "--out") && i + 1 < argc) { out = argv[++i]; first_frame_arg = i + 1; break; }
   }
   if (prec < 0) prec = find_idcprec(argv[1]);
@@ -61,7 +63,22 @@ int main(int argc, char **argv) {
   int n = 0, w = 0, h = 0;
   double t0 = now(), trgb = 0;
   plm_frame_t *fr;
+  FILE *sig = sigpath ? fopen(sigpath, "w") : NULL;
+  if (sigpath && !sig) { perror(sigpath); return 1; }
   while ((fr = plm_video_decode(v))) {
+    if (sig) {
+      double t1 = now();
+      for (int cy = 0; cy < 24; cy++)
+        for (int cx = 0; cx < 32; cx++) {
+          int x0 = cx * fr->width / 32, x1 = (cx + 1) * fr->width / 32;
+          int y0 = cy * fr->height / 24, y1 = (cy + 1) * fr->height / 24;
+          long acc = 0;
+          for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) acc += fr->y.data[y * fr->y.width + x];
+          fprintf(sig, "%ld%c", acc / ((x1 - x0) * (y1 - y0)), cx == 31 && cy == 23 ? '\n' : ' ');
+        }
+      trgb += now() - t1;
+    }
     if (!rgb) { w = fr->width; h = fr->height; rgb = malloc((size_t)w * h * 3); }
     for (int i = first_frame_arg; out && i < argc; i++)
       if (atoi(argv[i]) == n) {
@@ -81,6 +98,7 @@ int main(int argc, char **argv) {
   double t = now() - t0 - trgb;
   printf("IDCPREC=%d %dx%d %.3f fps: %d fotogramas, %.3f s, %.2f ms/fotograma (sin YUV->RGB)\n",
          prec, w, h, plm_video_get_framerate(v), n, t, n ? 1000 * t / n : 0.0);
+  if (sig) fclose(sig);
   plm_video_destroy(v);
   free(rgb);
   return 0;

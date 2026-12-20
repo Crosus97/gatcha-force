@@ -15,4 +15,6 @@ la licencia, así que `LICENSE` es el texto MIT estándar con el autor que nombr
 
 Uso en Gatcha Force: de momento solo en herramientas de desarrollo (`tools/sofdec`), para
 analizar los vídeos Sofdec de la ISO del jugador. No va en la release. El vídeo de CRI necesita
-el parche `patches/pl_mpeg/0001-intra-dc-precision.patch` (`docs/ANALISIS.md`, "Vídeos Sofdec").
+los parches de `patches/pl_mpeg/`: `0001-intra-dc-precision.patch` (DC intra de 11 bits) y
+`0002-sequence-header-matrices.patch` (cabeceras de secuencia repetidas). Ver
+`docs/ANALISIS.md`, "Vídeos Sofdec".
