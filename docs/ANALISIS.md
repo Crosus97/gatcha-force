@@ -1371,3 +1371,121 @@ juego.
 - Los vídeos van a tirones ([#7](https://github.com/Crosus97/gatcha-force/issues/7)).
 - El atajo View + LB no cierra el juego ([#5](https://github.com/Crosus97/gatcha-force/issues/5)).
   Las dos partidas se cerraron por SSH con SIGINT.
+
+## Vídeos Sofdec ([#7](https://github.com/Crosus97/gatcha-force/issues/7))
+
+Fecha: 15/12/2026 y 20/12/2026. Rama `fix/videos-sofdec`. Herramientas en `tools/sofdec/`,
+`tools/sdkmap/cri.py` y `make sofdec-tools`. Lo que extraen (vídeo elemental `.m1v`,
+fotogramas) va a `build/sofdec/`, fuera del repo.
+
+### Inventario
+
+`python3 -I tools/sofdec/sfd_info.py "iso/Gotcha Force (USA).iso"`. Recorre las entradas de
+los dos AFS y se queda con las que empiezan por un pack MPEG-PS (`00 00 01 BA`).
+
+- En `afs_data.afs` no hay ninguna.
+- En `poq_adx_usa.afs` hay dos, sus dos últimas entradas.
+- Tampoco hay vídeos en el hueco del disco fuera del FST (0x003D9960-0x26B49800): no hay
+  ningún pack alineado a 0x800 en ese rango. En toda la ISO, la cadena `SofdecStream` solo
+  aparece tres veces: una en el DOL y una en cada vídeo.
+
+El DOL nombra los dos ficheros: `sfd/op.sfd` y `sfd/ed.sfd` (`strings main.dol`). No hay más
+vídeos prerenderizados en el juego.
+
+| | Opening | Ending |
+|---|---|---|
+| Entrada de `poq_adx_usa.afs` | 2114 (offset 0xE5BE800, 113.735.680 bytes) | 2113 (offset 0xAB1A000, 61.491.200 bytes) |
+| Nombre en la cabecera `SofdecStream` (stream 0xBF) | `op_usa.sfd`, `200309292223` | `ed.sfd`, `200310062041` |
+| Contenedor | MPEG-1 PS: 55.534 packs, ninguno de MPEG-2 | MPEG-1 PS: 30.024 packs, ninguno de MPEG-2 |
+| Vídeo | MPEG-1 (ninguna extensión `00 00 01 B5`), 640x448, aspecto 12, 29,97 fps | Igual |
+| Bitrate | 10.469.200 bps en la cabecera; 107.982.123 bytes de vídeo en 82,5 s | Variable (`0x3FFFF`); 58.085.875 bytes en 46,7 s |
+| Imágenes | 2473: 234 I, 649 P y 1590 B; 4 secuencias y 234 GOP; una sola slice por imagen | 1400: 121 I, 356 P y 923 B; 1 secuencia y 121 GOP |
+| PTS del vídeo | 0-82,483 s | 0-46,681 s |
+| Audio (stream 0xC0) | ADX tipo 3, bloques de 18 bytes, 4 bits, estéreo, 44.100 Hz, 3.618.349 muestras (82,05 s), `(c)CRI` | ADX igual, 2.214.476 muestras (50,21 s) |
+
+El juego va a 59,94 Hz y los vídeos a 29,97 fps: cada imagen del vídeo dura dos retrazos.
+
+La cabecera de sistema (`00 00 01 BB`) de los dos declara `video_bound = 0` (byte `0x20`) y
+`audio_bound = 1`, aunque hay un stream de vídeo. Un demultiplexor que se fíe de ella cree
+que no hay vídeo (le pasa a pl_mpeg, que tiene `plm_probe` para estos casos).
+
+### El MPEG-1 de CRI: `IDCPREC = 3`
+
+Cada secuencia lleva datos de usuario (`00 00 01 B2`) con bloques de etiqueta de 8 bytes y
+valores de 8 dígitos ASCII:
+`TMPGEXS 00000028 | IDCPREC 00000008 00000003 | TMPGEXE 00000000`. Además, cada imagen lleva
+otros datos de usuario: `<SUDPS_><000004>00AN`. Las dos cadenas están en el DOL: `IDCPREC` la
+carga la función `802822B0` (con `STCCODE`), en la zona de MPV, y `<SUDPS_>` la carga
+`8027B098`, en la de SUD (más abajo).
+
+**`IDCPREC = 3` es la precisión del coeficiente DC de los bloques intra: 8 + 3 = 11 bits,** como
+`intra_dc_precision` de MPEG-2. MPEG-1 estándar solo tiene 8 bits.
+
+Prueba, con pl_mpeg (`third_party/pl_mpeg`, MIT, commit `c871f2b`):
+- **Sin parche:** todas las imágenes salen como basura, incluida la primera, que es intra.
+  Se decodifican 2462 de las 2473 imágenes del opening y 1396 de las 1400 del ending.
+- **Con `patches/pl_mpeg/0001-intra-dc-precision.patch`:**
+  - el predictor del DC empieza en `128 << 3`;
+  - el multiplicador del DC pasa a ser `8 >> 3`;
+  - las tablas de tamaño del DC llegan hasta 11, como en MPEG-2.
+
+  Salen las 2473 y las 1400 imágenes, con imagen correcta (vistas a mano: los fotogramas 0,
+  450 y 2000 del opening y el 700 del ending).
+
+```
+make sofdec-tools
+python3 -I tools/sofdec/sfd_info.py "iso/Gotcha Force (USA).iso" --es build/sofdec/es
+build/sofdec/sfddec build/sofdec/es/poq_adx_usa-2114.m1v --out build/sofdec/frames 0 450 2000
+python3 -I tools/sofdec/ppm2png.py build/sofdec/frames/*.ppm
+```
+
+`sfddec` lee el `IDCPREC` del propio flujo; con `--idcprec 0` reproduce el fallo.
+
+**Pendiente:** en el opening, los fotogramas 1470-1530 salen pixelados de forma uniforme
+durante 2 s; el 450 y el 2000 salen limpios.
+Puede ser un efecto del propio vídeo o un error del decodificador. Hay que compararlo con lo
+que dibuja el juego en ModernGekko antes de dar el decodificador por bueno.
+
+**Coste nativo** (PC de desarrollo, Ryzen 7 5800X3D en WSL2, `cc -O2`): 3,0-3,2 ms por
+fotograma sin la conversión a RGB, y 1,2-1,5 ms más con `plm_frame_to_rgb`. A 29,97 fps son
+unos 90-100 ms por segundo, es decir, el 9-10 % de un núcleo. En la Deck, sin medir.
+
+### Librerías de CRI en el DOL
+
+`python3 -I tools/sdkmap/cri.py extracted/Gotcha-Force-USA/sys/main.dol`: cadenas de versión y
+qué función o puntero las referencia. Las librerías de CRI se enlazan seguidas, y la función
+que carga la cadena de versión (la que registra la versión) cae dentro de su librería:
+
+| Librería | Versión | La referencia |
+|---|---|---|
+| ADXT | 8.57 | Puntero en 802B52C8 |
+| SKG | 0.61 | 802685B0 |
+| ADXGC / ADXGCSDK | 1.21 / 05Sep2002 | Puntero en 802B63CC / 80271264 |
+| ADXF | 7.01 | Puntero en 802B64C8 |
+| CVFS | 2.33 | 80273FD4, 8027476C |
+| GCCI | 1.09 | 80274C34 … 802756FC |
+| LSC, SJ | 2.10, 6.10 | Puntero en 802B7970; SJ sin referencia directa |
+| SVM | 1.51 | 8027811C |
+| MFCI | 1.04 | 80278BD8, 8027904C |
+| AXRNA | 1.02 | 8027A064, 8027A334 |
+| **SUD** (datos de usuario de Sofdec) | 0.02 | 8027B200 |
+| **SFX** | 1.22 | 8027B5B4, 8027B83C |
+| **DCT** | 1.803 | Sin referencia directa (cadena en 802B8610) |
+| **MPS** (demultiplexor del program stream) | 1.669 | 8027E06C |
+| **MPV** (decodificador MPEG-1) | 1.840 | 80284048 |
+| **SFH** | 1.12 | 802A9244 |
+| **MWSFD** (reproductor) | 2.62 | 802ADCAC, 802ADE34 |
+| CFT (conversión de color) | 1.24 | 802B0038 |
+
+Las de vídeo ocupan, por tanto, desde SUD (hacia 0x8027B000) hasta 0x802B0160, el final de la
+sección de texto T1. `mwPlyFxCnvFrmYUV422` y `MWSFD_CnvFrmLowHalfARGB8888` cargan sus mensajes
+de error en las funciones 802AB110 y 802AB1AC (`cri.py funcs`). Por los nombres, la conversión
+del fotograma (YUV a YUV422 o ARGB8888) se hace en la CPU, en código traducido.
+Los rangos exactos de cada librería y las funciones calientes, pendientes (perfil por líneas
+en la Deck, durante el vídeo).
+
+### Cuándo se reproduce el opening
+
+No sale en los primeros 120 s del arranque sin entrada: logo de Capcom, intro en 3D en tiempo
+real, título, menú y demo de batalla. Capturas cada 0,5 s de
+`build/deck/bench-results/h0/20261215T025844Z-h0-comp-arranque/screens`, vistas a mano.

@@ -44,7 +44,7 @@ WIT_STAMP := .git/.recomp-wit-stamp
 
 .PHONY: help all check tools dolrecomp moderngekko moderngekko-patches submodules wit extract recompile run \
         llvm llvm-run clean clean-extracted clean-tools launcher dist tarball \
-        deck-module deck-sync deck-run deck-bench deck-savestate dolrecomp-patched
+        deck-module deck-sync deck-run deck-bench deck-savestate dolrecomp-patched sofdec-tools
 
 # Ajustes locales sin versionar (por ejemplo DECK=deck@<ip>).
 -include local.mk
@@ -330,6 +330,21 @@ deck-bench:
 # Con el juego abierto con deck-run: make deck-savestate NAME=combate1
 deck-savestate:
 	sh tools/deck/deck.sh savestate $(NAME)
+
+# --- Vídeos Sofdec: herramientas de análisis (tools/sofdec) -----------------------------
+# pl_mpeg (third_party/pl_mpeg, sin tocar) + patches/pl_mpeg en build/sofdec, y sfddec.
+SOFDEC_DIR := build/sofdec
+
+sofdec-tools: $(SOFDEC_DIR)/sfddec
+
+$(SOFDEC_DIR)/pl_mpeg.h: third_party/pl_mpeg/pl_mpeg.h $(wildcard patches/pl_mpeg/*.patch)
+	mkdir -p $(SOFDEC_DIR)
+	cp third_party/pl_mpeg/pl_mpeg.h $@.tmp
+	for p in patches/pl_mpeg/*.patch; do patch -s $@.tmp < $$p || exit 1; done
+	mv $@.tmp $@
+
+$(SOFDEC_DIR)/sfddec: tools/sofdec/sfddec.c $(SOFDEC_DIR)/pl_mpeg.h
+	$(or $(CC),cc) -O2 -Wall -Wno-unused-result -I$(SOFDEC_DIR) -o $@ tools/sofdec/sfddec.c -lm
 
 # --- cleanup -------------------------------------------------------------------
 

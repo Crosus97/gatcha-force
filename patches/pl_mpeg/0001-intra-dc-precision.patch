@@ -1,0 +1,93 @@
+--- a/pl_mpeg.h
++++ b/pl_mpeg.h
+@@ -736,6 +736,11 @@
+ 
+ plm_frame_t *plm_video_decode(plm_video_t *self);
+ 
++// Gatcha Force: precisión del DC intra (0 = 8 bits, MPEG-1 estándar; 1-3 = 9-11 bits, como
++// intra_dc_precision de MPEG-2). El MPV de CRI la declara en los datos de usuario de la
++// secuencia (IDCPREC). Global: vale para todos los decodificadores del proceso.
++extern int plm_video_intra_dc_precision;
++
+ 
+ // Convert the YCrCb data of a frame into interleaved R G B data. The stride
+ // specifies the width in bytes of the destination buffer. I.e. the number of
+@@ -825,6 +830,8 @@
+ 
+ #ifdef PL_MPEG_IMPLEMENTATION
+ 
++int plm_video_intra_dc_precision = 0;
++
+ #include <string.h>
+ #include <stdlib.h>
+ #ifndef PLM_NO_STDIO
+@@ -2547,7 +2554,9 @@
+ 	{       0,    5}, {  6 << 1,    0},  //   5: 111x
+ 	{       0,    6}, {  7 << 1,    0},  //   6: 1111x
+ 	{       0,    7}, {  8 << 1,    0},  //   7: 1111 1x
+-	{       0,    8}, {      -1,    0},  //   8: 1111 11x
++	{       0,    8}, {  9 << 1,    0},  //   8: 1111 11x
++	{       0,    9}, { 10 << 1,    0},  //   9: 1111 111x
++	{       0,   10}, {       0,   11},  //  10: 1111 1111x
+ };
+ 
+ static const plm_vlc_t PLM_VIDEO_DCT_SIZE_CHROMINANCE[] = {
+@@ -2559,7 +2568,9 @@
+ 	{       0,    5}, {  6 << 1,    0},  //   5: 1111x
+ 	{       0,    6}, {  7 << 1,    0},  //   6: 1111 1x
+ 	{       0,    7}, {  8 << 1,    0},  //   7: 1111 11x
+-	{       0,    8}, {      -1,    0},  //   8: 1111 111x
++	{       0,    8}, {  9 << 1,    0},  //   8: 1111 111x
++	{       0,    9}, { 10 << 1,    0},  //   9: 1111 1111x
++	{       0,   10}, {       0,   11},  //  10: 1111 1111 1x
+ };
+ 
+ static const plm_vlc_t *PLM_VIDEO_DCT_SIZE[] = {
+@@ -3115,9 +3126,9 @@
+ 	// Reset motion vectors and DC predictors
+ 	self->motion_backward.h = self->motion_forward.h = 0;
+ 	self->motion_backward.v = self->motion_forward.v = 0;
+-	self->dc_predictor[0] = 128;
+-	self->dc_predictor[1] = 128;
+-	self->dc_predictor[2] = 128;
++	self->dc_predictor[0] = (128 << plm_video_intra_dc_precision);
++	self->dc_predictor[1] = (128 << plm_video_intra_dc_precision);
++	self->dc_predictor[2] = (128 << plm_video_intra_dc_precision);
+ 
+ 	self->quantizer_scale = plm_buffer_read(self->buffer, 5);
+ 
+@@ -3163,9 +3174,9 @@
+ 		}
+ 		if (increment > 1) {
+ 			// Skipped macroblocks reset DC predictors
+-			self->dc_predictor[0] = 128;
+-			self->dc_predictor[1] = 128;
+-			self->dc_predictor[2] = 128;
++			self->dc_predictor[0] = (128 << plm_video_intra_dc_precision);
++			self->dc_predictor[1] = (128 << plm_video_intra_dc_precision);
++			self->dc_predictor[2] = (128 << plm_video_intra_dc_precision);
+ 
+ 			// Skipped macroblocks in P-pictures reset motion vectors
+ 			if (self->picture_type == PLM_VIDEO_PICTURE_TYPE_PREDICTIVE) {
+@@ -3213,9 +3224,9 @@
+ 	}
+ 	else {
+ 		// Non-intra macroblocks reset DC predictors
+-		self->dc_predictor[0] = 128;
+-		self->dc_predictor[1] = 128;
+-		self->dc_predictor[2] = 128;
++		self->dc_predictor[0] = (128 << plm_video_intra_dc_precision);
++		self->dc_predictor[1] = (128 << plm_video_intra_dc_precision);
++		self->dc_predictor[2] = (128 << plm_video_intra_dc_precision);
+ 
+ 		plm_video_decode_motion_vectors(self);
+ 		plm_video_predict_macroblock(self);
+@@ -3414,7 +3425,7 @@
+ 		self->dc_predictor[plane_index] = self->block_data[0];
+ 
+ 		// Dequantize + premultiply
+-		self->block_data[0] <<= (3 + 5);
++		self->block_data[0] <<= (3 - plm_video_intra_dc_precision + 5);
+ 
+ 		quant_matrix = self->intra_quant_matrix;
+ 		n = 1;
