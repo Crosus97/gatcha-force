@@ -3,6 +3,7 @@
 # más las sustituciones aprobadas en 17.2. No editar a mano.
 # DIRECCIÓN NOMBRE PASO
 801FF59C __OSGetDIConfig 3
+801FF628 OSCreateAlarm 4
 801FF888 OSSetAlarm 4
 801FF8F0 OSCancelAlarm 4
 8020035C __OSInitAudioSystem 3
@@ -10,12 +11,15 @@
 802005F0 DCEnable 3
 80200604 DCInvalidateRange 3
 80200630 DCFlushRange 3
+80200660 DCStoreRange 3
+80200690 DCFlushRangeNoSync 3
 802006BC ICInvalidateRange 3
 802006F0 ICFlashInvalidate 3
 80200700 ICEnable 3
 80200714 LCDisable 3
 802013F4 OSReport 3
 80201474 OSPanic 3
+80203800 __OSSetInterruptHandler 3
 80203830 __OSInterruptInit 3
 80203B7C __OSMaskInterrupts 3
 80203C04 __OSUnmaskInterrupts 3
@@ -25,6 +29,7 @@
 802050A4 __OSInitSram 3
 802051E0 __OSLockSram 3
 8020523C __OSLockSramEx 3
+802055F8 __OSUnlockSramEx 3
 80207040 OSGetTime 4
 80207058 OSGetTick 4
 80207060 __OSGetSystemTime 4
@@ -52,6 +57,7 @@
 80209D9C SIInit 3
 80209E50 __SITransfer 3
 8020A05C SIGetStatus 3
+8020A0D8 SISetCommand 3
 8020A0EC SITransferCommands 3
 8020A0FC SISetXY 3
 8020A168 SIEnablePolling 3
@@ -63,10 +69,14 @@
 8020AA5C SIGetTypeAsync 3
 8020ADEC SIRefreshSamplingRate 3
 8020CEF8 DVDConvertPathToEntrynum 5
+8020D1EC DVDOpen 5
 8020D2B4 DVDClose 5
+8020D4FC DVDReadAsyncPrio 5
+8020D798 DVDInit 5
 8020F380 DVDReadAbsAsyncPrio 5
 8020F52C DVDReadDiskID 5
 8020F78C DVDReset 5
+8020F7D0 DVDGetCommandBlockStatus 5
 8020F81C DVDGetDriveStatus 5
 8020F928 DVDCancelAsync 5
 8020FBA4 DVDCancel 5
@@ -116,5 +126,8 @@
 80227298 GXPokeAlphaUpdate 7
 802272B0 GXPokeBlendMode 7
 80227314 GXPokeColorUpdate 7
+8022732C GXPokeDstAlpha 7
+80227350 GXPokeDither 7
+80227368 GXPokeZMode 7
 80227518 __GXPEInit 7
 802A9654 OSGetTime_CRI 4  # copia de OSGetTime dentro de CRI; se sustituye por el OSGetTime nativo (aprobado el 21-12-2026)

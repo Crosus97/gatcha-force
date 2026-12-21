@@ -1,0 +1,58 @@
+# Direcciones que traza el mod (tools/trazasdk/mod.c). El nombre es solo una etiqueta para leer la
+# traza: lo que confirma cada función lo decide analiza.py con las otras pruebas de confirma.py.
+# Candidatas de las funciones en estado 1, N o X de docs/SDK-GG4E08.md, más funciones ya
+# confirmadas (C) que sirven de contexto para emparejar llamadas.
+#
+# Paso 3
+80203800 __OSSetInterruptHandler
+8020381C __OSGetInterruptHandler
+802051E0 __OSLockSram            C
+8020523C __OSLockSramEx          C
+802055D4 __OSUnlockSram
+802055F8 __OSUnlockSramEx
+8020561C __OSSyncSram
+80202A60 OSGetFontEncode
+80200660 DCStoreRange|DCFlushRangeNoSync
+80200690 DCFlushRangeNoSync
+80208AE4 EXIGetState
+8020A0D8 SISetCommand
+8020AD08 SISetSamplingRate
+# Paso 4
+801FF5DC OSInitAlarm
+801FF628 OSCreateAlarm
+801FF888 OSSetAlarm              C
+801FF8F0 OSCancelAlarm           C
+# Paso 5
+8020D798 DVDInit
+8020D4FC DVDReadAsyncPrio|DVDInit
+8020D438 DVDReadAsyncPrio
+8020D5EC DVDReadPrio|DVDInit
+8020D1EC DVDOpen
+8020D2B4 DVDClose                C
+8020F7D0 DVDGetCommandBlockStatus
+8020FC74 DVDGetCurrentDiskID
+8020F8C8 DVDSetAutoInvalidation
+8020F8D8 DVDResume
+# Paso 6
+8021236C VIGetRetraceCount
+80212418 VIGetNextField
+802108F8 VISetPreRetraceCallback
+8021093C VISetPostRetraceCallback
+# Paso 7
+80226E3C GXFlush
+802271C0 GXDrawDone
+80227454 GXSetDrawDoneCallback
+80227388 GXSetDrawSyncCallback?
+8022732C GXPokeDstAlpha
+80227350 GXPokeDstAlpha|GXPokeDither
+80227368 GXPokeZMode|GXPokeDither
+# Paso 8
+802145F0 AIRegisterDMACallback
+8021C73C DSPCheckInit
+80216D98 AXInit?
+80216DBC AXInitEx?
+80218548 AXRegisterCallback
+802181A8 __AXOutInit
+802180DC __AXOutInitDSP
+80214EBC ARRegisterDMACallback
+802150CC ARInit                  C

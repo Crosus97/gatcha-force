@@ -787,7 +787,7 @@ mensaje de `98f77b6`).
 
 ## 17. M0 con sustitución de funciones (21-12-2026)
 
-Estado: **plan aprobado el 21-12-2026; pasos 0, 1, 2 y 3 hechos (17.5, 17.5.1, 17.7, 17.8)**. Rama `runtime/m0`, que sale de `main`.
+Estado: **plan aprobado el 21-12-2026; pasos 0, 1, 2 y 3 hechos (17.5, 17.5.1, 17.7, 17.8); prueba dinámica hecha (17.9)**. Rama `runtime/m0`, que sale de `main`.
 
 ### 17.1 Enfoque
 
@@ -844,7 +844,8 @@ con su fuente al implementarlo.
 
 ### 17.3 Cómo se confirma una dirección
 
-Hacen falta dos pruebas independientes de entre estas cuatro, todas sobre el DOL de Gotcha Force:
+Hacen falta dos pruebas independientes de entre estas cinco. Las cuatro primeras son sobre el DOL
+de Gotcha Force; la quinta, sobre una ejecución en ModernGekko:
 1. **Orden:** alineamiento por tamaño y orden con Melee (`GALE01_symbols.txt`: solo nombre,
    dirección y tamaño, sin bytes), con `align.py` (anclas en todo el DOL) o con `orden.py` en
    bloques acotados entre funciones ya identificadas (`GG4E08-bloques.txt`). Tamaño idéntico, o
@@ -861,8 +862,21 @@ Hacen falta dos pruebas independientes de entre estas cuatro, todas sobre el DOL
    La base es de Dolphin (GPL-2.0-or-later); de dónde se descarga, en 17.5. Es una herramienta
    de desarrollo, como `GALE01_symbols.txt`, y ni ella ni su salida van en una release.
    Aceptada como cuarta prueba el 21-12-2026, con estas condiciones.
+5. **Traza en ModernGekko** (aceptada el 21-12-2026): el comportamiento observado al ejecutar el
+   juego, comprobado con un criterio propio de la firma de la función (17.9). Solo cuenta donde
+   hay otra prueba en la misma dirección: la traza sola no basta.
 
-`tools/sdkmap/confirma.py` junta las cuatro y da el estado: **C** = dos pruebas distintas en la
+En las funciones de caché, la prueba 3 son sus instrucciones (`dcbst`, `dcbf`, `dcbi`, `icbi` y
+el `sc` final), y en `GXPokeDstAlpha`, `GXPokeDither` y `GXPokeZMode`, el registro exacto de PE.
+
+**Descartes**, que la tabla anota con su motivo:
+- una prueba de orden de F en una dirección cuya cadena o traza la identifica como otra función;
+- una prueba de orden de F en una dirección, si F tiene en otra dos pruebas y una es cadena o
+  traza;
+- una candidata que toca su bloque pero no su registro exacto, o a la que le faltan las
+  instrucciones esperadas.
+
+`tools/sdkmap/confirma.py` junta las cinco y da el estado: **C** = dos pruebas distintas en la
 misma dirección y ninguna en otra; **1** = una; **N** = ninguna; **X** = conflicto (pruebas en
 direcciones distintas, o una dirección con pruebas para dos nombres). Solo se sustituyen las C.
 Las demás se confirman antes de usarlas.
@@ -877,8 +891,8 @@ el corte normal y da lo mismo que antes (253 anclas, 438 emparejadas).
 - `8020D4FC` es `DVDReadAsyncPrio`, no `DVDInit` (cadena, firma y orden).
 - `8020D438` no es `DVDReadAsyncPrio`: solo llama a `8020D2D8`, que es recursiva (rutas de la
   FST).
-- `DVDInit` es 8020D798 según la firma y los registros DI; queda en conflicto con las dos pruebas
-  de orden, que fallan en ese bloque (`docs/SDK-GG4E08.md`).
+- `DVDInit` es 8020D798 según la firma y los registros DI. Las dos pruebas de orden, que fallan
+  en ese bloque, se descartan con la traza y la cadena (17.9).
 - `80203C04` es `__OSUnmaskInterrupts` (C: orden y firma), no `__OSDispatchInterrupt`, que está
   en 80203C8C (firma, 836 bytes, lee `PI_INTERRUPT_CAUSE`).
 
@@ -1130,6 +1144,51 @@ Tras 25 774 despachos (12 ms) se para en la primera escritura a DI, dentro de `D
 conflictos: se resuelve con la prueba dinámica antes de sustituirla. `OSGetTime` y
 `__OSGetSystemTime` (paso 4) todavía funcionan con el código original, que lee la base de tiempo
 del host.
+
+### 17.9 Prueba dinámica en ModernGekko (21-12-2026)
+
+Antes del paso 4, una ejecución de ModernGekko (solo como referencia, en el PC) para resolver los
+8 conflictos y revisar las 4 sin localizar, las 29 de una prueba y las del paso 4.
+
+**Herramienta:** `tools/trazasdk` (uso en su README).
+- Es un mod de ModernGekko con ganchos de entrada y de retorno, y se carga con `--mods`.
+- No cambia el submódulo ni el juego, y no entra en ninguna release.
+- Anota 47 direcciones: argumentos, `lr`, pila, valor devuelto, 64 bytes de los punteros y el
+  hash de los búferes leídos hasta que llegan los datos.
+- La traza se queda en `build/trazas/`.
+- En 120 s el juego pasa la intro y llega al menú.
+
+**Criterios** (`tools/trazasdk/analiza.py`). Las firmas y estructuras salen de las cabeceras del
+SDK de aurora (`DVDFileInfo`, `DVDCommandBlock`, `OSAlarm`, `__OS_INTERRUPT_PI_RSW`); los ficheros,
+de la ISO del jugador. Solo da la prueba si se cumple en todas las llamadas:
+- `DVDOpen`: la ruta es un fichero de la FST, devuelve TRUE y `length` es el tamaño del fichero.
+- `DVDReadAsyncPrio`: devuelve TRUE y los datos llegan después; son los del fichero en la ISO.
+- `DVDGetCommandBlockStatus`: devuelve el `state` del bloque de una lectura en curso.
+- `DVDInit`: se llama antes que cualquier otra función de disco.
+- `__OSSetInterruptHandler`: cada llamada devuelve el manejador anterior.
+- `__OSUnlockSramEx`: cierra un `__OSLockSramEx`.
+- `OSCreateAlarm`: deja `handler` y `tag` a 0, y esa alarma pasa a `OSSetAlarm`.
+- `SISetCommand`: la orden de sondeo del mando (`CMD_DIRECT`, Dolphin).
+
+No dan prueba las funciones que solo se ven llamadas sin nada propio que comprobar. Tampoco cuenta
+que una función no aparezca: el JIT puede seguir un `bl` sin pasar por el gancho.
+
+**Resultado:** de C 115, 1 29, N 4, X 8 a **C 128, 1 24, N 4, X 0**. El detalle está en
+`docs/SDK-GG4E08.md`.
+- Conflictos resueltos:
+  - `DVDInit` 8020D798, `DVDReadAsyncPrio` 8020D4FC y `DVDReadPrio` 8020D5EC (esta queda con una
+    prueba);
+  - `DCStoreRange` 80200660 y `DCFlushRangeNoSync` 80200690, por sus instrucciones;
+  - `GXPokeDstAlpha` 8022732C, `GXPokeDither` 80227350 y `GXPokeZMode` 80227368, por su registro
+    exacto.
+- Confirmadas por traza: `DVDOpen`, `DVDGetCommandBlockStatus`, `__OSSetInterruptHandler`,
+  `__OSUnlockSramEx`, `OSCreateAlarm` y `SISetCommand`.
+- Ninguna de las 115 que ya eran C cambia de estado ni de dirección.
+- Paso 4:
+  - confirmadas: `OSGetTime`, `OSGetTick`, `__OSGetSystemTime`, `OSSetAlarm`, `OSCancelAlarm` y
+    `OSCreateAlarm`;
+  - con una sola prueba: `OSInitAlarm` (801FF5DC, orden). Se llama pronto, desde 8020C0AC, pero la
+    traza no tiene nada propio que comprobar.
 
 ### 17.6 Hitos rehechos
 

@@ -133,8 +133,8 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           compilar en Windows sin la Developer PowerShell (también desde WSL).
     - [x] Firma de Dolphin aceptada como cuarta prueba; accesos a SPR fuera del SDK aprobados
           (17.2). Procedencia de `GALE01_symbols.txt` y `totaldb.dsy` en 17.5.
-    - [ ] Antes del paso 5: resolver los 8 conflictos con una prueba dinámica en ModernGekko
-          (direcciones y argumentos al leer ficheros y al iniciar la caché y GX).
+    - [x] Prueba dinámica en ModernGekko (`tools/trazasdk`, 17.9): los 8 conflictos resueltos;
+          el mapa queda en C 128, 1 24, N 4, X 0.
     - [ ] Las 4 sin localizar, antes del paso en que hagan falta; las 29 de una prueba, antes
           de usarlas.
     - [x] Paso 1: esqueleto `runtime/` (CMake, aurora en `lib/aurora`, SDL3, Dawn, nod,

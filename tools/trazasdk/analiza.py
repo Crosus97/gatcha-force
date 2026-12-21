@@ -1,0 +1,225 @@
+#!/usr/bin/env python3
+"""Prueba dinámica (5) de docs/RUNTIME-NATIVO.md, 17.3: lee la traza de ModernGekko que deja el
+mod de tools/trazasdk y comprueba, función por función, un comportamiento propio de su firma.
+
+Firmas y estructuras: cabeceras del SDK de aurora (MIT), lib/aurora/include/dolphin/
+(dvd.h: DVDOpen, DVDReadAsyncPrio, DVDGetCommandBlockStatus, DVDFileInfo con startAddr en 0x30 y
+length en 0x34; os/OSAlarm.h: OSAlarm con handler en 0x00 y tag en 0x04; os/OSInterrupt.h:
+__OSSetInterruptHandler devuelve el manejador anterior, __OS_INTERRUPT_PI_RSW = 22; os.h:
+__OSLockSramEx/__OSUnlockSramEx). Contenido de los ficheros: la ISO del jugador.
+
+Solo escribe una línea para los criterios que se cumplen en todas las llamadas observadas. La
+traza sola no confirma nada: confirma.py la cuenta solo donde hay otra prueba en la misma dirección.
+Que una función no aparezca en la traza no significa que no se llame (el JIT de ModernGekko puede
+seguir un bl sin pasar por el gancho).
+
+Uso: python3 tools/trazasdk/analiza.py <traza.txt> <iso> [--resumen]
+  → líneas "NOMBRE DIRECCIÓN criterio" para tools/sdkmap/GG4E08-traza.txt; con --resumen,
+    además, el recuento de llamadas por dirección en stderr.
+"""
+import collections
+import struct
+import sys
+
+HASH_BYTES = 0x10000
+
+
+def fnv(data):
+    h = 0xcbf29ce484222325
+    for b in data:
+        h = ((h ^ b) * 0x100000001b3) & 0xFFFFFFFFFFFFFFFF
+    return h
+
+
+class Ev:
+    __slots__ = ('seq', 'ms', 'dir', 'lr', 'sp', 'a', 'ret', 'ret4', 'rms', 'mem', 'buf')
+
+    def __init__(self, seq):
+        self.seq = seq; self.ms = 0.0; self.dir = 0; self.lr = 0; self.sp = 0; self.a = []
+        self.ret = None; self.ret4 = None; self.rms = None; self.mem = {}; self.buf = []
+
+
+def parse(path):
+    ev = {}; counts = {}
+    for line in open(path):
+        p = line.split()
+        if not p or p[0] == '#':
+            continue
+        if p[0] == 'E':
+            e = Ev(int(p[1])); e.ms = float(p[2]); e.dir = int(p[3], 16); e.lr = int(p[4], 16)
+            e.sp = int(p[5], 16); e.a = [int(x, 16) for x in p[6:14]]; ev[e.seq] = e
+        elif p[0] == 'R' and int(p[1]) in ev:
+            e = ev[int(p[1])]; e.rms = float(p[2]); e.ret = int(p[4], 16); e.ret4 = int(p[5], 16)
+        elif p[0] == 'M' and int(p[1]) in ev:
+            ev[int(p[1])].mem[p[2]] = bytes.fromhex(p[4])
+        elif p[0] == 'B' and int(p[1]) in ev:
+            ev[int(p[1])].buf.append((float(p[2]), int(p[4]), int(p[5], 16)))
+        elif p[0] == 'N':
+            counts[int(p[1], 16)] = int(p[2])
+    return [ev[k] for k in sorted(ev)], counts
+
+
+class Iso:
+    def __init__(self, path):
+        self.f = open(path, 'rb')
+        boot = self.read(0, 0x440)
+        assert boot[:6] == b'GG4E08', 'no es la ISO de GG4E08'
+        fst_off, fst_size = struct.unpack('>II', boot[0x424:0x42C])
+        fst = self.read(fst_off, fst_size)
+        n = struct.unpack('>I', fst[8:12])[0]
+        names = fst[n * 12:]
+        self.files = {}
+        for i in range(1, n):
+            flags_name, off, size = struct.unpack('>III', fst[i * 12:i * 12 + 12])
+            if flags_name >> 24 == 0:
+                no = flags_name & 0xFFFFFF
+                self.files[names[no:names.index(b'\0', no)].decode('latin1')] = (off, size)
+
+    def read(self, off, n):
+        self.f.seek(off); return self.f.read(n)
+
+
+def be32(b, o):
+    return struct.unpack('>I', b[o:o + 4])[0]
+
+
+def cstr(b):
+    return b.split(b'\0')[0].decode('latin1')
+
+
+def code(a):
+    return 0x80003100 <= a < 0x80400000
+
+
+def main():
+    trace, iso_path = sys.argv[1], sys.argv[2]
+    evs, counts = parse(trace)
+    iso = Iso(iso_path)
+    by = collections.defaultdict(list)
+    for e in evs:
+        by[e.dir].append(e)
+    out = []
+
+    def ok(name, addr, why):
+        out.append('%s %08X %s' % (name, addr, why))
+
+    # DVDOpen(const char*, DVDFileInfo*): la ruta es un fichero de la FST, devuelve TRUE y deja en
+    # DVDFileInfo.length el tamaño de ese fichero. ModernGekko monta el disco desde extracted/ con
+    # su propia disposición, así que startAddr no es el de la ISO: solo se exige que cada fichero
+    # tenga siempre el mismo startAddr y que no lo comparta con otro.
+    A = 0x8020D1EC; calls = by[A]; good = 0; start_of = {}; name_of = {}
+    for e in calls:
+        name = cstr(e.mem.get('r3', b'')).lstrip('/')
+        fi = e.mem.get('Re4')
+        if name in iso.files and e.ret == 1 and fi and be32(fi, 0x34) == iso.files[name][1]:
+            st = be32(fi, 0x30)
+            if start_of.setdefault(name, st) == st and name_of.setdefault(st, name) == name:
+                good += 1
+    if calls and good == len(calls):
+        ok('DVDOpen', A, 'traza: %d llamadas; cada ruta es un fichero de la FST, devuelve TRUE y '
+           'DVDFileInfo.length (0x34) = tamaño del fichero; startAddr (0x30) fijo por fichero' % good)
+
+    # DVDReadAsyncPrio(fi, addr, len, offset, callback, prio): devuelve TRUE al momento y el búfer
+    # acaba con los bytes del fichero abierto con ese DVDFileInfo (por startAddr), desde offset;
+    # los datos llegan después de volver.
+    A = 0x8020D4FC; calls = by[A]; good = late = 0; reads = []
+    for e in calls:
+        fi = e.mem.get('r3')
+        if not fi or e.ret != 1 or not code(e.a[4]):
+            continue
+        name = name_of.get(be32(fi, 0x30))
+        if name is None:
+            continue
+        foff, flen = iso.files[name]
+        n = min(e.a[2], HASH_BYTES)
+        want = fnv(iso.read(foff + e.a[3], n)) if e.a[3] + e.a[2] <= flen else None
+        hit = next((t for t, _, h in e.buf if h == want), None)
+        if want is not None and hit is not None:
+            good += 1
+            late += hit > e.rms
+            reads.append((e, hit))
+    if calls and good == len(calls) and late:
+        ok('DVDReadAsyncPrio', A, 'traza: %d lecturas; devuelve TRUE, el 5.º argumento es código y '
+           'el búfer acaba con los bytes de ese fichero de la ISO desde offset (%d llegan '
+           'después de volver)' % (good, late))
+
+    # DVDGetCommandBlockStatus(block): el bloque es el DVDFileInfo de una lectura asíncrona y
+    # devuelve su campo state (DVDCommandBlock 0x0C; DVD_STATE_END 0, DVD_STATE_BUSY 1, dvd.h).
+    A = 0x8020F7D0; calls = by[A]; read_fis = {r.a[0] for r, _ in reads}; good = 0
+    states = collections.Counter()
+    for e in calls:
+        b = e.mem.get('r3')
+        if b and e.a[0] in read_fis and e.ret == be32(b, 0x0C):
+            good += 1
+            states[e.ret] += 1
+    if calls and good == len(calls) and len(states) > 1:
+        ok('DVDGetCommandBlockStatus', A, 'traza: %d llamadas sobre el DVDFileInfo de una lectura '
+           'asíncrona; devuelve su campo state (0x0C): %s' % (good, ', '.join(
+               '%d×%d' % (n, st) for st, n in sorted(states.items()))))
+
+    # DVDInit: no se llama a DVDOpen ni a ninguna lectura antes de la primera llamada.
+    A = 0x8020D798
+    if by[A]:
+        first = by[A][0].seq
+        dvd = [e for d in (0x8020D1EC, 0x8020D4FC, 0x8020D5EC, 0x8020F7D0) for e in by[d]]
+        if dvd and all(e.seq > first for e in dvd):
+            ok('DVDInit', A, 'traza: primera llamada (desde %08X) antes de toda DVDOpen, lectura o '
+               'consulta de estado' % by[A][0].lr)
+
+    # __OSSetInterruptHandler(interrupt, handler): devuelve el manejador anterior de esa
+    # interrupción; la del botón de reset (22) recibe __OSResetSWInterruptHandler (80204BA0).
+    A = 0x80203800; calls = by[A]; last = {}; good = 0; rsw = False
+    for e in calls:
+        i, h = e.a[0], e.a[1]
+        if i < 32 and (h == 0 or code(h)) and e.ret == last.get(i, 0):
+            good += 1
+        last[i] = h
+        rsw |= i == 22 and h == 0x80204BA0
+    if calls and good == len(calls):
+        ok('__OSSetInterruptHandler', A, 'traza: %d llamadas; cada una devuelve el manejador '
+           'anterior de esa interrupción%s' % (good, '; la 22 (__OS_INTERRUPT_PI_RSW) recibe '
+           '80204BA0, __OSResetSWInterruptHandler por orden' if rsw else ''))
+
+    # __OSUnlockSramEx(BOOL commit): cada llamada cierra un __OSLockSramEx (8020523C, estado C)
+    # que devolvió puntero, sin otro desbloqueo en medio; devuelve TRUE.
+    A = 0x802055F8; calls = by[A]
+    seq = sorted([(e.seq, 'L', e) for e in by[0x8020523C]] + [(e.seq, 'U', e) for e in calls])
+    open_ = False; good = 0
+    for _, k, e in seq:
+        if k == 'L':
+            open_ = e.ret not in (None, 0)
+        else:
+            good += open_ and e.a[0] in (0, 1) and e.ret == 1
+            open_ = False
+    if calls and good == len(calls):
+        ok('__OSUnlockSramEx', A, 'traza: %d llamadas, cada una tras un __OSLockSramEx que '
+           'devolvió la SRAM, con commit 0/1, y devuelve TRUE' % good)
+
+    # OSCreateAlarm(OSAlarm*): deja handler (0x00) y tag (0x04) a 0, y el mismo puntero llega
+    # luego a OSSetAlarm (801FF888, estado C).
+    A = 0x801FF628; calls = by[A]; good = paired = 0
+    sets = by[0x801FF888]
+    for e in calls:
+        al = e.mem.get('Re3')
+        if al and be32(al, 0) == 0 and be32(al, 4) == 0:
+            good += 1
+            paired += any(s.a[0] == e.a[0] and s.seq > e.seq for s in sets)
+    if calls and good == len(calls) and paired:
+        ok('OSCreateAlarm', A, 'traza: %d llamadas dejan handler y tag a 0; %d de esas alarmas '
+           'llegan después a OSSetAlarm' % (good, paired))
+
+    # SISetCommand(chan, command): canal 0-3 y la orden de sondeo del mando de GameCube
+    # (0x40 = CMD_DIRECT en SI_DeviceGCController.h de Dolphin).
+    A = 0x8020A0D8; calls = by[A]
+    if calls and all(e.a[0] < 4 and e.a[1] >> 16 == 0x40 for e in calls):
+        ok('SISetCommand', A, 'traza: %d llamadas con canal 0-3 y orden 0x%06X (0x40 = CMD_DIRECT '
+           'del mando de GameCube en Dolphin)' % (len(calls), calls[0].a[1]))
+
+    print('\n'.join(out))
+    if '--resumen' in sys.argv:
+        for a in sorted(counts):
+            print('%08X %d' % (a, counts[a]), file=sys.stderr)
+
+
+if __name__ == '__main__':
+    main()

@@ -19,3 +19,4 @@ AXInit AXRegisterCallback 80216D98 80218550
 DSPCheckMailToDSP __DSP_remove_task 8021C62C 8021D150
 __GXDefaultTexRegionCallback __GXWriteFifoIntReset 80223DE4 80225784
 GXSetDrawDone __GXPEInit 80227004 8022758C
+GXPokeDstAlpha GXPokeZMode 8022732C 80227388

@@ -5,8 +5,17 @@
 #   2 cadena:   la función referencia una cadena que la nombra (GG4E08-cadenas.txt, comprobado aquí);
 #   3 hardware: toca registros o SPR de su propio bloque de hardware (tabla HW de abajo, con el
 #               mapa de Dolphin como fuente), según hwregs.py;
+#               Las funciones de caché cuentan aquí por sus instrucciones (tabla INS);
 #   4 firma:    la base de firmas de Dolphin (sigdb.py) da ese nombre en una sola dirección del DOL,
-#               con el mismo tamaño y al menos 32 bytes (las funciones más cortas chocan).
+#               con el mismo tamaño y al menos 32 bytes (las funciones más cortas chocan);
+#   5 traza:    comportamiento observado en ModernGekko (tools/trazasdk, resultado en
+#               GG4E08-traza.txt). Solo cuenta donde hay otra prueba en la misma dirección.
+# Descartes (se anotan en la tabla, con el motivo), antes de dar el estado:
+#   a) una prueba de orden de F en una dirección cuya cadena o traza la identifica como otra G;
+#   b) una prueba de orden de F en una dirección, si F tiene en otra al menos dos pruebas y una
+#      de ellas es cadena o traza;
+#   c) una candidata que toca el bloque de su registro exacto pero no ese registro (tabla EXACT),
+#      o a la que le faltan las instrucciones de su tabla INS.
 # Estado: C = al menos dos pruebas distintas en la misma dirección y ninguna prueba en otra
 # dirección; 1 = una sola prueba; N = ninguna; X = conflicto: pruebas en direcciones distintas, o
 # una dirección que también tiene pruebas para otro nombre de la lista.
@@ -41,11 +50,37 @@ HW = [
     (r'^__OS(InterruptInit|MaskInterrupts|UnmaskInterrupts|DispatchInterrupt)$|^OSGetResetButtonState$|^OSGetResetCode$', ('CC0030',)),
     (r'^__OSInitMemoryProtection$', ('CC0040',)),
     (r'^(GX|__GX)(Init|SetCPUFifo|SetGPFifo|FifoInit|Abort)', ('CC0000', 'CC0030', 'CC0040')),
+    (r'^GXPokeDstAlpha$', ('CC001004',)),
+    (r'^GXPokeDither$', ('CC001002',)),
+    (r'^GXPokeZMode$', ('CC001000',)),
     (r'^(GX|__GX)(Poke|PEInit|DrawDone|WaitDrawDone|SetDraw)', ('CC0010',)),
     (r'^OSGet(Time|Tick)$', ('SPR268', 'SPR269')),
     (r'^(DCEnable|ICEnable|ICFlashInvalidate)$', ('SPR1008',)),
     (r'^LC', ('SPR920',)),
 ]
+
+# Registro exacto: PE_DSTALPHACONF 0x04, PE_ALPHACONF 0x02 (dither = bit 2) y PE_ZCONF 0x00
+# (VideoCommon/PixelEngine.h de Dolphin). Una candidata que escribe otro registro de PE se descarta.
+EXACT = {'GXPokeDstAlpha': ('CC0010', 'CC001004'), 'GXPokeDither': ('CC0010', 'CC001002'),
+         'GXPokeZMode': ('CC0010', 'CC001000')}
+
+# Funciones de caché: instrucciones que deben estar (y no estar) en el cuerpo. Nombres de las
+# instrucciones del PowerPC (dcbst = Data Cache Block Store, dcbf = Flush, dcbi = Invalidate,
+# icbi = Instruction Cache Block Invalidate); "NoSync" = la misma serie sin la llamada al sistema
+# (sc) con la que termina DCFlushRange (80200630, estado C).
+INS = {'DCStoreRange': ({'dcbst', 'sc'}, set()), 'DCFlushRangeNoSync': ({'dcbf'}, {'sc'}),
+       'DCFlushRange': ({'dcbf', 'sc'}, set()), 'DCInvalidateRange': ({'dcbi'}, {'sc'}),
+       'ICInvalidateRange': ({'icbi'}, set())}
+XO31 = {54: 'dcbst', 86: 'dcbf', 470: 'dcbi', 982: 'icbi'}
+
+def instructions(text, f, size):
+    out = set()
+    for a in range(f, f + size, 4):
+        w = text.get(a)
+        if w is None: break
+        if w >> 26 == 17: out.add('sc')
+        elif w >> 26 == 31 and (w >> 1) & 0x3FF in XO31: out.add(XO31[(w >> 1) & 0x3FF])
+    return out
 
 def strings_of(text, secs, r13, r2, f, size):
     def rd(addr, n):
@@ -126,15 +161,73 @@ def main():
         hits = byname.get(name, [])
         if len(hits) == 1 and hits[0][1] >= 32:
             a = hits[0][0]; proofs[name][a].add(4); detail[name][a].append('firma de Dolphin')
-    # 3. hardware, solo en direcciones que ya tienen otra prueba
+    # 5. traza (comportamiento en ModernGekko); cuenta solo con otra prueba en la misma dirección
+    trace = os.path.join(HERE, 'GG4E08-traza.txt')
+    for l in open(trace):
+        if not l.strip() or l.startswith('#'): continue
+        name, addr, why = l.rstrip('\n').split(' ', 2)
+        if name in want:
+            a = int(addr, 16); proofs[name][a].add(5); detail[name][a].append(why)
+
+    dropped = collections.defaultdict(list)  # name → motivos de descarte
+    def drop(name, a, why):
+        if a in proofs[name]:
+            del proofs[name][a]
+            dropped[name].append('%08X descartada: %s' % (a, why))
+    # a) orden de F donde una cadena o una traza identifica otra función
+    ident = collections.defaultdict(set)
+    for name in want:
+        for a, ps in proofs[name].items():
+            if ps & {2, 5}: ident[a].add(name)
+    for name in want:
+        for a, ps in list(proofs[name].items()):
+            others = ident[a] - {name}
+            if ps == {1} and others:
+                drop(name, a, 'su %s la identifica como %s' % (
+                    'traza' if any(5 in proofs[o].get(a, ()) for o in others) else 'cadena',
+                    ', '.join(sorted(others))))
+    # b) orden de F lejos de una dirección donde F tiene dos pruebas, una de ellas cadena o traza
+    for name in want:
+        strong = [a for a, ps in proofs[name].items() if len(ps - {5}) >= 1 and len(ps) >= 2 and ps & {2, 5}]
+        if len(strong) == 1:
+            for a, ps in list(proofs[name].items()):
+                if a != strong[0] and ps == {1}:
+                    drop(name, a, 'solo orden; %08X tiene cadena o traza y otra prueba' % strong[0])
+    # 3. hardware, solo en direcciones que ya tienen otra prueba; c) descartes por registro exacto
+    # e instrucciones
     for name in want:
         rule = next((pre for rx, pre in HW if re.search(rx, name)), None)
+        if name in EXACT:
+            blk, reg = EXACT[name]
+            for a in list(proofs[name]):
+                regs = {r for r, _ in hw.get(a, ())}
+                touched = sorted(r for r in regs if r.startswith(blk))
+                if touched and reg not in regs:
+                    drop(name, a, 'escribe %s, no %s' % (' '.join(touched), reg))
+        if name in INS:
+            need, avoid = INS[name]
+            for a in list(proofs[name]):
+                ins = instructions(text, a, size[a])
+                if need <= ins and not (avoid & ins):
+                    proofs[name][a].add(3)
+                    detail[name][a].append('instrucciones %s' % ' '.join(sorted(need)) +
+                                           (' sin %s' % ' '.join(sorted(avoid)) if avoid else ''))
+                else:
+                    drop(name, a, 'instrucciones %s, se esperaba %s%s' % (
+                        ' '.join(sorted(ins)) or 'ninguna de caché', ' '.join(sorted(need)),
+                        ' sin ' + ' '.join(sorted(avoid)) if avoid else ''))
         if not rule: continue
         for a in list(proofs[name]):
             regs = sorted({r for r, _ in hw.get(a, ()) if r.startswith(rule)})
             if regs:
                 proofs[name][a].add(3)
                 detail[name][a].append('registros %s' % ' '.join(regs[:4]) + (' …' if len(regs) > 4 else ''))
+    # la traza sola no confirma: sin otra prueba en esa dirección, no cuenta
+    for name in want:
+        for a, ps in list(proofs[name].items()):
+            if ps == {5}:
+                del proofs[name][a]
+                dropped[name].append('%08X: traza sin otra prueba, no cuenta' % a)
 
     # una dirección reclamada por dos nombres es un conflicto para los dos
     owners = collections.defaultdict(set)
@@ -152,6 +245,8 @@ def main():
         else:
             a = next(iter(cand)); addr = '%08X' % a
             st = 'C' if len(cand[a]) >= 2 else '1'; why = ', '.join(detail[name][a])
+        if dropped[name]:
+            why += ' (' + '; '.join(dropped[name]) + ')' if why else '(' + '; '.join(dropped[name]) + ')'
         count[st] += 1
         rows.append((paso, name, addr, st, why))
     if md:

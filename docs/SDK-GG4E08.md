@@ -16,48 +16,82 @@ python3 tools/sdkmap/confirma.py <main.dol> ~/.local/share/gatcha-force-dev/GALE
 - `totaldb.dsy` (Dolphin upstream, commit `b4b80e1`; descarga en `docs/RUNTIME-NATIVO.md`, 17.5):
   sha256 `09fb4a167946dbdfee5890c0f027e40b3eacbb6cc5ee9184adeb9d1a81c2c0aa`.
 - Lista de funciones: `tools/sdkmap/GG4E08-m0.txt`. Bloques de la prueba de orden:
-  `GG4E08-bloques.txt`. Cadenas: `GG4E08-cadenas.txt`.
+  `GG4E08-bloques.txt`. Cadenas: `GG4E08-cadenas.txt`. Traza: `GG4E08-traza.txt`.
+
+**Pruebas:** 1 orden, 2 cadena, 3 hardware (registros o, en las funciones de caché, sus
+instrucciones), 4 firma de Dolphin y 5 traza en ModernGekko. La traza solo cuenta donde hay otra
+prueba en la misma dirección. Método completo y reglas de descarte: `docs/RUNTIME-NATIVO.md`,
+17.3 y 17.9.
 
 **Estados:** C = dos pruebas distintas en la misma dirección y ninguna en otra; 1 = una prueba;
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
-para otro nombre).
+para otro nombre). Las candidatas descartadas salen entre paréntesis, con el motivo.
 
-**Resultado: 156 funciones. C 115, 1 29, N 4, X 8.** (`OSGetResetCode` se añadió en el paso 3,
-cuando el arranque llegó a ella: `ClearArena`, en `OSInit`, la llama en 801FEC50.)
+**Resultado: 156 funciones. C 128, 1 24, N 4, X 0** (21-12-2026, tras la prueba dinámica; antes,
+C 115, 1 29, N 4, X 8). `OSGetResetCode` se añadió en el paso 3, cuando el arranque llegó a ella:
+`ClearArena`, en `OSInit`, la llama en 801FEC50.
 
-## Conflictos (X), con lo que dicen las pruebas
+## Prueba dinámica (5)
 
-Se resuelven **antes del paso 5** con una prueba dinámica: el juego en ModernGekko (solo como
-referencia) registra qué direcciones se llaman, y con qué argumentos, al leer ficheros y al
-iniciar la caché y GX. Las cuatro sin localizar, antes del paso en que hagan falta.
+Una ejecución de ModernGekko (solo como referencia) con el mod de `tools/trazasdk`, que anota
+entradas, argumentos, retornos, memoria apuntada y el contenido de los búferes leídos en 47
+direcciones: las candidatas de las funciones en estado 1, N o X, y algunas confirmadas para
+emparejar. `tools/trazasdk/analiza.py` comprueba en cada función un comportamiento propio de su
+firma (cabeceras del SDK de aurora) y solo da la prueba si todas las llamadas lo cumplen:
 
-| Función | Qué choca | Lectura (pendiente de confirmar) |
-|---|---|---|
-| `DVDInit` | `align.py` la pone en 8020D4FC y el bloque `__DVDFSInit…DVDInit` en 8020D5EC, ambos con tamaño ¹; firma y registros DI, en 8020D798 | Las dos pruebas de orden fallan porque a Melee le faltan `DVDOpen` y `DVDReadPrio` en ese bloque. 8020D4FC y 8020D5EC tienen cadenas de `DVDReadAsync()` y `DVDRead()`. Lo coherente es 8020D798 |
-| `DVDReadAsyncPrio` | `align.py`: 8020D438 (¹); orden de bloque, cadena y firma: 8020D4FC | 8020D4FC (tres pruebas); el emparejamiento de `align.py` es la errata del apéndice A |
-| `DVDReadPrio` | Cadena en 8020D5EC, la misma dirección que una prueba de orden falsa de `DVDInit` | Se resuelve con `DVDInit`; aun así solo tiene una prueba (Melee no tiene `DVDReadPrio`) |
-| `DCStoreRange`, `DCFlushRangeNoSync` | Firma: 80200660 = `DCStoreRange`, 80200690 = `DCFlushRangeNoSync`; el bloque empareja `DCFlushRangeNoSync` con 80200660 por tamaño idéntico | Al SDK de Gotcha Force le falta una función de la serie (`DCZeroRange`) y todas miden 4 bytes menos; la firma es la lectura coherente |
-| `GXPokeDstAlpha`, `GXPokeDither`, `GXPokeZMode` | Firma: 8022732C = `GXPokeDstAlpha`, 80227368 = `GXPokeZMode`; el bloque corre una posición `GXPokeDstAlpha` y `GXPokeDither` | Con la firma: `GXPokeDither` = 80227350 (entre las dos), que tocaría `0xCC001002`. Pendiente |
+| Función | Lo que muestra la traza |
+|---|---|
+| `DVDOpen` | 94 llamadas: rutas de la FST, devuelve TRUE y deja el tamaño del fichero en `DVDFileInfo.length` |
+| `DVDReadAsyncPrio` | 186 lecturas: los datos llegan después de volver y son, byte a byte, los del fichero de la ISO en ese desplazamiento |
+| `DVDGetCommandBlockStatus` | devuelve el campo `state` del `DVDFileInfo` de una lectura en curso (BUSY y luego END) |
+| `DVDInit` | la primera llamada, desde `OSInit`, va antes de cualquier operación de disco |
+| `__OSSetInterruptHandler` | 19 llamadas; cada una devuelve el manejador anterior; la 22 (botón de reset) recibe `__OSResetSWInterruptHandler` |
+| `__OSUnlockSramEx` | cada llamada cierra un `__OSLockSramEx` |
+| `OSCreateAlarm` | deja `handler` y `tag` a 0; esas alarmas llegan luego a `OSSetAlarm` |
+| `SISetCommand` | canal 0 y orden `0x400300` (0x40 = `CMD_DIRECT` del mando en Dolphin) |
+
+**Conflictos resueltos:**
+- `DVDInit`: 8020D798 (firma, registros DI y traza). 8020D4FC se descarta porque la traza la
+  identifica como `DVDReadAsyncPrio`, y 8020D5EC porque su cadena la identifica como `DVDReadPrio`.
+- `DVDReadAsyncPrio`: 8020D4FC (orden, cadena, firma y traza). 8020D438 se descarta: solo tenía
+  orden (`align.py`) y es una función que construye rutas (llama a 8020D2D8).
+- `DVDReadPrio`: 8020D5EC queda con una prueba (la cadena). No aparece en la traza.
+- `DCStoreRange` 80200660 (`dcbst` y `sc`) y `DCFlushRangeNoSync` 80200690 (`dcbf` sin `sc`), por
+  sus instrucciones. La prueba de orden que ponía `DCFlushRangeNoSync` en 80200660 se descarta.
+- `GXPokeDstAlpha` 8022732C (`PE_DSTALPHACONF`, `CC001004`), `GXPokeDither` 80227350 (bit 2 de
+  `PE_ALPHACONF`, `dither` en `PixelEngine.h`) y `GXPokeZMode` 80227368 (`PE_ZCONF`). Se comprueba
+  el registro exacto de cada una. El orden de `GXPokeDither` sale de un bloque acotado entre las
+  otras dos, que tienen firma.
+
+**Límites de la traza.** Que una función no aparezca no prueba que no se use: el JIT de Dolphin
+puede seguir un `bl` y no pasar por el gancho (`SISetSamplingRate` no aparece, y `SIInit` la
+llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`,
+`OSGetFontEncode`, `EXIGetState`, `VISetPreRetraceCallback`, `GXDrawDone`,
+`GXSetDrawDoneCallback`, `AIRegisterDMACallback`, `DSPCheckInit`, `AXRegisterCallback`,
+`ARRegisterDMACallback`): la traza no les da prueba.
 
 ## Sin localizar (N)
 
 - `AXInit`, `AXInitEx`: candidatas 80216D98 (36 bytes, llama a 80216DBC) y 80216DBC (76 bytes,
   llama a `OSRegisterVersion` y a `__AXAllocInit`, `__AXVPBInit`, `__AXSPBInit`, `__AXAuxInit`…),
-  justo antes de `__AXAllocInit`. Sin firma, cadena ni registros: hace falta otra prueba.
+  justo antes de `__AXAllocInit`. Sin firma ni cadena. En la traza, 80216D98 se llama una vez,
+  desde 800ECFC8; 80216DBC no aparece.
 - `GXSetDrawSyncCallback`: candidata 80227388 (68 bytes, entre `GXPokeZMode` y
-  `GXTokenInterruptHandler`). Melee no la tiene y su firma de 68 bytes sale en siete sitios.
+  `GXTokenInterruptHandler`). Melee no la tiene y su firma de 68 bytes sale en siete sitios. No
+  aparece en la traza.
 - `ARGetSize`: no aparece. En Melee va entre `ARInit` y `__ARHandler`, y en Gotcha Force esas
   dos son contiguas (802150CC + 196 = 80215190): probablemente no está en el DOL.
 
 ## Tabla
 
+| Paso | Función | Dirección | Estado | Pruebas |
 |---|---|---|---|---|
 | 3 | `OSReport` | 802013F4 | C | orden (bloque OSReport…OSSetErrorHandler), firma de Dolphin |
 | 3 | `OSPanic` | 80201474 | C | orden (bloque OSReport…OSSetErrorHandler), firma de Dolphin |
 | 3 | `__OSInitAudioSystem` | 8020035C | C | orden (align.py), firma de Dolphin, registros CC005000 CC005004 CC005006 CC00500A |
 | 3 | `__OSStopAudioSystem` | 80200518 | C | orden (align.py), firma de Dolphin, registros CC005000 CC005004 CC005006 CC00500A |
 | 3 | `__OSInterruptInit` | 80203830 | C | orden (align.py), firma de Dolphin, registros CC003004 |
-| 3 | `__OSSetInterruptHandler` | 80203800 | 1 | orden (align.py) |
+| 3 | `__OSSetInterruptHandler` | 80203800 | C | orden (align.py), traza: 19 llamadas; cada una devuelve el manejador anterior de esa interrupción; la 22 (__OS_INTERRUPT_PI_RSW) recibe 80204BA0, __OSResetSWInterruptHandler por orden |
 | 3 | `__OSGetInterruptHandler` | 8020381C | 1 | orden (align.py) |
 | 3 | `__OSMaskInterrupts` | 80203B7C | C | orden (align.py), firma de Dolphin |
 | 3 | `__OSUnmaskInterrupts` | 80203C04 | C | orden (bloque OSDisableInterrupts…__OSDispatchInterrupt), firma de Dolphin |
@@ -67,17 +101,17 @@ iniciar la caché y GX. Las cuatro sin localizar, antes del paso en que hagan fa
 | 3 | `__OSLockSram` | 802051E0 | C | orden (align.py), firma de Dolphin |
 | 3 | `__OSLockSramEx` | 8020523C | C | orden (align.py), firma de Dolphin |
 | 3 | `__OSUnlockSram` | 802055D4 | 1 | orden (align.py) |
-| 3 | `__OSUnlockSramEx` | 802055F8 | 1 | orden (align.py) |
+| 3 | `__OSUnlockSramEx` | 802055F8 | C | orden (align.py), traza: 12 llamadas, cada una tras un __OSLockSramEx que devolvió la SRAM, con commit 0/1, y devuelve TRUE |
 | 3 | `__OSSyncSram` | 8020561C | 1 | orden (align.py) |
 | 3 | `OSGetResetButtonState` | 80204C94 | C | orden (align.py ¹), firma de Dolphin, registros CC003000 |
 | 3 | `OSGetResetCode` | 80204B70 | C | orden (bloque OSRegisterResetFunction…OSGetResetButtonState), registros CC003024 |
 | 3 | `OSGetFontEncode` | 80202A60 | 1 | firma de Dolphin |
 | 3 | `DCEnable` | 802005F0 | C | orden (align.py), registros SPR1008 |
-| 3 | `DCInvalidateRange` | 80200604 | C | orden (bloque OSGetArenaHi…__OSCacheInit ¹), firma de Dolphin |
-| 3 | `DCFlushRange` | 80200630 | C | orden (bloque OSGetArenaHi…__OSCacheInit ¹), firma de Dolphin |
-| 3 | `DCStoreRange` | 80200660 | X | 80200660: firma de Dolphin; misma dirección que DCFlushRangeNoSync |
-| 3 | `DCFlushRangeNoSync` | 80200660 / 80200690 | X | 80200660: orden (bloque OSGetArenaHi…__OSCacheInit); 80200690: firma de Dolphin; misma dirección que DCStoreRange |
-| 3 | `ICInvalidateRange` | 802006BC | C | orden (bloque OSGetArenaHi…__OSCacheInit ¹), firma de Dolphin |
+| 3 | `DCInvalidateRange` | 80200604 | C | orden (bloque OSGetArenaHi…__OSCacheInit ¹), firma de Dolphin, instrucciones dcbi sin sc |
+| 3 | `DCFlushRange` | 80200630 | C | orden (bloque OSGetArenaHi…__OSCacheInit ¹), firma de Dolphin, instrucciones dcbf sc |
+| 3 | `DCStoreRange` | 80200660 | C | firma de Dolphin, instrucciones dcbst sc |
+| 3 | `DCFlushRangeNoSync` | 80200690 | C | firma de Dolphin, instrucciones dcbf sin sc (80200660 descartada: instrucciones dcbst sc, se esperaba dcbf sin sc) |
+| 3 | `ICInvalidateRange` | 802006BC | C | orden (bloque OSGetArenaHi…__OSCacheInit ¹), firma de Dolphin, instrucciones icbi |
 | 3 | `ICFlashInvalidate` | 802006F0 | C | orden (bloque OSGetArenaHi…__OSCacheInit), registros SPR1008 |
 | 3 | `ICEnable` | 80200700 | C | orden (bloque OSGetArenaHi…__OSCacheInit), registros SPR1008 |
 | 3 | `LCDisable` | 80200714 | C | orden (bloque OSGetArenaHi…__OSCacheInit), firma de Dolphin, registros SPR920 |
@@ -104,7 +138,7 @@ iniciar la caché y GX. Las cuatro sin localizar, antes del paso en que hagan fa
 | 3 | `SITransfer` | 8020A494 | C | orden (bloque SIBusy…SIRefreshSamplingRate), firma de Dolphin |
 | 3 | `__SITransfer` | 80209E50 | C | orden (align.py), firma de Dolphin, registros CC006400 CC006420 CC006434 CC006438 … |
 | 3 | `SIGetStatus` | 8020A05C | C | orden (align.py), firma de Dolphin, registros CC006438 |
-| 3 | `SISetCommand` | 8020A0D8 | 1 | orden (align.py) |
+| 3 | `SISetCommand` | 8020A0D8 | C | orden (align.py), traza: 1 llamadas con canal 0-3 y orden 0x400300 (0x40 = CMD_DIRECT del mando de GameCube en Dolphin) |
 | 3 | `SITransferCommands` | 8020A0EC | C | orden (align.py), registros CC006438 |
 | 3 | `SISetXY` | 8020A0FC | C | orden (align.py ¹), firma de Dolphin, registros CC006430 |
 | 3 | `SIEnablePolling` | 8020A168 | C | orden (align.py), firma de Dolphin, registros CC006430 CC006438 |
@@ -122,17 +156,17 @@ iniciar la caché y GX. Las cuatro sin localizar, antes del paso en que hagan fa
 | 4 | `OSGetTick` | 80207058 | C | orden (bloque OSGetTime…__OSGetSystemTime), registros SPR268 |
 | 4 | `__OSGetSystemTime` | 80207060 | C | orden (bloque OSGetTime…__OSGetSystemTime), firma de Dolphin |
 | 4 | `OSInitAlarm` | 801FF5DC | 1 | orden (bloque OSInit…DLInsert) |
-| 4 | `OSCreateAlarm` | 801FF628 | 1 | orden (bloque OSInit…DLInsert ¹) |
+| 4 | `OSCreateAlarm` | 801FF628 | C | orden (bloque OSInit…DLInsert ¹), traza: 198 llamadas dejan handler y tag a 0; 196 de esas alarmas llegan después a OSSetAlarm |
 | 4 | `OSSetAlarm` | 801FF888 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
 | 4 | `OSCancelAlarm` | 801FF8F0 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
-| 5 | `DVDInit` | 8020D4FC / 8020D5EC / 8020D798 | X | 8020D4FC: orden (align.py ¹); 8020D5EC: orden (bloque __DVDFSInit…DVDInit ¹); 8020D798: firma de Dolphin, registros CC006000 CC006004; misma dirección que DVDReadAsyncPrio, DVDReadPrio |
-| 5 | `DVDOpen` | 8020D1EC | 1 | cadena "Warning: DVDOpen(): file" |
+| 5 | `DVDInit` | 8020D798 | C | firma de Dolphin, traza: primera llamada (desde 801FF120) antes de toda DVDOpen, lectura o consulta de estado, registros CC006000 CC006004 (8020D4FC descartada: su traza la identifica como DVDReadAsyncPrio; 8020D5EC descartada: su cadena la identifica como DVDReadPrio) |
+| 5 | `DVDOpen` | 8020D1EC | C | cadena "Warning: DVDOpen(): file", traza: 94 llamadas; cada ruta es un fichero de la FST, devuelve TRUE y DVDFileInfo.length (0x34) = tamaño del fichero; startAddr (0x30) fijo por fichero |
 | 5 | `DVDClose` | 8020D2B4 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDConvertPathToEntrynum` | 8020CEF8 | C | orden (align.py), firma de Dolphin |
-| 5 | `DVDReadPrio` | 8020D5EC | X | 8020D5EC: cadena "DVDRead(): specified area is out of the file"; misma dirección que DVDInit |
-| 5 | `DVDReadAsyncPrio` | 8020D438 / 8020D4FC | X | 8020D438: orden (align.py ¹); 8020D4FC: orden (bloque __DVDFSInit…DVDInit), cadena "DVDReadAsync(): specified area is out of the file", firma de Dolphin; misma dirección que DVDInit |
+| 5 | `DVDReadPrio` | 8020D5EC | 1 | cadena "DVDRead(): specified area is out of the file" |
+| 5 | `DVDReadAsyncPrio` | 8020D4FC | C | orden (bloque __DVDFSInit…DVDInit), cadena "DVDReadAsync(): specified area is out of the file", firma de Dolphin, traza: 186 lecturas; devuelve TRUE, el 5.º argumento es código y el búfer acaba con los bytes de ese fichero de la ISO desde offset (186 llegan después de volver) (8020D438 descartada: solo orden; 8020D4FC tiene cadena o traza y otra prueba) |
 | 5 | `DVDReadAbsAsyncPrio` | 8020F380 | C | orden (align.py), firma de Dolphin |
-| 5 | `DVDGetCommandBlockStatus` | 8020F7D0 | 1 | firma de Dolphin |
+| 5 | `DVDGetCommandBlockStatus` | 8020F7D0 | C | firma de Dolphin, traza: 400 llamadas sobre el DVDFileInfo de una lectura asíncrona; devuelve su campo state (0x0C): 55×0, 345×1 |
 | 5 | `DVDGetDriveStatus` | 8020F81C | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDCancel` | 8020FBA4 | C | orden (align.py ¹), firma de Dolphin |
 | 5 | `DVDCancelAsync` | 8020F928 | C | orden (align.py ¹), firma de Dolphin |
@@ -171,9 +205,9 @@ iniciar la caché y GX. Las cuatro sin localizar, antes del paso en que hagan fa
 | 7 | `GXPokeAlphaUpdate` | 80227298 | C | orden (bloque GXSetDrawDone…__GXPEInit ¹), registros CC001002 |
 | 7 | `GXPokeBlendMode` | 802272B0 | C | firma de Dolphin, registros CC001002 |
 | 7 | `GXPokeColorUpdate` | 80227314 | C | orden (bloque GXSetDrawDone…__GXPEInit ¹), registros CC001002 |
-| 7 | `GXPokeDstAlpha` | 8022732C / 80227350 | X | 8022732C: firma de Dolphin, registros CC001004; 80227350: orden (bloque GXSetDrawDone…__GXPEInit ¹), registros CC001002 |
-| 7 | `GXPokeDither` | 80227368 | X | 80227368: orden (bloque GXSetDrawDone…__GXPEInit ¹), registros CC001000; misma dirección que GXPokeZMode |
-| 7 | `GXPokeZMode` | 80227368 | X | 80227368: firma de Dolphin, registros CC001000; misma dirección que GXPokeDither |
+| 7 | `GXPokeDstAlpha` | 8022732C | C | firma de Dolphin, registros CC001004 (80227350 descartada: escribe CC001002, no CC001004) |
+| 7 | `GXPokeDither` | 80227350 | C | orden (bloque GXPokeDstAlpha…GXPokeZMode ¹), registros CC001002 (80227368 descartada: escribe CC001000, no CC001002) |
+| 7 | `GXPokeZMode` | 80227368 | C | orden (bloque GXPokeDstAlpha…GXPokeZMode ¹), firma de Dolphin, registros CC001000 |
 | 8 | `AIInit` | 802149EC | C | orden (bloque AIRegisterDMACallback…__AI_SRC_INIT ¹), firma de Dolphin, registros CC006C00 CC006C04 CC006C0C |
 | 8 | `AIInitDMA` | 80214634 | C | orden (align.py), firma de Dolphin, registros CC005030 CC005032 CC005036 |
 | 8 | `AIStartDMA` | 802146BC | C | orden (align.py), registros CC005036 |
