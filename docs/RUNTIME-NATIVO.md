@@ -822,8 +822,9 @@ como los de GX, y SPR). Fuera del rango del SDK (0x801FE000-0x80233000):
 | 8023CCF0-8023D4D0 (8 funciones) | EXI canal 2 (`0xCC006828`-`0xCC006838`) y `0xCC003000` | Controlador EXI2 de **MetroTRK**: las cadenas de sus llamadores son `"CALLING EXI2_Init"`, `"cc_read : error reading bytes from EXI2"` (8023218C, 8023206C) y `"MetroTRK for GAMECUBE v2.0"` (8022CE28). Solo se inicializa desde `__start` si hay monitor de depuración: `80003288 bl 8000314C` / `80003290 cmplwi r3,1` / `80003298 bl 80231408` (`InitMetroTRK_BBA` según la firma de Dolphin), y el indicador lo pone `80003140` cuando el campo leído de 0x800000F4 (o de 0x800030E8) vale 4. Esa memoria baja la escribe nuestro cargador con 0, así que no se ejecuta. No hace falta nada |
 
 **Registros especiales de la CPU (SPR) fuera del SDK.** No son periféricos: los guarda el
-`CPUState` del módulo (`gqr`, `hid2`) o los pide a `spr_read` (base de tiempo). Se listan para
-aprobarlos uno a uno:
+`CPUState` del módulo (`gqr`, `hid2`) o los pide a `spr_read` (base de tiempo). **Aprobado el
+21-12-2026:** la copia de `OSGetTime` de CRI (802A9654) se sustituye por el `OSGetTime` nativo;
+GQR y HID2 los sigue gestionando el módulo.
 
 | Función | SPR | Qué es | Tratamiento propuesto |
 |---|---|---|---|
@@ -857,8 +858,9 @@ Hacen falta dos pruebas independientes de entre estas cuatro, todas sobre el DOL
    `ComputeCodeChecksum`: opcodes sin los operandos que cambian entre compilaciones) y la busca
    en `totaldb.dsy`. Cuenta si el nombre sale en una sola dirección, con el mismo tamaño y al
    menos 32 bytes: las funciones más cortas chocan (todos los `mtspr; blr` dan `PPCMtwpar`).
-   La base es de Dolphin (GPL-2.0-or-later) y está en el submódulo; es una herramienta de
-   desarrollo, como `GALE01_symbols.txt`, y ni ella ni su salida van en una release.
+   La base es de Dolphin (GPL-2.0-or-later); de dónde se descarga, en 17.5. Es una herramienta
+   de desarrollo, como `GALE01_symbols.txt`, y ni ella ni su salida van en una release.
+   Aceptada como cuarta prueba el 21-12-2026, con estas condiciones.
 
 `tools/sdkmap/confirma.py` junta las cuatro y da el estado: **C** = dos pruebas distintas en la
 misma dirección y ninguna en otra; **1** = una; **N** = ninguna; **X** = conflicto (pruebas en
@@ -932,6 +934,20 @@ Lo que el paso 0 cambia del plan:
 
   35 270 líneas, sha256 `3bd42223ca10de711e8467730c508e85dd9a2c22cca58d34df77a6947d5f16ed`.
   Con él, `align.py` da 253 anclas y 438 emparejadas, lo mismo que en la sección 2.
+- **`totaldb.dsy`** (firmas de Dolphin, GPL-2.0-or-later; solo desarrollo, fuera del repo): viene
+  de Dolphin upstream, `https://github.com/dolphin-emu/dolphin`, fichero `Data/Sys/totaldb.dsy`.
+  El último commit que lo cambia es `b4b80e1be97781ceb5f7581abd854588252e867c` (19-11-2017), y
+  en `master` del 21-12-2026 (`ff4754bc25541bc47513dd09823c6aee5bc133ac`) es el mismo fichero.
+  Se descarga con:
+
+  ```
+  curl -fsSL -o ~/.local/share/gatcha-force-dev/totaldb.dsy \
+    https://raw.githubusercontent.com/dolphin-emu/dolphin/b4b80e1be97781ceb5f7581abd854588252e867c/Data/Sys/totaldb.dsy
+  ```
+
+  sha256 `09fb4a167946dbdfee5890c0f027e40b3eacbb6cc5ee9184adeb9d1a81c2c0aa`, idéntico a la copia
+  de `lib/ModernGekko/vendor/dolphin/Data/Sys/`. Las herramientas no dependen del submódulo:
+  la base se les pasa como argumento.
 - Inventario de las funciones del SDK que llaman el juego, CRI y HSD: no hace falta para
   confirmar direcciones. Las funciones de la lista que el juego no use simplemente no se
   ejecutarán. Se mide en el primer arranque del paso 3 con un contador por sustitución.

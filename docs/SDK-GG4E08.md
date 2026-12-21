@@ -7,14 +7,14 @@ Solo entran en el runtime las de estado **C**. Las demás se confirman antes de 
 **Cómo se genera** (todo con el DOL que extrae `prepare` de la ISO del jugador):
 
 ```
-python3 tools/sdkmap/confirma.py <main.dol> <GALE01_symbols.txt> \
-    lib/ModernGekko/vendor/dolphin/Data/Sys/totaldb.dsy --md
+python3 tools/sdkmap/confirma.py <main.dol> ~/.local/share/gatcha-force-dev/GALE01_symbols.txt \
+    ~/.local/share/gatcha-force-dev/totaldb.dsy --md
 ```
 
 - `main.dol` medido: sha256 `21454a8880c6254616662710d6ec626e43d853999da2cdfad700030960a94836`.
 - `GALE01_symbols.txt`: de dónde sale y cómo se descarga, en `docs/RUNTIME-NATIVO.md`, 17.5.
-- `totaldb.dsy` (Dolphin, en el submódulo): sha256
-  `09fb4a167946dbdfee5890c0f027e40b3eacbb6cc5ee9184adeb9d1a81c2c0aa`.
+- `totaldb.dsy` (Dolphin upstream, commit `b4b80e1`; descarga en `docs/RUNTIME-NATIVO.md`, 17.5):
+  sha256 `09fb4a167946dbdfee5890c0f027e40b3eacbb6cc5ee9184adeb9d1a81c2c0aa`.
 - Lista de funciones: `tools/sdkmap/GG4E08-m0.txt`. Bloques de la prueba de orden:
   `GG4E08-bloques.txt`. Cadenas: `GG4E08-cadenas.txt`.
 
@@ -25,6 +25,10 @@ para otro nombre).
 **Resultado: 155 funciones. C 114, 1 29, N 4, X 8.**
 
 ## Conflictos (X), con lo que dicen las pruebas
+
+Se resuelven **antes del paso 5** con una prueba dinámica: el juego en ModernGekko (solo como
+referencia) registra qué direcciones se llaman, y con qué argumentos, al leer ficheros y al
+iniciar la caché y GX. Las cuatro sin localizar, antes del paso en que hagan falta.
 
 | Función | Qué choca | Lectura (pendiente de confirmar) |
 |---|---|---|

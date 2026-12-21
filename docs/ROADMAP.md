@@ -131,8 +131,12 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           155 funciones, 114 confirmadas con dos pruebas, 29 con una, 4 sin localizar y 8 en
           conflicto. Solo entran en el runtime las confirmadas. `tools/win/build.ps1` para
           compilar en Windows sin la Developer PowerShell (también desde WSL).
-    - [ ] Confirmar las 29 de una prueba, las 4 sin localizar y los 8 conflictos antes de
-          usarlas; aprobar los accesos a SPR fuera del SDK (17.2).
+    - [x] Firma de Dolphin aceptada como cuarta prueba; accesos a SPR fuera del SDK aprobados
+          (17.2). Procedencia de `GALE01_symbols.txt` y `totaldb.dsy` en 17.5.
+    - [ ] Antes del paso 5: resolver los 8 conflictos con una prueba dinámica en ModernGekko
+          (direcciones y argumentos al leer ficheros y al iniciar la caché y GX).
+    - [ ] Las 4 sin localizar, antes del paso en que hagan falta; las 29 de una prueba, antes
+          de usarlas.
     - [ ] Paso 1: esqueleto `runtime/` (CMake, aurora, SDL3, Dawn, nod,
           `runtime/third_party/GXRuntime` con los parches 0001 y 0002, `THIRD-PARTY.md`).
           Windows nativo; compila en Linux (WSL).
