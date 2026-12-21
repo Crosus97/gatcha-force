@@ -1,0 +1,20 @@
+# Bloques para la prueba de orden (orden.py): primera y última función de Melee, y rango de
+# Gotcha Force acotado entre funciones con firma de Dolphin o emparejadas por align.py.
+OSInit DLInsert 801FEDA4 801FFD38
+OSGetArenaHi __OSCacheInit 80200310 80200A28
+OSReport OSSetErrorHandler 802013F4 802015A0
+OSDisableInterrupts __OSDispatchInterrupt 802037B4 80203FD0
+__OSInitSram __OSSyncSram 802050A4 8020562C
+OSGetSoundMode OSSetProgressiveMode 80205750 80205988
+OSGetTime __OSGetSystemTime 80207040 802070C4
+SetExiInterruptMask EXIGetID 802074F8 80208ED4
+SIBusy SIRefreshSamplingRate 802094A8 8020AE10
+__DVDFSInit DVDInit 8020CEC0 8020D864
+DVDReadAbsAsyncPrio DVDCheckDisk 8020F380 8020FD74
+__VIRetraceHandler VIGetDTVStatus 80210684 802125F0
+AIRegisterDMACallback __AI_SRC_INIT 802145F0 80214EBC
+ARRegisterDMACallback ARQPostRequest 80214EBC 80216D98
+AXInit AXRegisterCallback 80216D98 80218550
+DSPCheckMailToDSP __DSP_remove_task 8021C62C 8021D150
+__GXDefaultTexRegionCallback __GXWriteFifoIntReset 80223DE4 80225784
+GXSetDrawDone __GXPEInit 80227004 8022758C

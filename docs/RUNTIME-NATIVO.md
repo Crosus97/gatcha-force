@@ -787,7 +787,7 @@ mensaje de `98f77b6`).
 
 ## 17. M0 con sustitución de funciones (21-12-2026)
 
-Estado: **plan, pendiente de aprobar**. Rama `runtime/m0`, que sale de `main`.
+Estado: **plan aprobado el 21-12-2026; paso 0 hecho (17.5)**. Rama `runtime/m0`, que sale de `main`.
 
 ### 17.1 Enfoque
 
@@ -813,17 +813,29 @@ Estado: **plan, pendiente de aprobar**. Rama `runtime/m0`, que sale de `main`.
 
 ### 17.2 Accesos directos a hardware fuera del SDK
 
-Prueba: un script (en el scratchpad de la sesión; pasa a `tools/sdkmap/hwregs.py` al empezar)
-busca `lis rX,0xCC00/0xCC01/0xC800` y los accesos con esa base en cada función de
-`tools/sdkmap/funcs.py`. Salen 190 funciones. Fuera del rango del SDK (0x801FF000-0x80233000):
+Prueba: `tools/sdkmap/hwregs.py` (registros por función, también a través de punteros globales
+como los de GX, y SPR). Fuera del rango del SDK (0x801FE000-0x80233000):
 
 | Funciones | Qué tocan | Tratamiento |
 |---|---|---|
 | 14 del juego (80027C34…80097560) y 1 de HSD (8024B7CC) | FIFO de GX `0xCC008000` | Puente GX (aprobado) |
-| 8023CCF0-8023D4D0 (7 funciones) | EXI canal 2 (`0xCC006828`-`0xCC006838`) y `0xCC003000` | Controlador EXI2 de **MetroTRK**: las cadenas de sus llamadores son `"CALLING EXI2_Init"`, `"cc_read : error reading bytes from EXI2"` (8023218C, 8023206C) y `"MetroTRK for GAMECUBE v2.0"` (8022CE28). Solo se inicializa desde `__start` si hay monitor de depuración: `80003288 bl 8000314C` / `80003290 cmplwi r3,1` / `80003298 bl 80231408`, y el indicador lo pone `80003140` cuando el campo leído de 0x800000F4 (o de 0x800030E8) vale 4. Esa memoria baja la escribe nuestro cargador con 0, así que no se ejecuta. No hace falta nada |
+| 8023CCF0-8023D4D0 (8 funciones) | EXI canal 2 (`0xCC006828`-`0xCC006838`) y `0xCC003000` | Controlador EXI2 de **MetroTRK**: las cadenas de sus llamadores son `"CALLING EXI2_Init"`, `"cc_read : error reading bytes from EXI2"` (8023218C, 8023206C) y `"MetroTRK for GAMECUBE v2.0"` (8022CE28). Solo se inicializa desde `__start` si hay monitor de depuración: `80003288 bl 8000314C` / `80003290 cmplwi r3,1` / `80003298 bl 80231408` (`InitMetroTRK_BBA` según la firma de Dolphin), y el indicador lo pone `80003140` cuando el campo leído de 0x800000F4 (o de 0x800030E8) vale 4. Esa memoria baja la escribe nuestro cargador con 0, así que no se ejecuta. No hace falta nada |
 
-Accesos con el registro cargado desde un puntero global (por ejemplo `__VIRegs`) no los ve el
-script. Los cubre la red de seguridad de 17.1.
+**Registros especiales de la CPU (SPR) fuera del SDK.** No son periféricos: los guarda el
+`CPUState` del módulo (`gqr`, `hid2`) o los pide a `spr_read` (base de tiempo). Se listan para
+aprobarlos uno a uno:
+
+| Función | SPR | Qué es | Tratamiento propuesto |
+|---|---|---|---|
+| 802A9654 (24 bytes) | `mftb` TBL/TBU | Segunda copia de `OSGetTime` (misma firma de Dolphin), fuera del SDK. La llama CRI desde 8029743C, 8029D3B8 y 802A29F8 | Sustituirla por el mismo `OSGetTime` nativo que 80207040 (pasa a ser una sustitución de función, con el mismo estado de confirmación que la del SDK) |
+| 802818C0 → 8027C488, 80289414, 802A96A8, 802A96DC | GQR 914-919 | CRI configura y guarda los registros de cuantización de paired single | Nada: el módulo ya los lleva en `CPUState` |
+| 8002A3E4, 801B7528, 801B7B98 | GQR 914-917 | El juego configura los registros de cuantización | Nada, igual que arriba |
+| 802A028C → 80284048 | `mfspr HID2` | Lectura de HID2 (paired single y LSQE) | Nada: `CPUState.hid2` |
+| 800034AC (7988 bytes, en `.init`) | SRR0/1, SPRG1-3 | Tabla de vectores de MetroTRK; solo la referencia 802314E8 (inicialización de TRK) | Inalcanzable, como el EXI2 de arriba |
+| 802642EC → 802641F8 | SRR0/1, SPRG0, GQR | Volcado de contexto de un manejador de aserciones (`"%s in %s on line %d."`) | Solo en un fallo; no hace falta nada |
+
+Accesos con la base pasada como argumento entre funciones no los ve el script. Los cubre la red
+de seguridad de 17.1.
 
 El cargador del arranque (secciones del DOL, BSS, FST y memoria baja que dejan el IPL y el
 apploader) escribe RAM. No es emulación de hardware ni usa ningún IPL. Cada campo se documenta
@@ -831,129 +843,98 @@ con su fuente al implementarlo.
 
 ### 17.3 Cómo se confirma una dirección
 
-Hacen falta dos pruebas independientes, todas solo del DOL de Gotcha Force:
-1. alineamiento por tamaño y orden con `tools/sdkmap/align.py` (apéndice A; con ¹ si el
-   tamaño no es idéntico) o posición entre dos funciones ya confirmadas;
-2. una cadena que nombra la función (`refs.py`);
-3. registros de hardware que cuadran con el mapa de Dolphin
-   (`lib/ModernGekko/vendor/dolphin/Source/Core/Core/HW/`: `DSP.cpp`, `AudioInterface.cpp`,
-   `SI/SI.cpp`, `ProcessorInterface.h`, `MemoryInterface.cpp`, `DVD/DVDInterface.cpp`).
+Hacen falta dos pruebas independientes de entre estas cuatro, todas sobre el DOL de Gotcha Force:
+1. **Orden:** alineamiento por tamaño y orden con Melee (`GALE01_symbols.txt`: solo nombre,
+   dirección y tamaño, sin bytes), con `align.py` (anclas en todo el DOL) o con `orden.py` en
+   bloques acotados entre funciones ya identificadas (`GG4E08-bloques.txt`). Tamaño idéntico, o
+   con ¹ si difiere menos del 25 %.
+2. **Cadena** que nombra la función (`GG4E08-cadenas.txt`; `confirma.py` comprueba que la
+   función la referencia).
+3. **Hardware:** la función toca registros o SPR de su propio bloque, según `hwregs.py` y el
+   mapa de Dolphin (`lib/ModernGekko/vendor/dolphin/Source/Core/Core/HW/`, `VideoCommon/`,
+   `PowerPC/Gekko.h`; la tabla está en `confirma.py`).
+4. **Firma de Dolphin:** `sigdb.py` calcula la suma de Dolphin (`SignatureDB.cpp`,
+   `ComputeCodeChecksum`: opcodes sin los operandos que cambian entre compilaciones) y la busca
+   en `totaldb.dsy`. Cuenta si el nombre sale en una sola dirección, con el mismo tamaño y al
+   menos 32 bytes: las funciones más cortas chocan (todos los `mtspr; blr` dan `PPCMtwpar`).
+   La base es de Dolphin (GPL-2.0-or-later) y está en el submódulo; es una herramienta de
+   desarrollo, como `GALE01_symbols.txt`, y ni ella ni su salida van en una release.
 
-Estado en las tablas: **C** = confirmada (dos pruebas); **1** = una prueba; **N** = sin
-localizar. Solo se sustituyen las C. Las demás se confirman antes de usarlas.
+`tools/sdkmap/confirma.py` junta las cuatro y da el estado: **C** = dos pruebas distintas en la
+misma dirección y ninguna en otra; **1** = una; **N** = ninguna; **X** = conflicto (pruebas en
+direcciones distintas, o una dirección con pruebas para dos nombres). Solo se sustituyen las C.
+Las demás se confirman antes de usarlas.
 
-**Erratas del apéndice A**, encontradas con cadenas:
-- `8020D4FC` no es `DVDInit`: referencia `"DVDReadAsync(): specified area is out of the file"`.
-  Es `DVDReadAsyncPrio`.
+Las funciones se cortan con `funcs.functions(fine=True)` (también tras un `blr` seguido de
+`mflr r0` o de una dirección que el código carga con `lis`/`addi`): 11 829 funciones frente a
+11 661. Así salen, por ejemplo, `__OSUnmaskInterrupts` (80203C04, 136 bytes) y
+`__OSDispatchInterrupt` (80203C8C, 836 bytes), que el corte normal juntaba. `align.py` sigue con
+el corte normal y da lo mismo que antes (253 anclas, 438 emparejadas).
+
+**Erratas del apéndice A:**
+- `8020D4FC` es `DVDReadAsyncPrio`, no `DVDInit` (cadena, firma y orden).
 - `8020D438` no es `DVDReadAsyncPrio`: solo llama a `8020D2D8`, que es recursiva (rutas de la
   FST).
-- El `DVDInit` verdadero es, con bastante seguridad, `8020D798`: llama a `8020CEC0`
-  (`__DVDFSInit`), `80203800` (`__OSSetInterruptHandler`) y `80205F04` (`OSInitThreadQueue`), y
-  referencia `"load fst\n"`. Una prueba, falta la segunda.
-- `80203C04` (`__OSDispatchInterrupt`¹ en el apéndice): `8020D798` la llama justo después de
-  `__OSSetInterruptHandler`, el patrón de `__OSUnmaskInterrupts`. Queda en duda hasta
-  confirmarla.
+- `DVDInit` es 8020D798 según la firma y los registros DI; queda en conflicto con las dos pruebas
+  de orden, que fallan en ese bloque (`docs/SDK-GG4E08.md`).
+- `80203C04` es `__OSUnmaskInterrupts` (C: orden y firma), no `__OSDispatchInterrupt`, que está
+  en 80203C8C (firma, 836 bytes, lee `PI_INTERRUPT_CAUSE`).
 
 ### 17.4 Funciones a sustituir para llegar al título, en orden
 
-Orden de trabajo = orden en que el arranque las necesita.
+La lista completa, con dirección, estado y pruebas de cada función, está en
+**`docs/SDK-GG4E08.md`** (generada con `confirma.py`; la lista de entrada es
+`tools/sdkmap/GG4E08-m0.txt`). Resumen por paso:
 
-**Paso 1. Esqueleto** (sin sustituciones): `runtime/` con CMake, aurora (MIT; trae Dawn, SDL3 y
-nod), `runtime/third_party/GXRuntime` con los parches 0001 y 0002, y `THIRD-PARTY.md`. Ventana
-de aurora en Windows; compila en Linux. CI en las dos plataformas.
+| Paso | Qué | Funciones | C | 1 | N | X |
+|---|---|---|---|---|---|---|
+| 1 | Esqueleto: `runtime/` con CMake, aurora (MIT; trae Dawn, SDL3 y nod), `runtime/third_party/GXRuntime` con los parches 0001 y 0002, `THIRD-PARTY.md`, `tools/win/build.ps1`. Windows nativo; compila en Linux | — | | | | |
+| 2 | Parche de puntos de entrada de DolRecomp (`patches/DolRecomp/0002-entry-hooks.patch`), carga del módulo, despachador, cargador del DOL y de la FST con nod, llamada nativa a código traducido | — | | | | |
+| 3 | Consola y arranque del OS: `OSReport`, `OSPanic`, inicio de audio, interrupciones, protección de memoria, SRAM, caché; EXI "sin dispositivos"; SI "sin mandos" | 65 | 54 | 9 | 0 | 2 |
+| 4 | Tiempo y alarmas (reloj del host) | 7 | 5 | 2 | 0 | 0 |
+| 5 | Disco sobre nod | 17 | 9 | 5 | 0 | 3 |
+| 6 | VI sobre aurora (60 Hz de la ventana) | 13 | 9 | 4 | 0 | 0 |
+| 7 | Puente GX y las funciones de GX que tocan CP, PE o PI | 19 | 12 | 3 | 1 | 3 |
+| 8 | AI/DSP/AX mudos (callback de AX cada 5 ms de reloj del host, sin mezcla, donde irá el mezclador) y ARAM | 34 | 25 | 6 | 3 | 0 |
+| | **Total** | **155** | **114** | **29** | **4** | **8** |
 
-**Paso 2. Parche de puntos de entrada** (`patches/DolRecomp/0002-entry-hooks.patch`),
-carga del módulo, despachador, cargador del DOL y de la FST con nod. Llamada nativa a código
-traducido.
+Lo que el paso 0 cambia del plan:
+- **No están en el DOL** (el enlazador las quitó): `OSSetPeriodicAlarm`, `GXSetDrawSync`,
+  `GXReadDrawSync`, `GXSetDrawDone`, `GXBeginDisplayList` y `GXEndDisplayList`. El juego no
+  crea listas de visualización redirigiendo el gather pipe, y el dibujo se sincroniza con
+  `GXDrawDone`/`GXWaitDrawDone` y los callbacks de token y de fin de dibujo.
+- **Las internas no se sustituyen:** `DVDLow*`, la máquina de estados de DVD,
+  `__DVDInterruptHandler`, `__VIRetraceHandler`, `SIInterruptHandler`, `__DSPHandler`,
+  `__ARHandler`, `InsertAlarm`, `DecrementerExceptionCallback`, `SetInterruptMask`,
+  `__OSDispatchInterrupt`… tocan hardware, pero solo las llaman funciones de la lista. Dejan
+  de ejecutarse al sustituir a sus llamadoras; si alguna se ejecuta, la para la red de
+  seguridad.
+- **`GXInit`** (80224094, C) toca CP directamente, pero también prepara el estado de software de
+  GX en RAM que usa el resto de la biblioteca traducida. En el paso 7 se decide entre
+  sustituirla entera (llamando a la `__GXInitGX` traducida) o solo a sus llamadas con hardware.
+  Se trae a revisión antes de escribirla.
 
-**Paso 3. Consola y arranque del OS.**
+### 17.5 Paso 0: hecho (21-12-2026)
 
-| Función | Dirección | Estado | Pruebas |
-|---|---|---|---|
-| `OSReport` | 802013F4 | 1 | La llaman `DVDOpen` (8020D1EC) con `"Warning: DVDOpen(): file '%s'…"` y `DVDInit` con `"load fst\n"`. Falta tamaño/orden |
-| `OSPanic` | 80201474 | 1 | Cadena `" in \"%s\" on line %d.\n"` |
-| `__OSInitAudioSystem` | 8020035C | C | Apéndice A + `DSP_MAIL_TO_DSP_HI` (0xCC005000) |
-| `__OSStopAudioSystem` | 80200518 | C | Apéndice A + 0xCC005000 |
-| `__OSInterruptInit` | 80203830 | C | Apéndice A + `PI_INTERRUPT_MASK` (0xCC003004) |
-| `__OSSetInterruptHandler` | 80203800 | 1 | Apéndice A |
-| `__OSMaskInterrupts` | 80203B7C | 1 | Apéndice A |
-| `__OSUnmaskInterrupts` | ¿80203C04? | 1 | En duda (17.3) |
-| `__OSInitMemoryProtection` | 80204204 | C¹ | Apéndice A¹ + `MI_PROT_TYPE` (0xCC004010) |
-| `__OSInitSram`, `__OSLockSram`, `__OSLockSramEx`, `__OSUnlockSram`, `__OSUnlockSramEx`, `__OSSyncSram` | 802050A4¹, 802051E0, 8020523C, 802055D4, 802055F8, 8020561C | 1 | Apéndice A. SRAM nativa con valores por defecto, sin IPL |
-| Funciones de OS sin nombre que tocan hardware | 801FF59C (`DI_CONFIG`), 80201E7C, 80202A60, 80202B44, 80202E78, 8020352C, 8020360C (VI 0x6C/0x6E), 80201F78 (EXI 0x680C), 802017B8 | N | Por identificar: puede que algunas no se ejecuten |
-| `DCFlushRange`, `DCInvalidateRange`, `DCStoreRange`, `ICInvalidateRange`, `ICFlashInvalidate`, `LC*` | — | N | Solo si el C generado no resuelve ya las instrucciones de caché. Se comprueba en el código generado |
-| EXI: `EXIImm`, `EXIImmEx`, `EXIDma`, `EXISync`, `EXIProbe`, `EXIProbeEx`, `EXIAttach`, `EXIDetach`, `EXISelect`, `EXISetExiCallback`, `EXIClearInterrupts` | 802075EC…80208154 | 1 | Apéndice A. "Sin dispositivos" |
-| EXI: `EXIInit`, `EXILock`, `EXIUnlock`, `EXIDeselect`, `EXIGetID` | — | N | |
-| SI: `SIInit`¹, `__SITransfer`, `SIGetStatus`, `SITransferCommands`, `SISetXY`¹, `SIEnablePolling`, `SIDisablePolling`, `SIGetResponseRaw` | 80209D9C, 80209E50, 8020A05C, 8020A0EC, 8020A0FC, 8020A168, 8020A204, 8020A270 | C | Apéndice A + `SI_COM_CSR`, `SI_CHANNEL_0_OUT`, `SI_STATUS_REG`, `SI_POLL` (0xCC006434/6400/6438/6430). "Sin mandos" |
-| SI: `SIRegisterPollingHandler`, `SIUnregisterPollingHandler`, `SIEnablePollingInterrupt`, `SISetCommand` | 80209BDC, 80209CA8, 80209B44, 8020A0D8 | 1 | Apéndice A |
-| SI: `SIGetType`, `SIGetTypeAsync`, `SIProbe`, `SITransfer` | — | N | |
+- Herramientas nuevas en `tools/sdkmap/`: `hwregs.py`, `zone.py`, `sigdb.py`, `orden.py` y
+  `confirma.py`, más los datos `GG4E08-m0.txt`, `GG4E08-bloques.txt` y `GG4E08-cadenas.txt`.
+  `funcs.py` tiene el modo fino; su salida por defecto no cambia.
+- **`GALE01_symbols.txt`** (solo desarrollo, fuera del repo, decisión 4): viene de Melee
+  Unlocked, `https://github.com/Hero88go/melee-unlocked`, fichero `port/recomp/GALE01_symbols.txt`
+  en el commit `33acc95ece7fb945d1578cc7765484854d2268ec` (el `HEAD` del 21-12-2026). Se
+  descarga con:
 
-**Paso 4. Tiempo y alarmas** (reloj del host; el decrementador deja de usarse).
+  ```
+  mkdir -p ~/.local/share/gatcha-force-dev
+  curl -fsSL -o ~/.local/share/gatcha-force-dev/GALE01_symbols.txt \
+    https://raw.githubusercontent.com/Hero88go/melee-unlocked/33acc95ece7fb945d1578cc7765484854d2268ec/port/recomp/GALE01_symbols.txt
+  ```
 
-| Función | Dirección | Estado |
-|---|---|---|
-| `OSGetTime`, `OSGetTick`, `__OSGetSystemTime` | — | N |
-| `OSCreateAlarm`, `OSSetAlarm`, `OSSetPeriodicAlarm`, `OSCancelAlarm`, `__OSInitAlarm` | — | N |
-
-**Paso 5. Disco** (nod; el callback lo llama el código nativo).
-
-| Función | Dirección | Estado | Pruebas |
-|---|---|---|---|
-| `DVDOpen` | 8020D1EC | C | Cadena `"Warning: DVDOpen(): file '%s' was not found under %s."` + posición entre `DVDConvertPathToEntrynum` y `DVDClose` |
-| `DVDReadAsyncPrio` | 8020D4FC | C | Cadena `"DVDReadAsync(): specified area is out of the file"` + posición tras `DVDClose` |
-| `DVDReadPrio` | 8020D5EC | C | Cadena `"DVDRead(): specified area is out of the file"` + posición tras `DVDReadAsyncPrio` |
-| `DVDConvertPathToEntrynum` | 8020CEF8 | 1 | Apéndice A; su cadena nombra a `DVDConvertEntrynumToPath`, así que no cuenta como segunda prueba |
-| `DVDClose` | 8020D2B4 | 1 | Apéndice A |
-| `DVDInit` | 8020D798 | 1 | Llamadas y `"load fst\n"` (17.3) |
-| `DVDReadAbsAsyncPrio` | 8020F380 | 1 | Apéndice A; la llaman las dos lecturas confirmadas |
-| `DVDGetDriveStatus`, `DVDCancel`¹, `DVDCancelAsync`¹, `DVDReadDiskID`, `DVDGetCurrentDiskID` | 8020F81C, 8020FBA4, 8020F928, 8020F52C, 8020FC74 | 1 | Apéndice A |
-| `DVDCheckDisk` | 8020FC7C | C¹ | Apéndice A¹ + `DI_COVER_REGISTER` (0xCC006004) |
-| `DVDFastOpen`, `DVDGetCommandBlockStatus`, `DVDGetFileInfoStatus`, `DVDChangeDir`, `DVDOpenDir`, `DVDReadDir` | — | N | Solo las que el juego o CRI llamen |
-
-**Paso 6. Vídeo (VI sobre aurora; 60 Hz de la ventana).**
-
-| Función | Dirección | Estado |
-|---|---|---|
-| `VIWaitForRetrace` | 802110D0 | 1 (apéndice A) |
-| `VIInit`, `VIConfigure`, `VIFlush`, `VISetNextFrameBuffer`, `VISetBlack`, `VIGetRetraceCount`, `VIGetNextField`, `VIGetCurrentLine`, `VISetPreRetraceCallback`, `VISetPostRetraceCallback`, `VIGetTvFormat`, `VIGetDTVStatus` | — | N. Candidatas por registros VI: 80210A20, 80210C20 (cadena de versión de VI), 80211598, 80212374-8021280C |
-
-**Paso 7. GX: puente FIFO → aurora**, más las funciones de GX que tocan CP, PE o PI.
-
-| Función | Dirección | Estado |
-|---|---|---|
-| `GXInit`, `GXSetCPUFifo`, `GXSetGPFifo`, `GXFlush`, `GXSetDrawDone`, `GXWaitDrawDone`, `GXDrawDone`, `GXSetDrawSync`, `GXReadDrawSync`, `GXSetDrawSyncCallback`, `GXSetDrawDoneCallback`, `GXBeginDisplayList`, `GXEndDisplayList`, `GXGetGPStatus`, `GXAbortFrame`, `GXPeekARGB`/`GXPeekZ` (si se usan) | — | N. Candidatas: 80226E98 y 80227004 escriben PI 0xCC003000 |
-
-**Paso 8. Audio mudo y ARAM.**
-
-| Función | Dirección | Estado | Pruebas |
-|---|---|---|---|
-| `AIInitDMA`, `AIStartDMA` | 80214634, 802146BC | C | Apéndice A + `AUDIO_DMA_START_HI` (0xCC005030), `AUDIO_DMA_CONTROL_LEN` (0xCC005036) |
-| `AISetDSPSampleRate`, `AIGetDSPSampleRate`, `AISetStreamPlayState`, `AIGetStreamPlayState`, `AISetStreamVolLeft/Right`, `AIGetStreamVolLeft/Right` | 802147BC, 8021489C, 802146D4, 802147AC, 80214994/802149C0, 802149B0/802149DC | C | Apéndice A + `AI_CONTROL_REGISTER`/`AI_VOLUME_REGISTER` (0xCC006C00/6C04) |
-| `AIRegisterDMACallback` | 802145F0 | 1 | Apéndice A |
-| `AIInit`, `AIStopDMA` | — | N | |
-| `__DSP_boot_task` | 8021CE90 | C | Apéndice A + cadena `"DSP is booting task: 0x%08X\n"` |
-| `__DSP_exec_task`, `__DSP_insert_task` | 8021CCF0, 8021D01C | 1 | Apéndice A |
-| `DSPInit`, `DSPAddTask`, `DSPCheckMailToDSP`, `DSPCheckMailFromDSP`, `DSPSendMailToDSP`, `DSPReadMailFromDSP`, `DSPCheckInit` | — | N | |
-| `__AXOutInit`, `__AXOutInitDSP` | 802181A8¹, 802180DC¹ | 1 | Apéndice A |
-| `AXRegisterCallback` | 80218548 | 1 | Apéndice A |
-| `AXInit`, `AXInitEx`, `AXQuit` | — | N | |
-| `ARStartDMA` | 80214F00 | C | Apéndice A + `AR_DMA_MMADDR_H` (0xCC005020) |
-| `ARAlloc`, `ARFree`, `ARRegisterDMACallback` | 80214FF0, 80215058, 80214EBC | 1 | Apéndice A |
-| `ARInit`, `ARGetDMAStatus`, `ARGetSize`, `ARCheckInit`, `ARGetBaseAddress`, `ARQInit`, `ARQPostRequest` | — | N | |
-
-**Resumen:** de unas 160 funciones, 28 están confirmadas (C), unas 45 tienen una prueba y unas
-85 están sin localizar. Lo más grande sin localizar: VI, GX, tiempo y alarmas, `AXInit` y
-`DSP*`, `ARInit` y `ARQ`.
-
-### 17.5 Paso 0: completar el mapa (antes del código del runtime)
-
-- `tools/sdkmap/hwregs.py` (registros por función) y cadenas en `refs.py` para toda una zona.
-- Volver a pasar `align.py` con `GALE01_symbols.txt` para localizar las N. Ese fichero ya no
-  está en la máquina: hace falta volver a traerlo de Melee Unlocked (solo desarrollo, fuera
-  del repo, decisión 4).
-- Inventario de las funciones del SDK que llaman el juego, CRI y HSD, para no sustituir lo
-  que no se usa.
-- Corregir el apéndice A con las erratas de 17.3.
+  35 270 líneas, sha256 `3bd42223ca10de711e8467730c508e85dd9a2c22cca58d34df77a6947d5f16ed`.
+  Con él, `align.py` da 253 anclas y 438 emparejadas, lo mismo que en la sección 2.
+- Inventario de las funciones del SDK que llaman el juego, CRI y HSD: no hace falta para
+  confirmar direcciones. Las funciones de la lista que el juego no use simplemente no se
+  ejecutarán. Se mide en el primer arranque del paso 3 con un contador por sustitución.
 
 ### 17.6 Hitos rehechos
 
@@ -968,8 +949,9 @@ traducido.
 ## Apéndice A. Funciones del SDK localizadas en el DOL de Gotcha Force
 
 > **Erratas (21-12-2026, sección 17.3):** `8020D4FC` es `DVDReadAsyncPrio`, no `DVDInit`;
-> `8020D438` no es `DVDReadAsyncPrio`; `DVDInit` es probablemente `8020D798`; `80203C04` puede
-> ser `__OSUnmaskInterrupts`.
+> `8020D438` no es `DVDReadAsyncPrio`; `DVDInit` es 8020D798 según la firma y los registros
+> (en conflicto con las pruebas de orden); `80203C04` es `__OSUnmaskInterrupts` y
+> `__OSDispatchInterrupt` está en 80203C8C. El mapa vigente es `docs/SDK-GG4E08.md`.
 
 ¹ = localizada por orden y tamaño parecido (no idéntico). Sin marca = tamaño idéntico al de
 Melee. Ojo: `OSLoadFPUContext` y `OSSaveFPUContext` comparten dirección en el `symbols.txt` de

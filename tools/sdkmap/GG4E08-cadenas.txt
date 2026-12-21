@@ -1,0 +1,5 @@
+# Prueba 2 (cadena que nombra la función): nombre, dirección y un trozo de la cadena que la
+# función referencia. confirma.py comprueba que la función de esa dirección la referencia.
+DVDOpen 8020D1EC Warning: DVDOpen(): file
+DVDReadAsyncPrio 8020D4FC DVDReadAsync(): specified area is out of the file
+DVDReadPrio 8020D5EC DVDRead(): specified area is out of the file

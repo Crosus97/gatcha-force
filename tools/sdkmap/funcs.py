@@ -15,7 +15,10 @@ def words(secs):
         if text:
             for i in range(0, len(b), 4):
                 yield a+i, struct.unpack('>I', b[i:i+4])[0]
-def functions(path):
+def functions(path, fine=False):
+    # fine=True (lo usan hwregs.py y zone.py; align.py no, para que su salida no cambie) corta
+    # también tras un `blr` si lo siguiente es `mflr r0` o una dirección que el código carga con
+    # lis/addi (manejadores instalados por puntero, como __OSDispatchInterrupt).
     secs = load_dol(path)
     text = dict(words(secs))
     starts = set()
@@ -36,6 +39,19 @@ def functions(path):
     for a in sorted(text):
         if prev is not None and text[prev] == 0x4E800020 and (text[a] >> 16) == 0x9421: starts.add(a)
         prev = a
+    if fine:
+        taken = set(); hi = {}
+        for a in sorted(text):
+            w = text[a]; op = w >> 26; rd = (w >> 21) & 31; ra = (w >> 16) & 31; imm = w & 0xFFFF
+            if op == 15 and ra == 0: hi[rd] = imm << 16
+            elif op in (14, 24) and ra in hi:
+                v = (hi[ra] + ((imm - 0x10000) if (op == 14 and imm & 0x8000) else imm)) & 0xFFFFFFFF
+                if v in text: taken.add(v)
+        prev = None
+        for a in sorted(text):
+            if prev is not None and text[prev] == 0x4E800020 and (text[a] == 0x7C0802A6 or a in taken):
+                starts.add(a)
+            prev = a
     s = sorted(starts)
     ends = s[1:] + [max(text)+4]
     return [(x, e - x) for x, e in zip(s, ends)], text

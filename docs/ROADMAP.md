@@ -125,10 +125,14 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 - [ ] Hitos del runtime nativo, rehechos el 21-12-2026 (`docs/RUNTIME-NATIVO.md`, sección 17):
       sustitución de funciones del SDK, sin emular registros ni CoreTiming. Rama `runtime/m0`.
   - [ ] **M0: título.** El juego arranca sin ModernGekko y llega a la pantalla de título dibujada
-        con aurora. Sin sonido ni mandos; vale lento o con fallos gráficos. Plan en 17.4,
-        **pendiente de aprobar**:
-    - [ ] Paso 0: completar el mapa del SDK (`tools/sdkmap/hwregs.py`, `align.py` con
-          `GALE01_symbols.txt`, inventario de llamadas). Cada dirección con dos pruebas.
+        con aurora. Sin sonido ni mandos; vale lento o con fallos gráficos. Plan aprobado el
+        21-12-2026 (17.4):
+    - [x] Paso 0: mapa del SDK (`docs/SDK-GG4E08.md`, generado con `tools/sdkmap/confirma.py`):
+          155 funciones, 114 confirmadas con dos pruebas, 29 con una, 4 sin localizar y 8 en
+          conflicto. Solo entran en el runtime las confirmadas. `tools/win/build.ps1` para
+          compilar en Windows sin la Developer PowerShell (también desde WSL).
+    - [ ] Confirmar las 29 de una prueba, las 4 sin localizar y los 8 conflictos antes de
+          usarlas; aprobar los accesos a SPR fuera del SDK (17.2).
     - [ ] Paso 1: esqueleto `runtime/` (CMake, aurora, SDL3, Dawn, nod,
           `runtime/third_party/GXRuntime` con los parches 0001 y 0002, `THIRD-PARTY.md`).
           Windows nativo; compila en Linux (WSL).
