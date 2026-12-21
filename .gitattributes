@@ -1,0 +1,4 @@
+# Mismos finales de línea en Linux y en Windows (el clon de Windows tiene core.autocrlf=true):
+# LF en todo lo de texto, salvo los scripts de PowerShell.
+* text=auto eol=lf
+*.ps1 text eol=crlf
