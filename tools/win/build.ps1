@@ -23,6 +23,8 @@ param(
     [string[]]$CMakeArgs = @()
 )
 $ErrorActionPreference = 'Stop'
+# Salida en UTF-8 (también cuando se llama desde WSL, que la lee como UTF-8)
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $source = Join-Path $repo 'runtime'
@@ -43,7 +45,10 @@ Write-Host "Visual Studio: $vs"
 function Show-Tool($name, $versionArgs) {
     $cmd = Get-Command $name -ErrorAction SilentlyContinue
     if (-not $cmd) { Write-Host ("  {0,-9} no está en el PATH" -f $name); return $false }
-    $out = & $cmd.Source @versionArgs 2>&1 | Select-Object -First 1
+    # cl escribe su cabecera por stderr: en Windows PowerShell 5.1, con 'Stop', eso sería un error
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    $out = & $cmd.Source @versionArgs 2>&1 | ForEach-Object { "$_" } | Select-Object -First 1
+    $ErrorActionPreference = $prev
     Write-Host ("  {0,-9} {1}  ({2})" -f $name, $out, $cmd.Source)
     return $true
 }
@@ -58,7 +63,7 @@ if (-not $ok) { throw 'Faltan herramientas en el entorno de Visual Studio (ver a
 
 # 3. Configurar y compilar
 if (-not (Test-Path (Join-Path $source 'CMakeLists.txt'))) {
-    Write-Error "No existe $source\CMakeLists.txt (el esqueleto del runtime es el paso 1 del M0)."
+    [Console]::Error.WriteLine("No existe $source\CMakeLists.txt (el esqueleto del runtime es el paso 1 del M0).")
     exit 2
 }
 if ($Clean -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
