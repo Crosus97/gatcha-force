@@ -1,0 +1,44 @@
+# Compila el runtime nativo (runtime/) en Windows y en Linux. No necesita la ISO: el paso 1 del
+# M0 no carga el juego. Solo se inicializa el submódulo lib/aurora.
+name: runtime
+
+on:
+  push:
+    paths: ['runtime/**', 'lib/aurora', 'tools/win/build.ps1', '.github/workflows/runtime.yml']
+  pull_request:
+    paths: ['runtime/**', 'lib/aurora', 'tools/win/build.ps1', '.github/workflows/runtime.yml']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [msvc, clang-cl]
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 lib/aurora
+      - name: Compilar con tools/win/build.ps1
+        shell: pwsh
+        run: ./tools/win/build.ps1 -Compiler ${{ matrix.compiler }}
+
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 lib/aurora
+      # Dependencias de SDL3 (aurora lo compila desde las fuentes en Linux):
+      # https://wiki.libsdl.org/SDL3/README-linux#build-dependencies
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev \
+            libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev \
+            libdrm-dev libgbm-dev libgl1-mesa-dev libgles2-mesa-dev libegl1-mesa-dev libdbus-1-dev \
+            libibus-1.0-dev libudev-dev libwayland-dev libdecor-0-dev
+      - name: Compilar
+        run: |
+          cmake -S runtime -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build/linux

@@ -952,6 +952,28 @@ Lo que el paso 0 cambia del plan:
   confirmar direcciones. Las funciones de la lista que el juego no use simplemente no se
   ejecutarán. Se mide en el primer arranque del paso 3 con un contador por sustitución.
 
+### 17.5.1 Paso 1: hecho (21-12-2026)
+
+- **aurora** es el submódulo `lib/aurora`, fijado en `f77492f74b0a81895511220bafa6bdc7e8bb9734`.
+  Se integra con `add_subdirectory(... EXCLUDE_FROM_ALL)` y las opciones `AURORA_ENABLE_GX` y
+  `AURORA_ENABLE_DVD` activadas; CARD, THP, RmlUi, ejemplos y pruebas desactivados. Al
+  configurar descarga Dawn, SDL3, nod y el resto de sus dependencias, en las versiones que fija
+  (`packaging/THIRD-PARTY.md`).
+- **SDL3:** en Windows, aurora usa un paquete precompilado, enlazado como DLL. En Linux lo
+  compila desde las fuentes y necesita las cabeceras de desarrollo que pide SDL, las mismas que
+  instala `.github/workflows/runtime.yml`. En WSL, si falta `libxss-dev`, se puede comprobar la
+  compilación con `-DSDL_X11_XSCRNSAVER=OFF`, solo en la línea de órdenes.
+- **`runtime/third_party/GXRuntime`:** copia con los parches 0001 y 0002 aplicados; la procedencia
+  está en su `README.md`. El destino `gxruntime_check` compila sus fuentes en las dos
+  plataformas; el runtime solo usa sus cabeceras (`CPUState`).
+- **`gatcha-runtime`** (`runtime/src/main.cpp`): abre la ventana de aurora y la borra con un color
+  liso cada fotograma; `--frames N` la cierra sola tras N fotogramas, para las pruebas.
+- **Comprobado:**
+  - Windows (aurora informa "Microsoft Windows 10.0 build 26300"), `tools/win/build.ps1` con MSVC 19.44 y con clang-cl 19.1.5: D3D12
+    sobre la RTX 3060 Ti, ventana 1280×960, 400 fotogramas y salida normal.
+  - Linux (WSL, Ubuntu, gcc 13.3, CMake 3.28, Ninja): compila y enlaza sin bibliotecas sin
+    resolver (`ldd`). En WSL no se prueba la gráfica.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

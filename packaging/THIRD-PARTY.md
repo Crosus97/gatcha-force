@@ -29,15 +29,37 @@ Los binarios de LLVM y ninja son los oficiales de sus releases, sin modificar sa
 Las bibliotecas del sistema que usa `moderngekko-run` (libc, libstdc++, PulseAudio, X11,
 Wayland, etc.) no van en la release: son las de tu sistema.
 
-## Previstos para el runtime nativo (todavía no van en esta release)
+## Runtime nativo (rama `runtime/m0`; todavía no va en esta release)
 
 Diseño en `docs/RUNTIME-NATIVO.md` del repositorio. Se añadirán a la tabla de arriba, con su
 texto de licencia en `licenses/`, cuando entren en una release.
 
+Componentes que ya usa `runtime/` (paso 1 del M0). aurora es el submódulo `lib/aurora`; el resto
+lo descarga aurora al configurar con CMake, en las versiones fijadas por su `CMakeLists.txt` y
+`cmake/`. La licencia sale del texto que trae cada descarga, salvo Dawn y nod, cuyos paquetes
+precompilados no lo incluyen: en esos dos, la del repositorio citado.
+
+| Componente | Versión | Uso | Licencia | Código fuente |
+|---|---|---|---|---|
+| aurora | `f77492f74b0a81895511220bafa6bdc7e8bb9734` | Backend GX (WebGPU), ventana, entrada | MIT | https://github.com/encounter/aurora |
+| Dawn (paquete precompilado de encounter) | `v20260807.225922` | WebGPU: Vulkan en la Deck, D3D12 en Windows | BSD-3-Clause | https://github.com/encounter/dawn (de https://dawn.googlesource.com/dawn) |
+| SDL 3 (paquete precompilado de encounter) | 3.4.20 | Ventana, mandos, audio | zlib | https://github.com/libsdl-org/SDL, paquete de https://github.com/encounter/sdl3-build |
+| nod (paquete precompilado) | `v2.0.0-alpha.12` | Lectura del disco (ISO, RVZ, GCZ…) | MIT OR Apache-2.0, a elección | https://github.com/encounter/nod |
+| GXRuntime (copia en `runtime/third_party/GXRuntime`, con los parches 0001 y 0002) | ExpansionPak/RecompCore `10f7ac4f` | Núcleo de CPU compartido con el módulo traducido | GPL-3.0-or-later | `runtime/third_party/GXRuntime/README.md` |
+| Dear ImGui | 1.91.9b-docking | Interfaz de depuración de aurora | MIT | https://github.com/ocornut/imgui |
+| Abseil | 20240722.0 | Dependencia de aurora | Apache-2.0 | https://github.com/abseil/abseil-cpp |
+| xxHash | 0.8.3 | Hashes de la caché de aurora | BSD-2-Clause | https://github.com/Cyan4973/xxHash |
+| {fmt} | 12.1.0 | Formato de texto en aurora | MIT | https://github.com/fmtlib/fmt |
+| zlib-ng | 2.3.3 | Compresión (libpng) | zlib | https://github.com/zlib-ng/zlib-ng |
+| libpng | 1.6.58 | Volcado de texturas y capturas de aurora | PNG Reference Library License v2 (libpng-2.0) | https://github.com/pnggroup/libpng |
+| FreeType | 2.14.3 | Fuentes de ImGui | FTL o GPL-2.0-or-later, a elección (se elige GPL) | https://gitlab.freedesktop.org/freetype/freetype |
+| SQLite | 3.51.3 | Caché de pipelines de aurora | Dominio público | https://sqlite.org |
+| Zstandard | 1.5.7 | Compresión de la caché de aurora | BSD-3-Clause OR GPL-2.0, a elección | https://github.com/facebook/zstd |
+| Tracy (cliente) | 0.14.1 | Perfilado opcional de aurora | BSD-3-Clause | https://github.com/wolfpld/tracy |
+| JSON for Modern C++ | 3.12.0 | Dependencia de aurora | MIT | https://github.com/nlohmann/json |
+
+Previstos para pasos posteriores:
+
 | Componente | Uso | Licencia | Código fuente |
 |---|---|---|---|
-| nod | Lectura del disco (ISO, RVZ, GCZ…) | MIT OR Apache-2.0, a elección (`LICENSE-MIT`, `LICENSE-APACHE` de su repositorio) | https://github.com/encounter/nod |
-| aurora (incluye su CARD, derivado de kabufuda, en `lib/card`) | Backend GX (WebGPU), mandos, tarjeta, ventana | MIT | https://github.com/encounter/aurora |
-| Dawn | WebGPU: Vulkan en la Deck, D3D12 en Windows | BSD-3-Clause | https://dawn.googlesource.com/dawn |
-| SDL 3 | Ventana, mandos, audio | zlib | https://github.com/libsdl-org/SDL |
 | Melee Unlocked (mezclador AX, reloj de AI, sustituciones de E/S, adaptados) | Audio y funciones del SDK | GPL-3.0-or-later; esos ficheros, GPL-2.0-or-later (cabecera de cada uno) | https://github.com/Hero88go/melee-unlocked |

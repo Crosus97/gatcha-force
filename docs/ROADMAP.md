@@ -137,9 +137,10 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           (direcciones y argumentos al leer ficheros y al iniciar la caché y GX).
     - [ ] Las 4 sin localizar, antes del paso en que hagan falta; las 29 de una prueba, antes
           de usarlas.
-    - [ ] Paso 1: esqueleto `runtime/` (CMake, aurora, SDL3, Dawn, nod,
-          `runtime/third_party/GXRuntime` con los parches 0001 y 0002, `THIRD-PARTY.md`).
-          Windows nativo; compila en Linux (WSL).
+    - [x] Paso 1: esqueleto `runtime/` (CMake, aurora en `lib/aurora`, SDL3, Dawn, nod,
+          `runtime/third_party/GXRuntime` con los parches 0001 y 0002, `THIRD-PARTY.md`, CI).
+          Ventana vacía con aurora sobre D3D12 en Windows (MSVC y clang-cl); compila en Linux
+          (WSL, gcc 13). Detalle en `docs/RUNTIME-NATIVO.md`, 17.5.1.
     - [ ] Paso 2: parche de puntos de entrada de DolRecomp, carga del módulo, despachador,
           cargador del DOL y la FST con nod.
     - [ ] Pasos 3-8: consola y arranque del OS, tiempo y alarmas, disco, VI, puente GX,

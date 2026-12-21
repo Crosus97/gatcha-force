@@ -4,3 +4,6 @@
 [submodule "lib/DolRecomp"]
 	path = lib/DolRecomp
 	url = https://github.com/ExpansionPak/DolRecomp.git
+[submodule "lib/aurora"]
+	path = lib/aurora
+	url = https://github.com/encounter/aurora.git
