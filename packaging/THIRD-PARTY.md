@@ -37,14 +37,16 @@ texto de licencia en `licenses/`, cuando entren en una release.
 Componentes que ya usa `runtime/` (paso 1 del M0). aurora es el submódulo `lib/aurora`; el resto
 lo descarga aurora al configurar con CMake, en las versiones fijadas por su `CMakeLists.txt` y
 `cmake/`. La licencia sale del texto que trae cada descarga, salvo Dawn y nod, cuyos paquetes
-precompilados no lo incluyen: en esos dos, la del repositorio citado.
+precompilados no lo incluyen: sus textos están descargados del repositorio original, en la
+misma versión, y van en `licenses/` (`Dawn-LICENSE.txt`, `nod-LICENSE-MIT.txt`,
+`nod-LICENSE-APACHE.txt`; procedencia en `packaging/licenses/FUENTES.md` del repositorio).
 
 | Componente | Versión | Uso | Licencia | Código fuente |
 |---|---|---|---|---|
 | aurora | `f77492f74b0a81895511220bafa6bdc7e8bb9734` | Backend GX (WebGPU), ventana, entrada | MIT | https://github.com/encounter/aurora |
-| Dawn (paquete precompilado de encounter) | `v20260807.225922` | WebGPU: Vulkan en la Deck, D3D12 en Windows | BSD-3-Clause | https://github.com/encounter/dawn (de https://dawn.googlesource.com/dawn) |
+| Dawn (paquete precompilado de encounter) | `v20260807.225922` (google/dawn `d6b3caf6`) | WebGPU: Vulkan en la Deck, D3D12 en Windows | BSD-3-Clause | https://github.com/encounter/dawn (de https://dawn.googlesource.com/dawn) |
 | SDL 3 (paquete precompilado de encounter) | 3.4.20 | Ventana, mandos, audio | zlib | https://github.com/libsdl-org/SDL, paquete de https://github.com/encounter/sdl3-build |
-| nod (paquete precompilado) | `v2.0.0-alpha.12` | Lectura del disco (ISO, RVZ, GCZ…) | MIT OR Apache-2.0, a elección | https://github.com/encounter/nod |
+| nod (paquete precompilado) | `v2.0.0-alpha.12` (`ebd80cac`) | Lectura del disco (ISO, RVZ, GCZ…) | MIT OR Apache-2.0, a elección | https://github.com/encounter/nod |
 | GXRuntime (copia en `runtime/third_party/GXRuntime`, con los parches 0001 y 0002) | ExpansionPak/RecompCore `10f7ac4f` | Núcleo de CPU compartido con el módulo traducido | GPL-3.0-or-later | `runtime/third_party/GXRuntime/README.md` |
 | Dear ImGui | 1.91.9b-docking | Interfaz de depuración de aurora | MIT | https://github.com/ocornut/imgui |
 | Abseil | 20240722.0 | Dependencia de aurora | Apache-2.0 | https://github.com/abseil/abseil-cpp |

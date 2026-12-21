@@ -276,6 +276,8 @@ dist: moderngekko launcher dolrecomp-patched
 	cp $(MG_VENDOR)/Externals/licenses.md $(DIST_DIR)/licenses/Dolphin-Externals-licenses.md
 	cp $(SDL_SRC)/LICENSE.txt $(DIST_DIR)/licenses/SDL-LICENSE.txt
 	cp $(MG_VENDOR)/Externals/libusb/libusb/COPYING $(DIST_DIR)/licenses/libusb-COPYING.txt
+	@# Textos que los paquetes precompilados de Dawn y nod no traen (packaging/licenses/FUENTES.md).
+	cp packaging/licenses/*.txt $(DIST_DIR)/licenses/
 	@# Toolchain recortado: binarios sin símbolos y solo las cabeceras que abre la
 	@# build del módulo (tools/toolchain-used.txt, medido con `ninja -t deps`).
 	@if [ -d $(TOOLCHAIN_DIR) ]; then \

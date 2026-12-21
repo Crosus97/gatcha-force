@@ -17,7 +17,7 @@ jobs:
       matrix:
         compiler: [msvc, clang-cl]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: git submodule update --init --depth 1 lib/aurora
       - name: Compilar con tools/win/build.ps1
         shell: pwsh
@@ -26,7 +26,7 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: git submodule update --init --depth 1 lib/aurora
       # Dependencias de SDL3 (aurora lo compila desde las fuentes en Linux):
       # https://wiki.libsdl.org/SDL3/README-linux#build-dependencies
