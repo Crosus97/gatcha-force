@@ -4,6 +4,7 @@ OSInit DLInsert 801FEDA4 801FFD38
 OSGetArenaHi __OSCacheInit 80200310 80200A28
 OSReport OSSetErrorHandler 802013F4 802015A0
 OSDisableInterrupts __OSDispatchInterrupt 802037B4 80203FD0
+OSRegisterResetFunction OSGetResetButtonState 802046E8 80204F2C
 __OSInitSram __OSSyncSram 802050A4 8020562C
 OSGetSoundMode OSSetProgressiveMode 80205750 80205988
 OSGetTime __OSGetSystemTime 80207040 802070C4

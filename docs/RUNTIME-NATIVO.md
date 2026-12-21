@@ -787,7 +787,7 @@ mensaje de `98f77b6`).
 
 ## 17. M0 con sustitución de funciones (21-12-2026)
 
-Estado: **plan aprobado el 21-12-2026; pasos 0, 1 y 2 hechos (17.5, 17.5.1, 17.7)**. Rama `runtime/m0`, que sale de `main`.
+Estado: **plan aprobado el 21-12-2026; pasos 0, 1, 2 y 3 hechos (17.5, 17.5.1, 17.7, 17.8)**. Rama `runtime/m0`, que sale de `main`.
 
 ### 17.1 Enfoque
 
@@ -983,8 +983,8 @@ configurando `runtime/` con `-DGATCHA_ISO=<imagen>`):
 2. `gatcha-dol` (`runtime/tools/gatcha_dol.cpp`): saca `main.dol` del disco con nod y escribe
    `dol_info.h` (tamaño y FNV-1a de 64 bits).
 3. DolRecomp traduce con `--c-direct-calls --entry-hooks runtime/sdk/GG4E08-hooks.txt`. La lista
-   la genera `tools/sdkmap/hooks.py` desde `docs/SDK-GG4E08.md`: las 114 funciones en estado C
-   más `802A9654` (17.2).
+   la genera `tools/sdkmap/hooks.py` desde `docs/SDK-GG4E08.md`: las funciones en estado C (114
+   en el paso 2, 115 desde el paso 3) más `802A9654` (17.2).
 4. `runtime/module`: el C generado, GXRuntime y `module_glue.c` en una biblioteca estática
    enlazada en `gatcha-runtime`.
 
@@ -1057,6 +1057,79 @@ En GG4E08 el FST mide 0x59 bytes (3 ficheros: `afs_data.afs`, `opening.bnr`,
 - Antes pasa por `ICFlashInvalidate`, `__OSGetSystemTime`, `OSGetTime` y `ICInvalidateRange`
   (3 llamadas).
 - El paso 3 empieza por ahí.
+
+### 17.8 Paso 3: consola y arranque del OS
+
+**Cómo se sustituye** (`runtime/src/sdk/`):
+- `table.cpp` junta las funciones nativas por nombre. Al arrancar, `Guest` las asigna a los
+  ganchos de `GG4E08-hooks.txt`; un nombre que no está en la lista para el runtime al arrancar (solo entran
+  las de estado C).
+- Al entrar en un gancho con función nativa, el runtime la ejecuta con los registros del guest
+  (argumentos en `r3`…, resultado en `r3`) y vuelve a `lr`.
+- Cuando el original llama a otra función que no se sustituye (`OSRegisterVersion`,
+  `__OSSetInterruptHandler`, `OSRegisterResetFunction`…), la nativa la llama en el guest
+  (`Guest::call`, con `lr` centinela `FFFF0000`). La dirección sale del propio `bl` del original,
+  que se cita en el comentario; no es una sustitución y no pasa por el mapa.
+- Cada nativa cita, por rangos de direcciones, qué hace el original y qué se quita (los accesos
+  a hardware). Se mantiene en RAM todo lo que el resto del SDK lee.
+
+**Funciones nativas** (todas en estado C):
+
+| Función | Qué hace la nativa |
+|---|---|
+| `OSReport`, `OSPanic` | `printf` sobre los argumentos variables de la EABI (`format.cpp`); `OSPanic` para el runtime |
+| `__OSMaskInterrupts`, `__OSUnmaskInterrupts` | solo las máscaras de `800000C4` |
+| `__OSInterruptInit` | tabla de manejadores en `80003040`, máscaras a 0, todo enmascarado y el manejador de la excepción 4; sin PI |
+| `__OSInitMemoryProtection` | manejadores de MI, `OSRegisterResetFunction`, máscaras; sin registros de MI ni BAT |
+| `OSGetResetCode` | 0 (arranque en frío), o `0x80000000` si `800030E2` no es 0 |
+| `__OSInitSram` | SRAM por defecto propia (inglés, estéreo, sin tarjetas, suma de control correcta) y `OSSetGbsMode(OSGetGbsMode())` |
+| `__OSInitAudioSystem` | solo la copia de `81000000` en ArenaHi−128 que deja el original; sin DSP |
+| `DCEnable`, `DCInvalidateRange`, `DCFlushRange`, `ICInvalidateRange`, `ICFlashInvalidate`, `ICEnable`, `LCDisable` | nada: memoria coherente y código traducido |
+| `EXIInit`, `EXIProbe`, `EXIProbeEx`, `EXIAttach`, `EXIGetID` | bus vacío: manejadores registrados, sin dispositivos |
+| `SIInit`, `SISetXY`, `SIGetType` | sin mandos: tipo "sin respuesta" (8) en los cuatro canales, copia del registro de sondeo en RAM |
+
+**`OSGetResetCode`, añadida al mapa.** No estaba en la lista del M0 y el arranque llegó a ella
+(`ClearArena`, en `OSInit`, la llama en `801FEC50`). Queda en estado C con dos pruebas:
+- orden: nuevo bloque `OSRegisterResetFunction…OSGetResetButtonState` (`802046E8`-`80204F2C`)
+  en `GG4E08-bloques.txt`, con tamaño idéntico (48 bytes):
+  ```
+  python3 tools/sdkmap/orden.py <main.dol> GALE01_symbols.txt OSRegisterResetFunction OSGetResetSwitchState 802046E8 80204F40
+  OSResetSystem                      616 | 802048B8   696 ¹
+  OSGetResetCode                      48 | 80204B70    48 =
+  __OSResetSWInterruptHandler        244 | 80204BA0   244 =
+  ```
+- hardware: lee `CC003024`, el código de reset de PI (`ProcessorInterface.h` de Dolphin).
+
+El mapa pasa a 156 funciones: C 115, 1 29, N 4, X 8.
+
+**Tipo de consola configurable:** `--console devkit|retail|0xVALOR` (por defecto `devkit`,
+`0x10000006`). Con `retail` (3) el arranque llega a la misma parada. Al terminar el M0 se
+compara otra vez para decidir el valor por defecto.
+
+**Resultado (21-12-2026, Windows, clang-cl).** El OS arranca e imprime lo mismo que en una
+GameCube de desarrollo:
+
+```
+<< Dolphin SDK - EXI	release build: Apr 17 2003 12:33:17 (0x2301) >>
+<< Dolphin SDK - SI	release build: Apr 17 2003 12:33:19 (0x2301) >>
+
+Dolphin OS
+Kernel built : Apr 17 2003 12:33:06
+Console Type : Development HW3 (10000006)
+Memory 24 MB
+Arena : 0x8044d540 - 0x817fffa0
+<< Dolphin SDK - OS	release build: Apr 17 2003 12:33:06 (0x2301) >>
+<< Dolphin SDK - DVD	release build: Apr 22 2003 15:49:00 (0x2301) >>
+
+[gatcha] PARADA: escritura de hardware sin sustituir: CC006000 (DI), 4 bytes, valor 0000002A
+  pc 8020D804  lr 8020D7FC
+```
+
+Tras 25 774 despachos (12 ms) se para en la primera escritura a DI, dentro de `DVDInit`
+(`8020D798`, llamada desde `OSInit` en `801FF11C`). `DVDInit` es del paso 5 y es uno de los 8
+conflictos: se resuelve con la prueba dinámica antes de sustituirla. `OSGetTime` y
+`__OSGetSystemTime` (paso 4) todavía funcionan con el código original, que lee la base de tiempo
+del host.
 
 ### 17.6 Hitos rehechos
 

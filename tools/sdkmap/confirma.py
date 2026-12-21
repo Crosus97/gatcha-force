@@ -38,7 +38,7 @@ HW = [
     (r'^(AI|__AI)', ('CC006C', 'CC00503')),
     (r'^(AR|__AR)', ('CC00501', 'CC00502')),
     (r'^(DSP|__DSP)|^__OS(Init|Stop)AudioSystem$', ('CC00500',)),
-    (r'^__OS(InterruptInit|MaskInterrupts|UnmaskInterrupts|DispatchInterrupt)$|^OSGetResetButtonState$', ('CC0030',)),
+    (r'^__OS(InterruptInit|MaskInterrupts|UnmaskInterrupts|DispatchInterrupt)$|^OSGetResetButtonState$|^OSGetResetCode$', ('CC0030',)),
     (r'^__OSInitMemoryProtection$', ('CC0040',)),
     (r'^(GX|__GX)(Init|SetCPUFifo|SetGPFifo|FifoInit|Abort)', ('CC0000', 'CC0030', 'CC0040')),
     (r'^(GX|__GX)(Poke|PEInit|DrawDone|WaitDrawDone|SetDraw)', ('CC0010',)),

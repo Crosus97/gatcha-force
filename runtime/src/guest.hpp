@@ -11,6 +11,7 @@
 #include "core/cpu.h"
 
 #include <atomic>
+#include <initializer_list>
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -33,7 +34,13 @@ public:
   Guest& operator=(const Guest&) = delete;
 
   // Carga el DOL y prepara la memoria baja y los registros como al salir del apploader.
-  bool load(const Disc& disc, std::string& error);
+  // `console_type` va a 0x8000002C (lo lee OSInit para "Console Type").
+  bool load(const Disc& disc, uint32_t console_type, std::string& error);
+
+  // Tipos de consola del IPL (enum ConsoleType de Dolphin, Boot_BS2Emu): el de desarrollo que
+  // pone Dolphin, para comparar con ModernGekko durante el M0, y el de una consola de venta.
+  static constexpr uint32_t kConsoleDevkit = 0x10000006u;
+  static constexpr uint32_t kConsoleRetail = 0x00000003u;
 
   // Ejecuta el juego hasta que algo lo pare. No vuelve: la parada imprime el informe y termina
   // el proceso (red de seguridad, 17.1). `stop_requested` (cierre de la ventana) también para.
@@ -43,6 +50,8 @@ public:
 
   // Memoria de la GameCube (big-endian). Solo MEM1 (0x80000000/0xC0000000 + 24 MiB).
   uint8_t* ptr(uint32_t address, uint32_t size);
+  uint8_t read8(uint32_t address);
+  uint16_t read16(uint32_t address);
   uint32_t read32(uint32_t address);
   void write8(uint32_t address, uint8_t value);
   void write16(uint32_t address, uint16_t value);
@@ -51,6 +60,13 @@ public:
 
   // Informe de parada y fin del proceso.
   [[noreturn]] void stop(const std::string& reason);
+
+  CPUState& cpu() { return ctx_; }
+  // Cadena C de la memoria del juego (para OSReport y compañía).
+  std::string read_cstr(uint32_t address, size_t max = 4096);
+  // Llamada de nativo a código traducido (17.1): r3.. con los argumentos, lr centinela y
+  // despacho hasta que vuelve. Conserva lr y pc de quien llamó a la sustitución. Devuelve r3.
+  uint32_t call(uint32_t address, std::initializer_list<uint32_t> args = {});
 
 private:
   static u64 on_external_read(CPUState* cpu, u32 ea, u8 size);
@@ -68,6 +84,13 @@ private:
   void set_timebase(uint64_t value);
 
   const SdkHook* find_hook(uint32_t address) const;
+  void dispatch_once();
+
+public:
+  using NativeFn = void (*)(Guest&);
+
+private:
+  std::vector<NativeFn> natives_;  // sustitución nativa por gancho (mismo orden que la tabla)
 
   CPUState ctx_{};
   std::vector<uint8_t> ram_;

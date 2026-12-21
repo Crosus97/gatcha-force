@@ -5,8 +5,9 @@
 // para (la red de seguridad imprime dónde). La ventana de aurora sigue en el hilo principal.
 // Sin módulo (configurado sin GATCHA_ISO) solo abre la ventana, como en el paso 1.
 //
-// Uso: gatcha-runtime [--iso <imagen>] [--frames N]
+// Uso: gatcha-runtime [--iso <imagen>] [--console devkit|retail|0xVALOR] [--frames N]
 //   --iso     imagen del disco (por defecto, la que se usó para generar el módulo)
+//   --console tipo de consola que ve el juego (por defecto devkit, como Dolphin; retail = venta)
 //   --frames  cierra la ventana tras N fotogramas (para las pruebas)
 #include <aurora/aurora.h>
 #include <aurora/event.h>
@@ -66,6 +67,7 @@ int main(int argc, char* argv[]) {
   long max_frames = -1;
 #if GATCHA_HAVE_MODULE
   std::string iso = GATCHA_DEFAULT_ISO;
+  uint32_t console_type = gatcha::Guest::kConsoleDevkit;
 #endif
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
@@ -73,6 +75,21 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
     } else if (std::strcmp(argv[i], "--iso") == 0 && i + 1 < argc) {
       iso = argv[++i];
+    } else if (std::strcmp(argv[i], "--console") == 0 && i + 1 < argc) {
+      const char* v = argv[++i];
+      if (std::strcmp(v, "devkit") == 0) {
+        console_type = gatcha::Guest::kConsoleDevkit;
+      } else if (std::strcmp(v, "retail") == 0) {
+        console_type = gatcha::Guest::kConsoleRetail;
+      } else {
+        char* end = nullptr;
+        const unsigned long n = std::strtoul(v, &end, 0);
+        if (end == v || *end != '\0' || n > 0xFFFFFFFFul) {
+          std::fprintf(stderr, "gatcha-runtime: --console espera devkit, retail o un número: %s\n", v);
+          return 2;
+        }
+        console_type = uint32_t(n);
+      }
 #endif
     }
   }
@@ -82,7 +99,7 @@ int main(int argc, char* argv[]) {
   static gatcha::Disc disc;
   static gatcha::Guest guest;
   std::string error;
-  if (!disc.open(iso, error) || !guest.load(disc, error)) {
+  if (!disc.open(iso, error) || !guest.load(disc, console_type, error)) {
     std::fprintf(stderr, "gatcha-runtime: %s\n", error.c_str());
     return 1;
   }

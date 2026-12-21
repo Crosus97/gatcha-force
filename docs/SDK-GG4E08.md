@@ -22,7 +22,8 @@ python3 tools/sdkmap/confirma.py <main.dol> ~/.local/share/gatcha-force-dev/GALE
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
 para otro nombre).
 
-**Resultado: 155 funciones. C 114, 1 29, N 4, X 8.**
+**Resultado: 156 funciones. C 115, 1 29, N 4, X 8.** (`OSGetResetCode` se añadió en el paso 3,
+cuando el arranque llegó a ella: `ClearArena`, en `OSInit`, la llama en 801FEC50.)
 
 ## Conflictos (X), con lo que dicen las pruebas
 
@@ -50,7 +51,6 @@ iniciar la caché y GX. Las cuatro sin localizar, antes del paso en que hagan fa
 
 ## Tabla
 
-| Paso | Función | Dirección | Estado | Pruebas |
 |---|---|---|---|---|
 | 3 | `OSReport` | 802013F4 | C | orden (bloque OSReport…OSSetErrorHandler), firma de Dolphin |
 | 3 | `OSPanic` | 80201474 | C | orden (bloque OSReport…OSSetErrorHandler), firma de Dolphin |
@@ -70,6 +70,7 @@ iniciar la caché y GX. Las cuatro sin localizar, antes del paso en que hagan fa
 | 3 | `__OSUnlockSramEx` | 802055F8 | 1 | orden (align.py) |
 | 3 | `__OSSyncSram` | 8020561C | 1 | orden (align.py) |
 | 3 | `OSGetResetButtonState` | 80204C94 | C | orden (align.py ¹), firma de Dolphin, registros CC003000 |
+| 3 | `OSGetResetCode` | 80204B70 | C | orden (bloque OSRegisterResetFunction…OSGetResetButtonState), registros CC003024 |
 | 3 | `OSGetFontEncode` | 80202A60 | 1 | firma de Dolphin |
 | 3 | `DCEnable` | 802005F0 | C | orden (align.py), registros SPR1008 |
 | 3 | `DCInvalidateRange` | 80200604 | C | orden (bloque OSGetArenaHi…__OSCacheInit ¹), firma de Dolphin |

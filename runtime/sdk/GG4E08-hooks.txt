@@ -20,6 +20,7 @@
 80203B7C __OSMaskInterrupts 3
 80203C04 __OSUnmaskInterrupts 3
 80204204 __OSInitMemoryProtection 3
+80204B70 OSGetResetCode 3
 80204C94 OSGetResetButtonState 3
 802050A4 __OSInitSram 3
 802051E0 __OSLockSram 3

@@ -1,0 +1,22 @@
+// Todas las sustituciones nativas, por subsistema.
+#include "sdk.hpp"
+
+#include <vector>
+
+namespace gatcha::sdk {
+
+std::span<const Native> os_natives();
+std::span<const Native> exi_natives();
+std::span<const Native> si_natives();
+
+std::span<const Native> natives() {
+  static const std::vector<Native> all = [] {
+    std::vector<Native> v;
+    for (auto part : {os_natives(), exi_natives(), si_natives()})
+      v.insert(v.end(), part.begin(), part.end());
+    return v;
+  }();
+  return all;
+}
+
+}  // namespace gatcha::sdk

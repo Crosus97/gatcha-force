@@ -20,6 +20,7 @@
 3 __OSUnlockSramEx
 3 __OSSyncSram
 3 OSGetResetButtonState
+3 OSGetResetCode
 3 OSGetFontEncode
 3 DCEnable
 3 DCInvalidateRange

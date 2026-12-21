@@ -2,6 +2,7 @@
 
 #include "disc.hpp"
 #include "gg4e08_module.h"
+#include "sdk/sdk.hpp"
 
 #include <algorithm>
 #include <cinttypes>
@@ -65,7 +66,18 @@ int64_t local_time_since_1970() {
 
 }  // namespace
 
-Guest::Guest() : ram_(kMem1Size, 0), hook_calls_(std::size(kHooks), 0) {
+Guest::Guest() : natives_(std::size(kHooks), nullptr), ram_(kMem1Size, 0), hook_calls_(std::size(kHooks), 0) {
+  // Cada sustitución nativa va a la dirección confirmada de su función (runtime/sdk/
+  // GG4E08-hooks.txt). Una sustitución sin dirección confirmada no se puede usar (17.3).
+  for (const sdk::Native& n : sdk::natives()) {
+    const auto it = std::find_if(std::begin(kHooks), std::end(kHooks),
+                                 [&](const SdkHook& h) { return std::strcmp(h.name, n.name) == 0; });
+    if (it == std::end(kHooks)) {
+      std::fprintf(stderr, "gatcha: la sustitución %s no tiene dirección confirmada\n", n.name);
+      std::_Exit(2);
+    }
+    natives_[size_t(it - std::begin(kHooks))] = n.fn;
+  }
   ctx_.ram = ram_.data();
   ctx_.ram_size = kMem1Size;
   ctx_.external_user_data = this;
@@ -88,6 +100,11 @@ uint8_t* Guest::ptr(uint32_t address, uint32_t size) {
   return ram_.data() + off;
 }
 
+uint8_t Guest::read8(uint32_t a) { return *ptr(a, 1); }
+uint16_t Guest::read16(uint32_t a) {
+  const uint8_t* p = ptr(a, 2);
+  return uint16_t((p[0] << 8) | p[1]);
+}
 uint32_t Guest::read32(uint32_t a) {
   const uint8_t* p = ptr(a, 4);
   return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3];
@@ -120,7 +137,7 @@ void Guest::write64(uint32_t a, uint64_t v) {
 //   entre corchetes son las instrucciones del apploader que lo hacen (docs/RUNTIME-NATIVO.md,
 //   17.7).
 
-bool Guest::load(const Disc& disc, std::string& error) {
+bool Guest::load(const Disc& disc, uint32_t console_type, std::string& error) {
   const auto boot = disc.boot();
   const auto bi2 = disc.bi2();
   const auto dol = disc.dol();
@@ -140,10 +157,10 @@ bool Guest::load(const Disc& disc, std::string& error) {
   std::memcpy(ptr(0x80000000u, 0x20), boot.data(), 0x20);
   write32(0x80000020u, 0x0D15EA5Eu);  // arrancado desde la bootrom
   write32(0x80000028u, kMem1Size);    // memoria física
-  // Tipo de consola: Dolphin pone LatestDevkit (0x10000006) y no el de una consola de venta (3),
-  // con un TODO porque algunos juegos fallan con el de venta. Se usa el mismo para poder comparar
-  // con ModernGekko.
-  write32(0x8000002Cu, 0x10000006u);
+  // Tipo de consola: por defecto LatestDevkit (0x10000006), el que pone Dolphin (con un TODO
+  // porque algunos juegos fallan con el de venta), para poder comparar con ModernGekko. Se cambia
+  // con --console.
+  write32(0x8000002Cu, console_type);
   write32(0x800000CCu, 0);            // modo de vídeo del IPL: NTSC (GG4E08 es de EE. UU.)
   write32(0x800000D0u, 0x01000000u);  // ARAM: 16 MiB
   write32(0x800000F8u, 0x09A7EC80u);  // reloj del bus: 162 MHz
@@ -276,19 +293,51 @@ void Guest::run() {
   set_timebase(0);
   std::printf("[gatcha] arranque en %08X\n", ctx_.pc);
   std::fflush(stdout);
-  for (;;) {
-    if ((dispatches_ & 0x3FF) == 0) {
-      ctx_.timebase = timebase_now();
-      if (stop_requested.load(std::memory_order_relaxed))
-        stop("ventana cerrada");
-    }
-    ctx_.downcount = 0;
-    ++dispatches_;
-    if (!gatcha_module_call(&ctx_, ctx_.pc))
-      stop("no hay código traducido en pc");
-    if (ctx_.exception)
-      stop("excepción del PowerPC");
+  for (;;)
+    dispatch_once();
+}
+
+void Guest::dispatch_once() {
+  if ((dispatches_ & 0x3FF) == 0) {
+    ctx_.timebase = timebase_now();
+    if (stop_requested.load(std::memory_order_relaxed))
+      stop("ventana cerrada");
   }
+  ctx_.downcount = 0;
+  ++dispatches_;
+  if (!gatcha_module_call(&ctx_, ctx_.pc))
+    stop("no hay código traducido en pc");
+  if (ctx_.exception)
+    stop("excepción del PowerPC");
+}
+
+uint32_t Guest::call(uint32_t address, std::initializer_list<uint32_t> args) {
+  // Dirección de vuelta que no es código: el bucle sabe que la función ha terminado cuando el
+  // blr la deja en pc.
+  constexpr uint32_t kReturnSentinel = 0xFFFF0000u;
+  const uint32_t saved_lr = ctx_.lr;
+  const uint32_t saved_pc = ctx_.pc;
+  uint32_t r = 3;
+  for (uint32_t a : args)
+    ctx_.gpr[r++] = a;
+  ctx_.lr = kReturnSentinel;
+  ctx_.pc = address;
+  while (ctx_.pc != kReturnSentinel)
+    dispatch_once();
+  ctx_.lr = saved_lr;
+  ctx_.pc = saved_pc;
+  return ctx_.gpr[3];
+}
+
+std::string Guest::read_cstr(uint32_t address, size_t max) {
+  std::string out;
+  for (size_t i = 0; i < max; ++i) {
+    const uint8_t* p = ptr(address + uint32_t(i), 1);
+    if (!p || *p == 0)
+      break;
+    out.push_back(char(*p));
+  }
+  return out;
 }
 
 void Guest::stop(const std::string& reason) {
@@ -332,13 +381,20 @@ bool Guest::on_host_call(CPUState* cpu, u32 address) {
     g.last_hook_sp_ = cpu->gpr[1];
     const size_t i = size_t(hook - kHooks);
     if (g.hook_calls_[i]++ == 0)
-      std::printf("[sdk] %08X %s (paso %d), primera llamada desde %08X\n", hook->address, hook->name,
-                  hook->step, cpu->lr);
+      std::printf("[sdk] %08X %s (paso %d%s), primera llamada desde %08X\n", hook->address, hook->name,
+                  hook->step, g.natives_[i] ? ", nativa" : "", cpu->lr);
     g.last_sdk_ = hook;
     g.last_sdk_lr_ = cpu->lr;
   }
-  // Paso 2: todavía no hay sustituciones; se ejecuta la función traducida.
-  return false;
+  const size_t i = size_t(hook - kHooks);
+  if (!g.natives_[i])
+    return false;  // sin sustitución todavía: se ejecuta la función traducida
+  // Sustitución nativa: hace lo de la función del SDK y vuelve a quien la llamó.
+  const uint32_t lr = cpu->lr;
+  g.last_hook_ = 0;  // la siguiente llamada, aunque sea igual, es otra
+  g.natives_[i](g);
+  cpu->pc = lr;
+  return true;
 }
 
 u64 Guest::on_external_read(CPUState* cpu, u32 ea, u8 size) {

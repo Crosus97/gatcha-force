@@ -145,8 +145,13 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           generado desde la ISO al compilar (`-DGATCHA_ISO`), despachador, cargador sin IPL
           (lo que dejan el IPL y el apploader, analizado en 17.7) y disco con nod. Arranca en
           Windows y se para en `__OSInterruptInit` (escritura a PI `CC003004`).
-    - [ ] Pasos 3-8: consola y arranque del OS, tiempo y alarmas, disco, VI, puente GX,
-          audio mudo y ARAM.
+    - [x] Paso 3: consola y arranque del OS (`runtime/src/sdk/`): interrupciones, protección de
+          memoria, SRAM por defecto, cachés, audio del OS, EXI y SI sin dispositivos,
+          `OSReport`/`OSPanic`; `OSGetResetCode` añadida al mapa (156 funciones, C 115). Tipo de
+          consola configurable (`--console`). El OS imprime su cabecera y se para en `DVDInit`
+          (escritura a DI `CC006000`), del paso 5. Detalle en `docs/RUNTIME-NATIVO.md`, 17.8.
+    - [ ] Al terminar el M0: probar `--console retail` y decidir el valor por defecto.
+    - [ ] Pasos 4-8: tiempo y alarmas, disco, VI, puente GX, audio mudo y ARAM.
   - [ ] M1: intro con sonido (AX nativo a nivel de API).
   - [ ] M2: mandos y tarjeta.
   - [ ] M3: combate jugable.
