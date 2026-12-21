@@ -44,7 +44,7 @@ WIT_STAMP := .git/.recomp-wit-stamp
 
 .PHONY: help all check tools dolrecomp moderngekko moderngekko-patches submodules wit extract recompile run \
         llvm llvm-run clean clean-extracted clean-tools launcher dist tarball \
-        deck-module deck-sync deck-run deck-bench deck-savestate dolrecomp-patched
+        deck-module deck-sync deck-run deck-bench deck-savestate dolrecomp-patched fpcheck
 
 # Ajustes locales sin versionar (por ejemplo DECK=deck@<ip>).
 -include local.mk
@@ -330,6 +330,42 @@ deck-bench:
 # Con el juego abierto con deck-run: make deck-savestate NAME=combate1
 deck-savestate:
 	sh tools/deck/deck.sh savestate $(NAME)
+
+# --- Prueba bit a bit de los parches de coma flotante de GXRuntime (tools/fpcheck) --------
+# Compara GXRuntime con todos los parches de patches/DolRecomp/GXRuntime (build/fpcheck/new)
+# contra el mismo sin FPCHECK_PATCH (build/fpcheck/base, lo que hay hoy), con el clang de la
+# toolchain y las opciones del módulo. Las fuentes .c son las de "new".
+FPCHECK_DIR   := build/fpcheck
+FPCHECK_CC    ?= $(TOOLCHAIN_DIR)/bin/clang
+FPCHECK_N     ?= 3000000
+FPCHECK_PATCH ?= patches/DolRecomp/GXRuntime/0002-paired-single-fast-path.patch
+FPCHECK_FLAGS := -O2 -std=gnu11 -ffp-contract=off -fno-fast-math -DNDEBUG \
+	-DDOLRECOMP_NO_MEM_WRITE_JOURNAL -DDOLRECOMP_CPU_GEKKO
+
+fpcheck:
+	rm -rf $(FPCHECK_DIR)
+	@for t in base new; do \
+		d=$(FPCHECK_DIR)/$$t/GXRuntime; \
+		mkdir -p $$d/include/core $$d/src/core || exit 1; \
+		cp $(MG_VENDOR)/GXRuntime/include/core/cpu.h $(MG_VENDOR)/GXRuntime/include/core/types.h \
+			$$d/include/core/ || exit 1; \
+		cp $(MG_VENDOR)/GXRuntime/src/core/cpu.c $(MG_VENDOR)/GXRuntime/src/core/cpu_exception.c \
+			$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter.c \
+			$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_float.c \
+			$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_integer.c \
+			$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_table.c \
+			$(MG_VENDOR)/GXRuntime/src/core/cpu_interpreter_private.h $$d/src/core/ || exit 1; \
+		for p in $(sort $(wildcard patches/DolRecomp/GXRuntime/*.patch)); do \
+			if [ $$t = base ] && [ "$$p" = "$(FPCHECK_PATCH)" ]; then continue; fi; \
+			patch -s -p1 --forward --no-backup-if-mismatch -d $$d < "$$p" || exit 1; \
+		done; \
+	done
+	$(FPCHECK_CC) $(FPCHECK_FLAGS) -I$(FPCHECK_DIR)/base/GXRuntime/include \
+		-c tools/fpcheck/ref.c -o $(FPCHECK_DIR)/ref.o
+	$(FPCHECK_CC) $(FPCHECK_FLAGS) -Wno-comment -I$(FPCHECK_DIR)/new/GXRuntime/include \
+		-I$(FPCHECK_DIR)/new/GXRuntime/src -o $(FPCHECK_DIR)/ps_equiv tools/fpcheck/ps_equiv.c \
+		$(FPCHECK_DIR)/ref.o $(FPCHECK_DIR)/new/GXRuntime/src/core/*.c -lm
+	$(FPCHECK_DIR)/ps_equiv $(FPCHECK_N)
 
 # --- cleanup -------------------------------------------------------------------
 

@@ -1,0 +1,285 @@
+--- a/include/core/cpu.h
++++ b/include/core/cpu.h
+@@ -442,34 +442,261 @@
+  * The win is bigger than skipping a call: at every generated site w, gqr_index,
+  * indexed and cia are literals, so inlining lets the compiler fold the LSQE
+  * test and the w branch away per site, which it cannot do across a call. */
++/* Gatcha Force (patches/DolRecomp/GXRuntime/0002): the quantised types 4-7 get an
++ * inline path too. The CRI Sofdec decoder (IDCT and motion compensation) loads and
++ * stores 8- and 16-bit integers this way, and the out-of-line path, with ldexp from
++ * libm, was the largest single cost of the game's videos (docs/ANALISIS.md,
++ * "Vídeos Sofdec").
++ *
++ * Load: psq_dequant() computes (f32)ldexp(v, -scale) with v an 8- or 16-bit integer
++ * and scale in [-32, 31]. v * 2^-scale is exact in f64 and representable in f32, so
++ * multiplying by the power of two built from its bits gives the same value bit for
++ * bit, whatever the host rounding mode or FTZ/DAZ. Lanes are read in the same order
++ * as before (lane 0, then lane 1). */
++static inline f64 gxrt_psq_lane_load(CPUState* cpu, u32 ea, u32 type, f64 mult) {
++    f64 raw;
++    switch (type) {
++    case 4: raw = (f64)mem_read8(cpu, ea); break;
++    case 5: raw = (f64)mem_read16(cpu, ea); break;
++    case 6: raw = (f64)(s8)mem_read8(cpu, ea); break;
++    default: raw = (f64)(s16)mem_read16(cpu, ea); break;
++    }
++    return (f64)(f32)(raw * mult);
++}
++
+ static inline bool ppc_psq_load_inline(CPUState* cpu, u8 frD, u32 ea, bool w,
+                                        u8 gqr_index, bool indexed, u32 cia) {
+     const u32 gqr = cpu->gqr[gqr_index & 7u];
+-    if (((gqr >> 16) & 7u) == 0u && (indexed || (cpu->hid2 & PPC_HID2_LSQE) != 0u)) {
+-        cpu->fpr[frD] = f64_value(convert_to_double(mem_read32(cpu, ea)));
+-        cpu->ps1[frD] = w ? 1.0 : f64_value(convert_to_double(mem_read32(cpu, ea + 4u)));
+-        return true;
++    const u32 type = (gqr >> 16) & 7u;
++    if (indexed || (cpu->hid2 & PPC_HID2_LSQE) != 0u) {
++        if (type == 0u) {
++            cpu->fpr[frD] = f64_value(convert_to_double(mem_read32(cpu, ea)));
++            cpu->ps1[frD] = w ? 1.0 : f64_value(convert_to_double(mem_read32(cpu, ea + 4u)));
++            return true;
++        }
++        if (type >= 4u) {
++            const s32 scale = sign_extend((gqr >> 24) & 0x3Fu, 6);
++            const f64 mult = f64_value((u64)(1023 - scale) << 52); /* 2^-scale */
++            const u32 size = (type & 1u) ? 2u : 1u;
++            cpu->fpr[frD] = gxrt_psq_lane_load(cpu, ea, type, mult);
++            cpu->ps1[frD] = w ? 1.0 : gxrt_psq_lane_load(cpu, ea + size, type, mult);
++            return true;
++        }
+     }
+     return ppc_psq_load(cpu, frD, ea, w, gqr_index, indexed, cia);
+ }
+ 
++/* Store: psq_quantize_int() computes (f32)value * ldexpf(1.0f, scale), clamps in f32
++ * and truncates. ldexpf(1.0f, scale) for scale in [-32, 31] is the normal f32 built
++ * below from its bits, so the multiply is the same IEEE operation. The clamp and the
++ * truncation are copied as they are. */
++static inline s64 gxrt_psq_quantize(f64 value, s64 min_value, s64 max_value, f32 mult) {
++    f32 conv = (f32)value * mult;
++    if (conv != conv)
++        return 0;
++    if (conv <= (f32)min_value)
++        return min_value;
++    if (conv >= (f32)max_value)
++        return max_value;
++    return (s64)conv;
++}
++
++static inline void gxrt_psq_lane_store(CPUState* cpu, u32 ea, u32 type, f32 mult, f64 value) {
++    switch (type) {
++    case 4: mem_write8(cpu, ea, (u8)gxrt_psq_quantize(value, 0, 255, mult)); break;
++    case 5: mem_write16(cpu, ea, (u16)gxrt_psq_quantize(value, 0, 65535, mult)); break;
++    case 6: mem_write8(cpu, ea, (u8)(s8)gxrt_psq_quantize(value, -128, 127, mult)); break;
++    default: mem_write16(cpu, ea, (u16)(s16)gxrt_psq_quantize(value, -32768, 32767, mult)); break;
++    }
++}
++
+ static inline bool ppc_psq_store_inline(CPUState* cpu, u8 frS, u32 ea, bool w,
+                                         u8 gqr_index, bool indexed, u32 cia) {
+     const u32 gqr = cpu->gqr[gqr_index & 7u];
+-    if ((gqr & 7u) == 0u && (indexed || (cpu->hid2 & PPC_HID2_LSQE) != 0u)) {
+-        mem_write32(cpu, ea, convert_to_single_ftz(f64_bits(cpu->fpr[frS])));
+-        if (!w)
+-            mem_write32(cpu, ea + 4u, convert_to_single_ftz(f64_bits(cpu->ps1[frS])));
+-        return true;
++    const u32 type = gqr & 7u;
++    if (indexed || (cpu->hid2 & PPC_HID2_LSQE) != 0u) {
++        if (type == 0u) {
++            mem_write32(cpu, ea, convert_to_single_ftz(f64_bits(cpu->fpr[frS])));
++            if (!w)
++                mem_write32(cpu, ea + 4u, convert_to_single_ftz(f64_bits(cpu->ps1[frS])));
++            return true;
++        }
++        if (type >= 4u) {
++            const s32 scale = sign_extend((gqr >> 8) & 0x3Fu, 6);
++            const f32 mult = f32_value((u32)(127 + scale) << 23); /* 2^scale */
++            const u32 size = (type & 1u) ? 2u : 1u;
++            gxrt_psq_lane_store(cpu, ea, type, mult, cpu->fpr[frS]);
++            if (!w)
++                gxrt_psq_lane_store(cpu, ea + size, type, mult, cpu->ps1[frS]);
++            return true;
++        }
+     }
+     return ppc_psq_store(cpu, frS, ea, w, gqr_index, indexed, cia);
+ }
++
++/* Gatcha Force (patches/DolRecomp/GXRuntime/0002): single-precision and paired-single
++ * add, subtract and multiply inline. The generated code calls ppc_ps_add_op() & co.;
++ * the macros at the end of this header send those calls to the versions below.
++ *
++ * Each fast path only runs when the out-of-line version has no side effect besides
++ * its result (cpu_interpreter_float.c, ni_add/ni_sub/ni_mul):
++ *  - add/sub: all operands finite. Then ni_add/ni_sub raise nothing and do not touch
++ *    FI/FR (they only do when the result is NaN or an operand is infinite);
++ *  - mul: no NaN product and no denormal C operand (force_25bit_c of a denormal needs
++ *    leading_zeroes_u64; the rest is the same mask-and-round). ni_mul only has side
++ *    effects when the product is NaN.
++ * The arithmetic is the same C expressions as the out-of-line code (f64 operation,
++ * then force_single), so the result depends on the host rounding mode and FTZ/DAZ
++ * exactly as before. Otherwise they call the old function, before writing anything. */
++#define GXRT_FPSCR_NI 0x00000004u
++#define GXRT_FPSCR_FI_FR 0x00060000u
++
++static inline bool gxrt_f64_finite(f64 v) {
++    return (f64_bits(v) & 0x7FF0000000000000ull) != 0x7FF0000000000000ull;
++}
++
++static inline bool gxrt_f64_isnan(f64 v) {
++    return (f64_bits(v) & 0x7FFFFFFFFFFFFFFFull) > 0x7FF0000000000000ull;
++}
++
++static inline bool gxrt_f64_denormal(f64 v) {
++    const u64 b = f64_bits(v);
++    return (b & 0x7FF0000000000000ull) == 0 && (b & 0x000FFFFFFFFFFFFFull) != 0;
++}
++
++/* force_single() */
++static inline f32 gxrt_force_single(const CPUState* cpu, f64 value) {
++    if (cpu->fpscr & GXRT_FPSCR_NI) {
++        u64 no_sign = f64_bits(value) & 0x7FFFFFFFFFFFFFFFull;
++        if (no_sign < 0x3810000000000000ull) {
++            u32 flushed = (u32)((f64_bits(value) & 0x8000000000000000ull) >> 32);
++            return f32_value(flushed);
++        }
++    }
++    return (f32)value;
++}
++
++/* force_25bit_c(), non-denormal branch */
++static inline f64 gxrt_force_25bit_c_normal(f64 d) {
++    u64 integral = f64_bits(d);
++    integral = (integral & 0xFFFFFFFFF8000000ull) + (integral & 0x8000000ull);
++    return f64_value(integral);
++}
++
++/* set_fprf(classify_f32()) */
++static inline void gxrt_set_fprf_f32(CPUState* cpu, f32 value) {
++    u32 bits;
++    memcpy(&bits, &value, sizeof(bits));
++    u32 sign = bits >> 31;
++    u32 exponent = bits & 0x7F800000u;
++    u32 fraction = bits & 0x007FFFFFu;
++    u32 c;
++    if (exponent == 0x7F800000u)
++        c = fraction ? 0x11u : (sign ? 0x09u : 0x05u);
++    else if (exponent == 0)
++        c = fraction ? (sign ? 0x18u : 0x14u) : (sign ? 0x12u : 0x02u);
++    else
++        c = sign ? 0x08u : 0x04u;
++    cpu->fpscr = (cpu->fpscr & ~(0x1Fu << 12)) | ((c & 0x1Fu) << 12);
++}
++
++/* fp_write_single() */
++static inline void gxrt_write_single(CPUState* cpu, u8 d, f32 rounded) {
++    cpu->fpr[d] = (f64)rounded;
++    cpu->ps1[d] = (f64)rounded;
++    gxrt_set_fprf_f32(cpu, rounded);
++}
++
++static inline void gxrt_fadds(CPUState* cpu, u8 d, u8 a, u8 b) {
++    const f64 va = cpu->fpr[a], vb = cpu->fpr[b];
++    if (gxrt_f64_finite(va) && gxrt_f64_finite(vb)) {
++        gxrt_write_single(cpu, d, gxrt_force_single(cpu, va + vb));
++        return;
++    }
++    ppc_fadds(cpu, d, a, b);
++}
++
++static inline void gxrt_fsubs(CPUState* cpu, u8 d, u8 a, u8 b) {
++    const f64 va = cpu->fpr[a], vb = cpu->fpr[b];
++    if (gxrt_f64_finite(va) && gxrt_f64_finite(vb)) {
++        gxrt_write_single(cpu, d, gxrt_force_single(cpu, va - vb));
++        return;
++    }
++    ppc_fsubs(cpu, d, a, b);
++}
++
++static inline void gxrt_fmuls(CPUState* cpu, u8 d, u8 a, u8 c) {
++    const f64 vc = cpu->fpr[c];
++    if (!gxrt_f64_denormal(vc)) {
++        const f64 product = cpu->fpr[a] * gxrt_force_25bit_c_normal(vc);
++        if (!gxrt_f64_isnan(product)) {
++            gxrt_write_single(cpu, d, gxrt_force_single(cpu, product));
++            cpu->fpscr &= ~GXRT_FPSCR_FI_FR;
++            return;
++        }
++    }
++    ppc_fmuls(cpu, d, a, c);
++}
++
++static inline void gxrt_ps_add(CPUState* cpu, u8 d, u8 a, u8 b) {
++    const f64 a0 = cpu->fpr[a], b0 = cpu->fpr[b], a1 = cpu->ps1[a], b1 = cpu->ps1[b];
++    if (gxrt_f64_finite(a0) && gxrt_f64_finite(b0) && gxrt_f64_finite(a1) && gxrt_f64_finite(b1)) {
++        const f32 ps0 = gxrt_force_single(cpu, a0 + b0);
++        const f32 ps1 = gxrt_force_single(cpu, a1 + b1);
++        cpu->fpr[d] = (f64)ps0;
++        cpu->ps1[d] = (f64)ps1;
++        gxrt_set_fprf_f32(cpu, ps0);
++        return;
++    }
++    ppc_ps_add_op(cpu, d, a, b);
++}
++
++static inline void gxrt_ps_sub(CPUState* cpu, u8 d, u8 a, u8 b) {
++    const f64 a0 = cpu->fpr[a], b0 = cpu->fpr[b], a1 = cpu->ps1[a], b1 = cpu->ps1[b];
++    if (gxrt_f64_finite(a0) && gxrt_f64_finite(b0) && gxrt_f64_finite(a1) && gxrt_f64_finite(b1)) {
++        const f32 ps0 = gxrt_force_single(cpu, a0 - b0);
++        const f32 ps1 = gxrt_force_single(cpu, a1 - b1);
++        cpu->fpr[d] = (f64)ps0;
++        cpu->ps1[d] = (f64)ps1;
++        gxrt_set_fprf_f32(cpu, ps0);
++        return;
++    }
++    ppc_ps_sub_op(cpu, d, a, b);
++}
++
++static inline void gxrt_ps_mul(CPUState* cpu, u8 d, u8 a, u8 c) {
++    const f64 c0 = cpu->fpr[c], c1 = cpu->ps1[c];
++    if (!gxrt_f64_denormal(c0) && !gxrt_f64_denormal(c1)) {
++        const f64 p0 = cpu->fpr[a] * gxrt_force_25bit_c_normal(c0);
++        const f64 p1 = cpu->ps1[a] * gxrt_force_25bit_c_normal(c1);
++        if (!gxrt_f64_isnan(p0) && !gxrt_f64_isnan(p1)) {
++            const f32 ps0 = gxrt_force_single(cpu, p0);
++            const f32 ps1 = gxrt_force_single(cpu, p1);
++            cpu->fpr[d] = (f64)ps0;
++            cpu->ps1[d] = (f64)ps1;
++            gxrt_set_fprf_f32(cpu, ps0);
++            return;
++        }
++    }
++    ppc_ps_mul_op(cpu, d, a, c);
++}
+ u32 ppc_eciwx(CPUState* cpu, u32 ea, u32 cia);
+ void ppc_ecowx(CPUState* cpu, u32 ea, u32 value, u32 cia);
+ void ppc_tlbie(CPUState* cpu, u32 ea, u32 cia);
+ void ppc_fpscr_updated(CPUState* cpu);
+ void ppc_memory_fence(void);
+ 
++/* Gatcha Force (patches/DolRecomp/GXRuntime/0002): the generated code calls these
++ * names; the runtime sources that define them set GXRUNTIME_NO_INLINE_FP_ALIASES. */
++#ifndef GXRUNTIME_NO_INLINE_FP_ALIASES
++#define ppc_fadds gxrt_fadds
++#define ppc_fsubs gxrt_fsubs
++#define ppc_fmuls gxrt_fmuls
++#define ppc_ps_add_op gxrt_ps_add
++#define ppc_ps_sub_op gxrt_ps_sub
++#define ppc_ps_mul_op gxrt_ps_mul
++#endif
++
+ #ifdef __cplusplus
+ }
+ #endif
+--- a/src/core/cpu_interpreter_private.h
++++ b/src/core/cpu_interpreter_private.h
+@@ -1,6 +1,9 @@
+ #ifndef GXRUNTIME_CPU_INTERPRETER_PRIVATE_H
+ #define GXRUNTIME_CPU_INTERPRETER_PRIVATE_H
+ 
++/* Gatcha Force (patches/DolRecomp/GXRuntime/0002): the interpreter keeps the
++ * out-of-line ppc_fadds/ppc_ps_add_op & co.; only generated code uses the inline ones. */
++#define GXRUNTIME_NO_INLINE_FP_ALIASES
+ #include "core/cpu.h"
+ #include <math.h>
+ 
