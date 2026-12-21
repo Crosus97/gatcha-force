@@ -1,0 +1,206 @@
+--- a/src/app/cli.h
++++ b/src/app/cli.h
+@@ -33,6 +33,7 @@
+     int state_in_memory;
+     int lockstep_instrumentation;
+     int c_direct_calls;
++    const char* entry_hooks_path;
+ } CliOptions;
+ 
+ void print_usage(const char* argv0);
+--- a/src/app/cli.c
++++ b/src/app/cli.c
+@@ -18,6 +18,7 @@
+     fprintf(stderr, "  --backend c|llvm               Select generated-code backend (default: c)\n");
+     fprintf(stderr, "  --state-in-memory              Keep non-native guest state in CPUState\n");
+     fprintf(stderr, "  --c-direct-calls               C backend: call other chunks directly on bl\n");
++    fprintf(stderr, "  --entry-hooks <path>           C backend: host_call check at these entry addresses\n");
+     fprintf(stderr, "  --targets <set>                host, x86-64-v2, x86-64-v3, aarch64, aarch64-a57\n");
+     fprintf(stderr, "  --semantics exact|fast         PowerPC floating-point semantics (default: exact)\n");
+     fprintf(stderr, "  --instrumentation none|lockstep  Compile release or state-journal objects\n");
+@@ -431,6 +432,15 @@
+             continue;
+         }
+ 
++        if (strcmp(arg, "--entry-hooks") == 0) {
++            if (i + 1 >= argc) {
++                fprintf(stderr, "error: --entry-hooks needs a path\n");
++                return 0;
++            }
++            opts->entry_hooks_path = argv[++i];
++            continue;
++        }
++
+         if (strcmp(arg, "--map") == 0) {
+             if (i + 1 >= argc) {
+                 fprintf(stderr, "error: --map needs a path\n");
+--- a/src/app/pipeline.c
++++ b/src/app/pipeline.c
+@@ -33,6 +33,69 @@
+ 
+ #define DOLC_DEFAULT_CHUNK_INSTRUCTIONS 4096u
+ 
++static int compare_u32(const void* a, const void* b) {
++    u32 x = *(const u32*)a, y = *(const u32*)b;
++    return x < y ? -1 : x > y;
++}
++
++// --entry-hooks (Gatcha Force, patches/DolRecomp): one hexadecimal guest
++// address per line, optionally followed by a name; '#' starts a comment.
++// Returns a sorted, de-duplicated malloc'd array, or NULL (with *count 0) on
++// error after printing why.
++static u32* load_entry_hooks(const char* path, u32* count) {
++    *count = 0;
++    FILE* f = fopen(path, "r");
++    if (!f) {
++        fprintf(stderr, "error: cannot open --entry-hooks file %s\n", path);
++        return NULL;
++    }
++    u32 cap = 256, n = 0;
++    u32* addrs = (u32*)malloc(cap * sizeof(u32));
++    char line[512];
++    unsigned line_no = 0;
++    while (addrs && fgets(line, sizeof(line), f)) {
++        line_no++;
++        char* p = line;
++        while (*p == ' ' || *p == '\t')
++            p++;
++        if (*p == '#' || *p == '\n' || *p == '\r' || *p == '\0')
++            continue;
++        char* end = NULL;
++        errno = 0;
++        unsigned long value = strtoul(p, &end, 16);
++        if (errno || end == p || value > 0xFFFFFFFFul || (value & 3u) ||
++                (*end && *end != ' ' && *end != '\t' && *end != '\n' && *end != '\r')) {
++            fprintf(stderr, "error: %s:%u: expected a word-aligned hex address\n", path, line_no);
++            free(addrs);
++            fclose(f);
++            return NULL;
++        }
++        if (n == cap) {
++            u32* grown = (u32*)realloc(addrs, (size_t)cap * 2u * sizeof(u32));
++            if (!grown) {
++                free(addrs);
++                addrs = NULL;
++                break;
++            }
++            addrs = grown;
++            cap *= 2u;
++        }
++        addrs[n++] = (u32)value;
++    }
++    fclose(f);
++    if (!addrs) {
++        fprintf(stderr, "error: out of memory reading %s\n", path);
++        return NULL;
++    }
++    qsort(addrs, n, sizeof(u32), compare_u32);
++    u32 unique = 0;
++    for (u32 i = 0; i < n; ++i)
++        if (unique == 0 || addrs[unique - 1u] != addrs[i])
++            addrs[unique++] = addrs[i];
++    *count = unique;
++    return addrs;
++}
++
+ static u32 c_chunk_instructions(void) {
+     const char* configured = getenv("DOLRECOMP_C_CHUNK_INSTRUCTIONS");
+     if (!configured || !configured[0])
+@@ -1414,12 +1477,35 @@
+             }
+         }
+ 
++        // --entry-hooks (Gatcha Force, patches/DolRecomp): see emit_function().
++        u32* entry_hooks = NULL;
++        u32 entry_hook_count = 0;
++        if (options->entry_hooks_path) {
++            entry_hooks = load_entry_hooks(options->entry_hooks_path, &entry_hook_count);
++            if (!entry_hooks) {
++                emit_set_chunk_table(NULL, 0);
++                free(chunk_starts);
++                smc_analysis_free(&smc);
++                function_list_free(&funcs);
++                free(chunk_jobs);
++                free(insts);
++                fclose(header);
++                fclose(manifest);
++                return 0;
++            }
++            emit_set_entry_hooks(entry_hooks, entry_hook_count);
++            printf("  entry hooks: %u addresses from %s\n", entry_hook_count,
++                   options->entry_hooks_path);
++        }
++
+         u32 active_jobs = effective_chunk_jobs(section_job_count, jobs);
+         printf("  writing %u chunks with %u job%s\n",
+                section_job_count, active_jobs, active_jobs == 1 ? "" : "s");
+         int chunks_ok = run_chunk_jobs(chunk_jobs, section_job_count, jobs);
+         emit_set_chunk_table(NULL, 0);
++        emit_set_entry_hooks(NULL, 0);
+         free(chunk_starts);
++        free(entry_hooks);
+         if (!chunks_ok) {
+             smc_analysis_free(&smc);
+             function_list_free(&funcs);
+--- a/src/backend/emitter.h
++++ b/src/backend/emitter.h
+@@ -22,6 +22,7 @@
+ // runtime that validates mutable guest code there. Call before worker emission;
+ // passing count == 0 restores the safe return-to-chassis form.
+ void emit_set_chunk_table(const u32* starts, u32 count);
++void emit_set_entry_hooks(const u32* sorted_addresses, u32 count);
+ 
+ // emit a single recompiled function as C code
+ bool emit_function(FILE* out, const PPCInst* insts, u32 count, u32 func_addr);
+--- a/src/backend/emitter.c
++++ b/src/backend/emitter.c
+@@ -323,6 +323,34 @@
+     g_chunk_count = count ? count : 0;
+ }
+ 
++// Entry hooks (--entry-hooks, Gatcha Force, patches/DolRecomp): guest
++// addresses, sorted, at whose label the C backend asks the host first. A
++// same-chunk `bl` becomes a goto and a cross-chunk one a direct call, so the
++// dispatcher's host_call check alone would miss most calls to these entries;
++// a check at the label sees all of them. Same lifetime rules as the chunk
++// table: set before the worker pool starts, read-only while it runs.
++static const u32* g_entry_hooks = NULL;
++static u32 g_entry_hook_count = 0;
++
++void emit_set_entry_hooks(const u32* sorted_addresses, u32 count) {
++    g_entry_hooks = count ? sorted_addresses : NULL;
++    g_entry_hook_count = count ? count : 0;
++}
++
++static bool is_entry_hook(u32 addr) {
++    u32 lo = 0, hi = g_entry_hook_count;
++    while (lo < hi) {
++        u32 mid = lo + (hi - lo) / 2u;
++        if (g_entry_hooks[mid] == addr)
++            return true;
++        if (g_entry_hooks[mid] < addr)
++            lo = mid + 1u;
++        else
++            hi = mid;
++    }
++    return false;
++}
++
+ // The chunk whose func_<start>() covers `addr`, or 0 if none does. Chunks tile
+ // the text sections but the first one does not start on the common stride, so
+ // this binary-searches rather than dividing.
+@@ -1931,6 +1959,14 @@
+ 
+     for (u32 i = 0; i < count; i++) {
+         fprintf(out, "label_%08X:\n", insts[i].address);
++        // The host claims the entry: it has already run its replacement and
++        // set ctx->pc (normally to ctx->lr), exactly as when dolrecomp_call()
++        // dispatches here and ppc_host_call() returns true. A direct caller
++        // resumes inline when pc is its continuation; otherwise the
++        // dispatcher continues from pc.
++        if (g_entry_hook_count && is_entry_hook(insts[i].address))
++            fprintf(out, "    if (ctx->host_call && ppc_host_call(ctx, 0x%08Xu)) return;\n",
++                    insts[i].address);
+         if (cfg.loop_ends[i] != UINT32_MAX) {
+             u32 continuation = insts[cfg.loop_ends[i]].address + 4u;
+             fprintf(out, "    loop_%08X(ctx);\n", insts[i].address);

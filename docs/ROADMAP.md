@@ -141,8 +141,10 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           `runtime/third_party/GXRuntime` con los parches 0001 y 0002, `THIRD-PARTY.md`, CI).
           Ventana vacía con aurora sobre D3D12 en Windows (MSVC y clang-cl); compila en Linux
           (WSL, gcc 13). Detalle en `docs/RUNTIME-NATIVO.md`, 17.5.1.
-    - [ ] Paso 2: parche de puntos de entrada de DolRecomp, carga del módulo, despachador,
-          cargador del DOL y la FST con nod.
+    - [x] Paso 2: parche de puntos de entrada de DolRecomp (`patches/DolRecomp/0002`), módulo
+          generado desde la ISO al compilar (`-DGATCHA_ISO`), despachador, cargador sin IPL
+          (lo que dejan el IPL y el apploader, analizado en 17.7) y disco con nod. Arranca en
+          Windows y se para en `__OSInterruptInit` (escritura a PI `CC003004`).
     - [ ] Pasos 3-8: consola y arranque del OS, tiempo y alarmas, disco, VI, puente GX,
           audio mudo y ARAM.
   - [ ] M1: intro con sonido (AX nativo a nivel de API).

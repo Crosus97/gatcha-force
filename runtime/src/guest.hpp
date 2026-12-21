@@ -1,0 +1,86 @@
+// La CPU y la memoria del juego en el runtime nativo (docs/RUNTIME-NATIVO.md, 17).
+//
+// El código del juego es el módulo que DolRecomp traduce del main.dol del jugador. Aquí están:
+// - el cargador, que deja la memoria como la dejan el IPL y el apploader del disco (sin IPL);
+// - el bucle de despacho por continuaciones (sección 3.2);
+// - lo que el código traducido pide al anfitrión: instrucciones de sistema que no traduce
+//   (SPR, caché), puntos de entrada del SDK (sección 3.3) y la red de seguridad para cualquier
+//   acceso a hardware (17.1).
+#pragma once
+
+#include "core/cpu.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace gatcha {
+
+class Disc;
+
+struct SdkHook {
+  uint32_t address;
+  const char* name;
+  int step;  // paso del M0 en que se sustituye (docs/RUNTIME-NATIVO.md, 17.4)
+};
+
+class Guest {
+public:
+  Guest();
+  Guest(const Guest&) = delete;
+  Guest& operator=(const Guest&) = delete;
+
+  // Carga el DOL y prepara la memoria baja y los registros como al salir del apploader.
+  bool load(const Disc& disc, std::string& error);
+
+  // Ejecuta el juego hasta que algo lo pare. No vuelve: la parada imprime el informe y termina
+  // el proceso (red de seguridad, 17.1). `stop_requested` (cierre de la ventana) también para.
+  [[noreturn]] void run();
+
+  std::atomic<bool> stop_requested{false};
+
+  // Memoria de la GameCube (big-endian). Solo MEM1 (0x80000000/0xC0000000 + 24 MiB).
+  uint8_t* ptr(uint32_t address, uint32_t size);
+  uint32_t read32(uint32_t address);
+  void write8(uint32_t address, uint8_t value);
+  void write16(uint32_t address, uint16_t value);
+  void write32(uint32_t address, uint32_t value);
+  void write64(uint32_t address, uint64_t value);
+
+  // Informe de parada y fin del proceso.
+  [[noreturn]] void stop(const std::string& reason);
+
+private:
+  static u64 on_external_read(CPUState* cpu, u32 ea, u8 size);
+  static void on_external_write(CPUState* cpu, u32 ea, u64 value, u8 size);
+  static void* on_external_pointer(CPUState* cpu, u32 ea, u32 size);
+  static void on_instruction_fallback(CPUState* cpu, u32 raw, u32 cia);
+  static bool on_host_call(CPUState* cpu, u32 address);
+  static u32 on_spr_read(CPUState* cpu, u16 spr, u32 cia);
+  static void on_spr_write(CPUState* cpu, u16 spr, u32 value, u32 cia);
+  static void on_cache_control(CPUState* cpu, u8 operation, u32 ea, u32 cia);
+  static Guest& from(CPUState* cpu) { return *static_cast<Guest*>(cpu->external_user_data); }
+
+  // Base de tiempo (TBL/TBU) a 40,5 MHz con el reloj del host (sin tiempo virtual, 17.1).
+  uint64_t timebase_now() const;
+  void set_timebase(uint64_t value);
+
+  const SdkHook* find_hook(uint32_t address) const;
+
+  CPUState ctx_{};
+  std::vector<uint8_t> ram_;
+  uint32_t spr_[1024]{};
+  std::chrono::steady_clock::time_point tb_origin_;
+  uint64_t tb_at_origin_ = 0;
+
+  uint64_t dispatches_ = 0;
+  std::chrono::steady_clock::time_point started_;
+  std::vector<uint32_t> hook_calls_;  // llamadas por gancho, mismo orden que la tabla
+  uint32_t last_hook_ = 0, last_hook_lr_ = 0, last_hook_sp_ = 0;
+  const SdkHook* last_sdk_ = nullptr;
+  uint32_t last_sdk_lr_ = 0;
+};
+
+}  // namespace gatcha

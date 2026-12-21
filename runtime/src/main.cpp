@@ -1,18 +1,29 @@
-// Runtime nativo de Gatcha Force, paso 1 del M0 (docs/RUNTIME-NATIVO.md, 17.4): ventana vacía
-// con aurora. Todavía no carga el módulo ni la ISO.
+// Runtime nativo de Gatcha Force (docs/RUNTIME-NATIVO.md, 17).
 //
-// Uso: gatcha-runtime [--frames N]
-//   --frames N  sale sola tras N fotogramas (para las pruebas automáticas)
+// Paso 2 del M0: carga el main.dol de la ISO del jugador con nod, prepara la memoria como el
+// IPL y el apploader (sin IPL) y ejecuta el módulo traducido en su propio hilo hasta que algo lo
+// para (la red de seguridad imprime dónde). La ventana de aurora sigue en el hilo principal.
+// Sin módulo (configurado sin GATCHA_ISO) solo abre la ventana, como en el paso 1.
+//
+// Uso: gatcha-runtime [--iso <imagen>] [--frames N]
+//   --iso     imagen del disco (por defecto, la que se usó para generar el módulo)
+//   --frames  cierra la ventana tras N fotogramas (para las pruebas)
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <aurora/main.h>
 #include <dolphin/gx.h>
 
-#include "core/cpu.h"  // GXRuntime: CPUState, la ABI que comparte con el módulo
+#if GATCHA_HAVE_MODULE
+#include "disc.hpp"
+#include "guest.hpp"
+#endif
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <thread>
 
 namespace {
 
@@ -25,6 +36,8 @@ void log_callback(AuroraLogLevel level, const char* module, const char* message,
   case LOG_ERROR: name = "ERROR"; break;
   case LOG_FATAL: name = "FATAL"; break;
   }
+  if (level == LOG_DEBUG)
+    return;
   std::fprintf(level >= LOG_ERROR ? stderr : stdout, "[%s %s] %.*s\n", name, module, static_cast<int>(len),
                message);
   if (level == LOG_FATAL) {
@@ -51,13 +64,29 @@ const char* backend_name(AuroraBackend backend) {
 
 int main(int argc, char* argv[]) {
   long max_frames = -1;
+#if GATCHA_HAVE_MODULE
+  std::string iso = GATCHA_DEFAULT_ISO;
+#endif
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
       max_frames = std::strtol(argv[++i], nullptr, 10);
+#if GATCHA_HAVE_MODULE
+    } else if (std::strcmp(argv[i], "--iso") == 0 && i + 1 < argc) {
+      iso = argv[++i];
+#endif
     }
   }
 
-  std::printf("gatcha-runtime: sizeof(CPUState) = %zu\n", sizeof(CPUState));
+#if GATCHA_HAVE_MODULE
+  // Primero el disco y la memoria: si fallan, no hace falta abrir la ventana.
+  static gatcha::Disc disc;
+  static gatcha::Guest guest;
+  std::string error;
+  if (!disc.open(iso, error) || !guest.load(disc, error)) {
+    std::fprintf(stderr, "gatcha-runtime: %s\n", error.c_str());
+    return 1;
+  }
+#endif
 
   AuroraConfig config{};
   config.appName = "Gatcha Force";
@@ -66,6 +95,12 @@ int main(int argc, char* argv[]) {
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
   std::printf("gatcha-runtime: backend %s, ventana %ux%u\n", backend_name(info.backend), info.windowSize.width,
               info.windowSize.height);
+  std::fflush(stdout);
+
+#if GATCHA_HAVE_MODULE
+  std::thread cpu([] { guest.run(); });
+  cpu.detach();  // Guest::run no vuelve: la parada imprime el informe y termina el proceso
+#endif
 
   long frames = 0;
   bool exiting = false;
@@ -76,13 +111,20 @@ int main(int argc, char* argv[]) {
       ++event;
     }
     if (exiting || !aurora_begin_frame()) continue;
-    // Fondo liso: todavía no hay juego que dibujar.
+    // Fondo liso: el juego todavía no dibuja (puente GX, paso 7).
     GXSetCopyClear(GXColor{24, 24, 40, 255}, GX_MAX_Z24);
     aurora_end_frame();
     if (max_frames >= 0 && ++frames >= max_frames) exiting = true;
   }
 
+#if GATCHA_HAVE_MODULE
+  // El hilo del juego ve la petición, imprime el informe y termina el proceso.
+  guest.stop_requested = true;
+  for (;;)
+    std::this_thread::sleep_for(std::chrono::seconds(1));
+#else
   aurora_shutdown();
   std::printf("gatcha-runtime: %ld fotogramas, salida normal\n", frames);
   return 0;
+#endif
 }

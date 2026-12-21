@@ -787,7 +787,7 @@ mensaje de `98f77b6`).
 
 ## 17. M0 con sustitución de funciones (21-12-2026)
 
-Estado: **plan aprobado el 21-12-2026; paso 0 hecho (17.5)**. Rama `runtime/m0`, que sale de `main`.
+Estado: **plan aprobado el 21-12-2026; pasos 0, 1 y 2 hechos (17.5, 17.5.1, 17.7)**. Rama `runtime/m0`, que sale de `main`.
 
 ### 17.1 Enfoque
 
@@ -973,6 +973,90 @@ Lo que el paso 0 cambia del plan:
     sobre la RTX 3060 Ti, ventana 1280×960, 400 fotogramas y salida normal.
   - Linux (WSL, Ubuntu, gcc 13.3, CMake 3.28, Ninja): compila y enlaza sin bibliotecas sin
     resolver (`ldd`). En WSL no se prueba la gráfica.
+
+### 17.7 Paso 2: arranque sin IPL
+
+**Piezas** (todo dentro de la carpeta de compilación, a partir de la ISO del jugador; se activa
+configurando `runtime/` con `-DGATCHA_ISO=<imagen>`):
+1. `runtime/cmake/DolRecompPatched.cmake`: copia `lib/DolRecomp` (`git archive` de su commit) y
+   aplica `patches/DolRecomp/*.patch` con `git apply`. Nada de ModernGekko.
+2. `gatcha-dol` (`runtime/tools/gatcha_dol.cpp`): saca `main.dol` del disco con nod y escribe
+   `dol_info.h` (tamaño y FNV-1a de 64 bits).
+3. DolRecomp traduce con `--c-direct-calls --entry-hooks runtime/sdk/GG4E08-hooks.txt`. La lista
+   la genera `tools/sdkmap/hooks.py` desde `docs/SDK-GG4E08.md`: las 114 funciones en estado C
+   más `802A9654` (17.2).
+4. `runtime/module`: el C generado, GXRuntime y `module_glue.c` en una biblioteca estática
+   enlazada en `gatcha-runtime`.
+
+**Parche `patches/DolRecomp/0002-entry-hooks.patch`.** No emite `dolrecomp_dispatch_replacement`
+como proponía la sección 3.3. Emite la comprobación que el despachador generado ya hace en cada
+salto (`dolrecomp_call`: `if (ctx->host_call && ppc_host_call(ctx, address)) return 1;`). Así
+el runtime atiende las dos vías con una sola función: el gancho de `CPUState.host_call`. Si la
+sustituye, ejecuta la función nativa y pone `pc` (normalmente en `lr`).
+
+**El runtime atiende** (`runtime/src/guest.cpp`):
+- `instruction_fallback`, lo que DolRecomp no traduce (313 sitios en el DOL de GG4E08):
+  `mfspr`/`mtspr` de SPRG, HID0/1, BAT, PMC, L2CR, WPAR, DEC…; `mftb`; operaciones de caché
+  (`dcbi`, `icbi`, `dcbst`, `dcbf`), que en el host no hacen nada. Tras ejecutarla avanza `pc`:
+  el código generado vuelve al despachador con `pc` en la propia instrucción.
+- La base de tiempo (TBL/TBU) a 40,5 MHz con el reloj del host.
+- La red de seguridad: cualquier `external_read`/`external_write`, una DMA de la caché
+  bloqueada, una instrucción desconocida, un salto sin código traducido o una excepción paran el
+  runtime. El informe da el motivo, `pc`, `lr`, la última función del SDK enganchada y las
+  llamadas a cada gancho.
+- El módulo comprueba al arrancar que el `main.dol` del disco es el que se tradujo.
+
+**Sin IPL: qué deja en memoria el arranque.** Dolphin no rellena la memoria baja por su cuenta:
+ejecuta el apploader del disco (`Boot_BS2Emu.cpp`, `RunApploader`). Aquí no hay intérprete
+general (GXRuntime solo trae las ayudas de coma flotante), y además el apploader lee un registro
+de SI (`CC006430`, en `812002E0`). Por eso el cargador hace en nativo lo que hace el apploader de
+esta ISO (`2003/04/17`, entrada `81200258`, 0x1954 bytes de código).
+
+Se ha analizado con `tools/boot/lowmem.py`, que lleva un decodificador mínimo de PowerPC
+(`tools/boot/ppcmini.py`):
+
+```
+python3 tools/boot/lowmem.py apploader "iso/Gotcha Force (USA).iso" --all
+```
+
+| Dirección | Valor | Instrucciones del apploader |
+|---|---|---|
+| `800000E8` | bi2[0x00] (tamaño del monitor de depuración) | `8120087C`-`81200884` |
+| `800000EC` | `(0x80000000 + [0x80000028] - [E8]) & ~0x1F` | `8120088C`-`812008A4` |
+| `800000F0` | bi2[0x04] (memoria simulada); si es 0, la física; si pasa de la física, la física | `812008A8`-`812008B0`, `81200944`-`8120095C`, `812009F4`-`81200A30` |
+| FST | si `[F0]` < memoria: `(0x80000000 + [F0] - fst_max) & ~0x1F`; si no, `([EC] - fst_max) & ~0x1F` | `812009D4`-`812009EC`, `81200A34`-`81200A48` |
+| `800000F4` | FST − 0x2000; se copian ahí los 0x2000 bytes de bi2 | `81200A4C`-`81200A74` |
+| `800030EC` | si es 0, el desplazamiento del DOL (boot.bin 0x420) | `81200A90`-`81200AA8` |
+| Secciones del DOL | cada una, `align32(tamaño)` bytes desde `[30EC] + desplazamiento`; las de desplazamiento 0 no existen | `81200D74`-`81200DB0` |
+| FST | `align32(tamaño)` bytes desde boot.bin 0x424, si `[30EC]` < desplazamiento de la FST | `81200AB4`-`81200AC4`, `81200F40`-`81200F5C` |
+| `800030D4` | suma de `align32` de las 18 secciones, más `align32` de la FST si se cargó | `81200530`, `81200C00`-`81200C2C` |
+| `800030E4` | botones del mando al arrancar, que el apploader lee de SI: 0 (el M0 va sin mandos) | `81200FE4`-`81200FF8` |
+| `80000020`-`8000003C` | `0D15EA5E`, 1, arena baja 0, arena alta = FST, FST, `fst_max` | `81200728` (llamada en `81200FD4`) |
+
+Lo que escribe el IPL sale de `SetupGCMemory`, `EmulatedBS2_GC`, `SetupMSR`, `SetupHID` y
+`SetupBAT` (`Boot_BS2Emu.cpp`):
+- la cabecera del disco en `80000000`;
+- memoria física, tipo de consola (`LatestDevkit`, igual que Dolphin, para poder comparar);
+- vídeo NTSC, ARAM de 16 MiB, relojes;
+- `rfi` en `0x300`, `0x800` y `0xC00`;
+- la hora en `800030D8`;
+- MSR `0x2032`, HID0, HID2, las BAT y `r1`/`r2`/`r13`.
+
+En GG4E08 el FST mide 0x59 bytes (3 ficheros: `afs_data.afs`, `opening.bnr`,
+`poq_adx_usa.afs`) y queda en `817FFFA0`; bi2, en `817FDFA0`.
+
+**Resultado (21-12-2026, Windows, clang-cl 19.1.5).**
+- DolRecomp, compilado desde `lib/DolRecomp` con los parches 0001 y 0002, genera en Windows el
+  mismo C que en Linux: los 172 chunks y `generated.h` son idénticos salvo los finales de línea
+  (CRLF).
+- El arranque carga 3 888 672 bytes del DOL, la FST de 89 bytes en `817FFFA0` y bi2 en
+  `817FDFA0`, y salta a `80003154`.
+- Tras 896 despachos (0,7 ms) se para en la primera escritura a hardware:
+  `CC003004` (máscara de interrupciones de PI) = `000000F0`, en `pc 80203878`, dentro de
+  `__OSInterruptInit` (`80203830`, estado C), llamada desde `801FEF34` (OSInit).
+- Antes pasa por `ICFlashInvalidate`, `__OSGetSystemTime`, `OSGetTime` y `ICInvalidateRange`
+  (3 llamadas).
+- El paso 3 empieza por ahí.
 
 ### 17.6 Hitos rehechos
 
