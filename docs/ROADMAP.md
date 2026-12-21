@@ -108,22 +108,38 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
       Acceso a memoria solo de GameCube y llamadas directas entre chunks: demo sin límite de
       0,80 a 1,22, con límite a 60 FPS, sin cambios de comportamiento
       (`docs/RUNTIME-NATIVO.md`, sección 16; `docs/ANALISIS.md`, "hito 0").
-- [ ] Hito 0, lo que queda: coma flotante en línea y `switch` de entrada al chunk (opciones
-      6 y 5 de la sección 16), con prueba de equivalencia bit a bit; proponer los dos parches
-      a upstream.
+- [x] Paired single (rama `perf/paired-single`, commit `e3d91e1`, sin integrar en `main`):
+      parche `patches/DolRecomp/GXRuntime/0002`, con `psq_l`/`psq_st` cuantizados en línea.
+      Equivalencia bit a bit con `make fpcheck`. En la Deck, el opening pasa de 0,693 a 0,79 y
+      la demo no cambia. La tanda se cortó antes del combate y de la comparación de
+      imagen/audio.
+- **Fin del trabajo sobre ModernGekko (21-12-2026).** Ni optimizaciones, ni opciones de
+  Dolphin, ni arreglos encima de él: solo se usa como referencia para comparar
+  resultados. Lo que quedaba del hito 0 (coma flotante en línea, `switch` de entrada)
+  solo vuelve si se mide en el runtime nativo.
 - [x] Release 0.0.4 con el hito 0 y el doble núcleo por defecto (`CPUThread = True`). Probada
       jugando en la Deck: combates sin tirones, guardado y menú correctos. La build de
       depuración (`GATCHA_SMC_WATCH=1`) solo ve las 31 escrituras del arranque del OS en
       0x801FF4BC, que dejan la instrucción original (`docs/ANALISIS.md`, "Prueba jugada de la
       candidata a 0.0.4").
-- [ ] Hitos del runtime nativo (`docs/RUNTIME-NATIVO.md`, sección 12):
-  - [ ] M0: mapa del SDK completo (`tools/sdkmap`), parche de puntos de entrada en DolRecomp y
-        esqueleto CMake en `runtime/` (Windows y Linux).
-  - [ ] M1: arranca y lee el disco.
-  - [ ] M2: imagen (puente GX → aurora).
-  - [ ] M3: intro con imagen y sonido.
-  - [ ] M4: combate jugable.
-  - [ ] M5: Deck y release.
+- [ ] Hitos del runtime nativo, rehechos el 21-12-2026 (`docs/RUNTIME-NATIVO.md`, sección 17):
+      sustitución de funciones del SDK, sin emular registros ni CoreTiming. Rama `runtime/m0`.
+  - [ ] **M0: título.** El juego arranca sin ModernGekko y llega a la pantalla de título dibujada
+        con aurora. Sin sonido ni mandos; vale lento o con fallos gráficos. Plan en 17.4,
+        **pendiente de aprobar**:
+    - [ ] Paso 0: completar el mapa del SDK (`tools/sdkmap/hwregs.py`, `align.py` con
+          `GALE01_symbols.txt`, inventario de llamadas). Cada dirección con dos pruebas.
+    - [ ] Paso 1: esqueleto `runtime/` (CMake, aurora, SDL3, Dawn, nod,
+          `runtime/third_party/GXRuntime` con los parches 0001 y 0002, `THIRD-PARTY.md`).
+          Windows nativo; compila en Linux (WSL).
+    - [ ] Paso 2: parche de puntos de entrada de DolRecomp, carga del módulo, despachador,
+          cargador del DOL y la FST con nod.
+    - [ ] Pasos 3-8: consola y arranque del OS, tiempo y alarmas, disco, VI, puente GX,
+          audio mudo y ARAM.
+  - [ ] M1: intro con sonido (AX nativo a nivel de API).
+  - [ ] M2: mandos y tarjeta.
+  - [ ] M3: combate jugable.
+  - [ ] M4: Deck y release.
 
 ### Estado exacto para retomar (15-12-2026, después del hito 0)
 
@@ -185,6 +201,10 @@ límite 1,219 y 1,227 (`h0`).
    entrada, la coma flotante y la parte de Dolphin, porque el módulo ha adelgazado.
 2. Opción 6 (coma flotante en línea) con prueba de equivalencia contra el intérprete exacto.
 3. M0 del runtime nativo (la 0.0.4 ya está publicada).
+
+**Actualización del 21-12-2026:** los puntos 1 y 2 de arriba quedan descartados (no se trabaja
+más sobre ModernGekko). El siguiente paso es el M0 de la sección 17 de
+`docs/RUNTIME-NATIVO.md`, en la rama `runtime/m0`.
 
 ## Fase 4: Windows
 

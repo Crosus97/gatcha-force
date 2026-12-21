@@ -4,6 +4,14 @@ Estado: **diseño aprobado** (sección 15). Hito 0 hecho (sección 16). No hay c
 runtime todavía.
 Fecha: 15-12-2026. Rama `perf/runtime-nativo`.
 
+**Cambio de enfoque del 21-12-2026 (sección 17).** El runtime sustituye **funciones del SDK**
+por implementaciones nativas, como los ports de Melee. No emula registros de hardware (DI, VI,
+EXI, SI, ARAM, DSP/AI, PI) ni lleva una cola de eventos sobre tiempo virtual. Lo que dicen de
+eso las secciones 0, 4, 5, 7 y 12 queda sustituido por la sección 17. Se mantienen los hilos
+del SDK traducidos y el puente GX a nivel de FIFO. ModernGekko ya solo sirve de referencia para
+comparar resultados. El M0 pasa a ser "arranca sin ModernGekko y llega al título dibujado con
+aurora".
+
 Todo lo que se afirma del binario lleva su prueba (comando o script y salida) o una fuente
 citada. Lo que es estimación se marca como tal.
 
@@ -272,6 +280,10 @@ dentro de DolRecomp: opciones que ya tiene (`--profile-generate`/`--profile-use`
 
 ## 4. Tiempo y eventos sin CoreTiming
 
+> **Sustituido por la sección 17 (21-12-2026).** No hay cola de eventos sobre tiempo virtual ni
+> interrupciones emuladas. El tiempo (`OSGetTime`, `OSGetTick`), las alarmas y los callbacks
+> son funciones nativas sobre el reloj del host, y el ritmo de 60 Hz lo da la ventana.
+
 El SDK espera de la consola un reloj (TB a 40,5 MHz y decrementador) y unas pocas
 interrupciones. No hace falta un planificador por ciclos de todo el hardware, solo una cola con
 estos eventos:
@@ -302,6 +314,11 @@ Las interrupciones se entregan solo en puntos seguros:
 - al reactivar `MSR.EE`.
 
 ## 5. Subsistemas: qué se sustituye y a qué nivel
+
+> **Sustituido por la sección 17 (21-12-2026).** Todo se sustituye a nivel de función del SDK:
+> DVD (`DVDOpen`, `DVDRead`, `DVDReadAsync`…), VI, OS (tiempo, alarmas, interrupciones),
+> AX/AI/DSP en versión muda, EXI/SRAM, SI y ARAM. No se emula ningún registro de hardware.
+> Las filas "traducido" de esta tabla (hilos del OS, MTX, HSD) siguen valiendo.
 
 Criterio: sustituir por la función de **más bajo nivel** que no dependa del hardware. Así la
 lógica de colas y callbacks del SDK, que CRI usa por dentro, se queda traducida y sigue igual
@@ -413,6 +430,10 @@ salida de audio se hace con SDL3, que ya entra con aurora.
 Todas son herramientas de terceros con licencia libre (regla de la ISO).
 
 ## 7. Audio: AX nativo
+
+> **Cambio del 21-12-2026 (sección 17).** No se interceptan correos del DSP. En el M0, AX, AI y
+> DSP se sustituyen a nivel de API por una versión muda. El mezclador AX nativo, cuando
+> llegue, también entrará a nivel de API.
 
 - **Microcódigo de Gotcha Force:** 0x1EC0 bytes en 0x803A76C0 del DOL (lo carga
   `__AXOutInitDSP`, 0x802180DC). Con el hash de Dolphin (`HashEctor`) da **`0xE2136399`**, el
@@ -581,6 +602,8 @@ GX y su backend, PAD, CARD, ventana e ImGui (sección 6). DVD/nod, opcional.
 Todo lo copiado conserva su cabecera y se apunta en `THIRD-PARTY.md`.
 
 ## 12. Plan por hitos
+
+> **Hitos rehechos el 21-12-2026: sección 17.6.** La tabla de abajo es la del diseño original.
 
 Cada hito se valida contra ModernGekko con el **mismo módulo**. Herramientas que ya existen o
 que se añaden:
@@ -762,7 +785,191 @@ mensaje de `98f77b6`).
 - Si el runtime nativo necesita el diario para invalidar texturas (sección 6.2), hará falta
   una versión en línea (generaciones por bloque) en vez de la llamada por puntero.
 
+## 17. M0 con sustitución de funciones (21-12-2026)
+
+Estado: **plan, pendiente de aprobar**. Rama `runtime/m0`, que sale de `main`.
+
+### 17.1 Enfoque
+
+- Sin emulación de hardware ni CoreTiming (`CLAUDE.md`). El runtime sustituye **funciones del
+  SDK** por implementaciones nativas, con los puntos de entrada del parche de DolRecomp
+  (sección 3.3), como hacen los ports de Melee.
+- Los callbacks del SDK (fin de lectura, retrace, alarmas, AX) los llama el código nativo,
+  ejecutando la función traducida desde el runtime: se guarda el estado de la CPU, se pone un
+  `lr` centinela y se despacha hasta que vuelve. Solo con `MSR.EE` activo, para respetar las
+  secciones críticas de CRI (`OSDisableInterrupts`). El tiempo es el del reloj del host. No hay
+  tiempo virtual.
+- Se quedan traducidos: los hilos del OS (`OSCreateThread`, `SelectThread`, colas), los
+  montículos, MTX, HSD, CRI, la parte de software de AX (voces y bloques de parámetros en RAM),
+  CARD (que verá "sin tarjeta" a través de EXI) y la biblioteca GX salvo las funciones de la
+  tabla F.
+- GX: el puente a nivel de FIFO hacia aurora (sección 6) se mantiene.
+- **Red de seguridad:** cualquier acceso de `external_read`/`external_write` que no sea la FIFO
+  de GX (`0xCC008000`) para el runtime, con la dirección y el `pc`. Así, una función del SDK que
+  toque hardware y no esté sustituida aparece en el primer arranque, en vez de comportarse a
+  medias.
+- Desarrollo en Windows nativo (MSVC o clang-cl y CMake, clon en `C:\dev\gatcha-force`). Cada
+  commit compila también en Linux, comprobado en WSL. En WSL no se prueba la gráfica.
+
+### 17.2 Accesos directos a hardware fuera del SDK
+
+Prueba: un script (en el scratchpad de la sesión; pasa a `tools/sdkmap/hwregs.py` al empezar)
+busca `lis rX,0xCC00/0xCC01/0xC800` y los accesos con esa base en cada función de
+`tools/sdkmap/funcs.py`. Salen 190 funciones. Fuera del rango del SDK (0x801FF000-0x80233000):
+
+| Funciones | Qué tocan | Tratamiento |
+|---|---|---|
+| 14 del juego (80027C34…80097560) y 1 de HSD (8024B7CC) | FIFO de GX `0xCC008000` | Puente GX (aprobado) |
+| 8023CCF0-8023D4D0 (7 funciones) | EXI canal 2 (`0xCC006828`-`0xCC006838`) y `0xCC003000` | Controlador EXI2 de **MetroTRK**: las cadenas de sus llamadores son `"CALLING EXI2_Init"`, `"cc_read : error reading bytes from EXI2"` (8023218C, 8023206C) y `"MetroTRK for GAMECUBE v2.0"` (8022CE28). Solo se inicializa desde `__start` si hay monitor de depuración: `80003288 bl 8000314C` / `80003290 cmplwi r3,1` / `80003298 bl 80231408`, y el indicador lo pone `80003140` cuando el campo leído de 0x800000F4 (o de 0x800030E8) vale 4. Esa memoria baja la escribe nuestro cargador con 0, así que no se ejecuta. No hace falta nada |
+
+Accesos con el registro cargado desde un puntero global (por ejemplo `__VIRegs`) no los ve el
+script. Los cubre la red de seguridad de 17.1.
+
+El cargador del arranque (secciones del DOL, BSS, FST y memoria baja que dejan el IPL y el
+apploader) escribe RAM. No es emulación de hardware ni usa ningún IPL. Cada campo se documenta
+con su fuente al implementarlo.
+
+### 17.3 Cómo se confirma una dirección
+
+Hacen falta dos pruebas independientes, todas solo del DOL de Gotcha Force:
+1. alineamiento por tamaño y orden con `tools/sdkmap/align.py` (apéndice A; con ¹ si el
+   tamaño no es idéntico) o posición entre dos funciones ya confirmadas;
+2. una cadena que nombra la función (`refs.py`);
+3. registros de hardware que cuadran con el mapa de Dolphin
+   (`lib/ModernGekko/vendor/dolphin/Source/Core/Core/HW/`: `DSP.cpp`, `AudioInterface.cpp`,
+   `SI/SI.cpp`, `ProcessorInterface.h`, `MemoryInterface.cpp`, `DVD/DVDInterface.cpp`).
+
+Estado en las tablas: **C** = confirmada (dos pruebas); **1** = una prueba; **N** = sin
+localizar. Solo se sustituyen las C. Las demás se confirman antes de usarlas.
+
+**Erratas del apéndice A**, encontradas con cadenas:
+- `8020D4FC` no es `DVDInit`: referencia `"DVDReadAsync(): specified area is out of the file"`.
+  Es `DVDReadAsyncPrio`.
+- `8020D438` no es `DVDReadAsyncPrio`: solo llama a `8020D2D8`, que es recursiva (rutas de la
+  FST).
+- El `DVDInit` verdadero es, con bastante seguridad, `8020D798`: llama a `8020CEC0`
+  (`__DVDFSInit`), `80203800` (`__OSSetInterruptHandler`) y `80205F04` (`OSInitThreadQueue`), y
+  referencia `"load fst\n"`. Una prueba, falta la segunda.
+- `80203C04` (`__OSDispatchInterrupt`¹ en el apéndice): `8020D798` la llama justo después de
+  `__OSSetInterruptHandler`, el patrón de `__OSUnmaskInterrupts`. Queda en duda hasta
+  confirmarla.
+
+### 17.4 Funciones a sustituir para llegar al título, en orden
+
+Orden de trabajo = orden en que el arranque las necesita.
+
+**Paso 1. Esqueleto** (sin sustituciones): `runtime/` con CMake, aurora (MIT; trae Dawn, SDL3 y
+nod), `runtime/third_party/GXRuntime` con los parches 0001 y 0002, y `THIRD-PARTY.md`. Ventana
+de aurora en Windows; compila en Linux. CI en las dos plataformas.
+
+**Paso 2. Parche de puntos de entrada** (`patches/DolRecomp/0002-entry-hooks.patch`),
+carga del módulo, despachador, cargador del DOL y de la FST con nod. Llamada nativa a código
+traducido.
+
+**Paso 3. Consola y arranque del OS.**
+
+| Función | Dirección | Estado | Pruebas |
+|---|---|---|---|
+| `OSReport` | 802013F4 | 1 | La llaman `DVDOpen` (8020D1EC) con `"Warning: DVDOpen(): file '%s'…"` y `DVDInit` con `"load fst\n"`. Falta tamaño/orden |
+| `OSPanic` | 80201474 | 1 | Cadena `" in \"%s\" on line %d.\n"` |
+| `__OSInitAudioSystem` | 8020035C | C | Apéndice A + `DSP_MAIL_TO_DSP_HI` (0xCC005000) |
+| `__OSStopAudioSystem` | 80200518 | C | Apéndice A + 0xCC005000 |
+| `__OSInterruptInit` | 80203830 | C | Apéndice A + `PI_INTERRUPT_MASK` (0xCC003004) |
+| `__OSSetInterruptHandler` | 80203800 | 1 | Apéndice A |
+| `__OSMaskInterrupts` | 80203B7C | 1 | Apéndice A |
+| `__OSUnmaskInterrupts` | ¿80203C04? | 1 | En duda (17.3) |
+| `__OSInitMemoryProtection` | 80204204 | C¹ | Apéndice A¹ + `MI_PROT_TYPE` (0xCC004010) |
+| `__OSInitSram`, `__OSLockSram`, `__OSLockSramEx`, `__OSUnlockSram`, `__OSUnlockSramEx`, `__OSSyncSram` | 802050A4¹, 802051E0, 8020523C, 802055D4, 802055F8, 8020561C | 1 | Apéndice A. SRAM nativa con valores por defecto, sin IPL |
+| Funciones de OS sin nombre que tocan hardware | 801FF59C (`DI_CONFIG`), 80201E7C, 80202A60, 80202B44, 80202E78, 8020352C, 8020360C (VI 0x6C/0x6E), 80201F78 (EXI 0x680C), 802017B8 | N | Por identificar: puede que algunas no se ejecuten |
+| `DCFlushRange`, `DCInvalidateRange`, `DCStoreRange`, `ICInvalidateRange`, `ICFlashInvalidate`, `LC*` | — | N | Solo si el C generado no resuelve ya las instrucciones de caché. Se comprueba en el código generado |
+| EXI: `EXIImm`, `EXIImmEx`, `EXIDma`, `EXISync`, `EXIProbe`, `EXIProbeEx`, `EXIAttach`, `EXIDetach`, `EXISelect`, `EXISetExiCallback`, `EXIClearInterrupts` | 802075EC…80208154 | 1 | Apéndice A. "Sin dispositivos" |
+| EXI: `EXIInit`, `EXILock`, `EXIUnlock`, `EXIDeselect`, `EXIGetID` | — | N | |
+| SI: `SIInit`¹, `__SITransfer`, `SIGetStatus`, `SITransferCommands`, `SISetXY`¹, `SIEnablePolling`, `SIDisablePolling`, `SIGetResponseRaw` | 80209D9C, 80209E50, 8020A05C, 8020A0EC, 8020A0FC, 8020A168, 8020A204, 8020A270 | C | Apéndice A + `SI_COM_CSR`, `SI_CHANNEL_0_OUT`, `SI_STATUS_REG`, `SI_POLL` (0xCC006434/6400/6438/6430). "Sin mandos" |
+| SI: `SIRegisterPollingHandler`, `SIUnregisterPollingHandler`, `SIEnablePollingInterrupt`, `SISetCommand` | 80209BDC, 80209CA8, 80209B44, 8020A0D8 | 1 | Apéndice A |
+| SI: `SIGetType`, `SIGetTypeAsync`, `SIProbe`, `SITransfer` | — | N | |
+
+**Paso 4. Tiempo y alarmas** (reloj del host; el decrementador deja de usarse).
+
+| Función | Dirección | Estado |
+|---|---|---|
+| `OSGetTime`, `OSGetTick`, `__OSGetSystemTime` | — | N |
+| `OSCreateAlarm`, `OSSetAlarm`, `OSSetPeriodicAlarm`, `OSCancelAlarm`, `__OSInitAlarm` | — | N |
+
+**Paso 5. Disco** (nod; el callback lo llama el código nativo).
+
+| Función | Dirección | Estado | Pruebas |
+|---|---|---|---|
+| `DVDOpen` | 8020D1EC | C | Cadena `"Warning: DVDOpen(): file '%s' was not found under %s."` + posición entre `DVDConvertPathToEntrynum` y `DVDClose` |
+| `DVDReadAsyncPrio` | 8020D4FC | C | Cadena `"DVDReadAsync(): specified area is out of the file"` + posición tras `DVDClose` |
+| `DVDReadPrio` | 8020D5EC | C | Cadena `"DVDRead(): specified area is out of the file"` + posición tras `DVDReadAsyncPrio` |
+| `DVDConvertPathToEntrynum` | 8020CEF8 | 1 | Apéndice A; su cadena nombra a `DVDConvertEntrynumToPath`, así que no cuenta como segunda prueba |
+| `DVDClose` | 8020D2B4 | 1 | Apéndice A |
+| `DVDInit` | 8020D798 | 1 | Llamadas y `"load fst\n"` (17.3) |
+| `DVDReadAbsAsyncPrio` | 8020F380 | 1 | Apéndice A; la llaman las dos lecturas confirmadas |
+| `DVDGetDriveStatus`, `DVDCancel`¹, `DVDCancelAsync`¹, `DVDReadDiskID`, `DVDGetCurrentDiskID` | 8020F81C, 8020FBA4, 8020F928, 8020F52C, 8020FC74 | 1 | Apéndice A |
+| `DVDCheckDisk` | 8020FC7C | C¹ | Apéndice A¹ + `DI_COVER_REGISTER` (0xCC006004) |
+| `DVDFastOpen`, `DVDGetCommandBlockStatus`, `DVDGetFileInfoStatus`, `DVDChangeDir`, `DVDOpenDir`, `DVDReadDir` | — | N | Solo las que el juego o CRI llamen |
+
+**Paso 6. Vídeo (VI sobre aurora; 60 Hz de la ventana).**
+
+| Función | Dirección | Estado |
+|---|---|---|
+| `VIWaitForRetrace` | 802110D0 | 1 (apéndice A) |
+| `VIInit`, `VIConfigure`, `VIFlush`, `VISetNextFrameBuffer`, `VISetBlack`, `VIGetRetraceCount`, `VIGetNextField`, `VIGetCurrentLine`, `VISetPreRetraceCallback`, `VISetPostRetraceCallback`, `VIGetTvFormat`, `VIGetDTVStatus` | — | N. Candidatas por registros VI: 80210A20, 80210C20 (cadena de versión de VI), 80211598, 80212374-8021280C |
+
+**Paso 7. GX: puente FIFO → aurora**, más las funciones de GX que tocan CP, PE o PI.
+
+| Función | Dirección | Estado |
+|---|---|---|
+| `GXInit`, `GXSetCPUFifo`, `GXSetGPFifo`, `GXFlush`, `GXSetDrawDone`, `GXWaitDrawDone`, `GXDrawDone`, `GXSetDrawSync`, `GXReadDrawSync`, `GXSetDrawSyncCallback`, `GXSetDrawDoneCallback`, `GXBeginDisplayList`, `GXEndDisplayList`, `GXGetGPStatus`, `GXAbortFrame`, `GXPeekARGB`/`GXPeekZ` (si se usan) | — | N. Candidatas: 80226E98 y 80227004 escriben PI 0xCC003000 |
+
+**Paso 8. Audio mudo y ARAM.**
+
+| Función | Dirección | Estado | Pruebas |
+|---|---|---|---|
+| `AIInitDMA`, `AIStartDMA` | 80214634, 802146BC | C | Apéndice A + `AUDIO_DMA_START_HI` (0xCC005030), `AUDIO_DMA_CONTROL_LEN` (0xCC005036) |
+| `AISetDSPSampleRate`, `AIGetDSPSampleRate`, `AISetStreamPlayState`, `AIGetStreamPlayState`, `AISetStreamVolLeft/Right`, `AIGetStreamVolLeft/Right` | 802147BC, 8021489C, 802146D4, 802147AC, 80214994/802149C0, 802149B0/802149DC | C | Apéndice A + `AI_CONTROL_REGISTER`/`AI_VOLUME_REGISTER` (0xCC006C00/6C04) |
+| `AIRegisterDMACallback` | 802145F0 | 1 | Apéndice A |
+| `AIInit`, `AIStopDMA` | — | N | |
+| `__DSP_boot_task` | 8021CE90 | C | Apéndice A + cadena `"DSP is booting task: 0x%08X\n"` |
+| `__DSP_exec_task`, `__DSP_insert_task` | 8021CCF0, 8021D01C | 1 | Apéndice A |
+| `DSPInit`, `DSPAddTask`, `DSPCheckMailToDSP`, `DSPCheckMailFromDSP`, `DSPSendMailToDSP`, `DSPReadMailFromDSP`, `DSPCheckInit` | — | N | |
+| `__AXOutInit`, `__AXOutInitDSP` | 802181A8¹, 802180DC¹ | 1 | Apéndice A |
+| `AXRegisterCallback` | 80218548 | 1 | Apéndice A |
+| `AXInit`, `AXInitEx`, `AXQuit` | — | N | |
+| `ARStartDMA` | 80214F00 | C | Apéndice A + `AR_DMA_MMADDR_H` (0xCC005020) |
+| `ARAlloc`, `ARFree`, `ARRegisterDMACallback` | 80214FF0, 80215058, 80214EBC | 1 | Apéndice A |
+| `ARInit`, `ARGetDMAStatus`, `ARGetSize`, `ARCheckInit`, `ARGetBaseAddress`, `ARQInit`, `ARQPostRequest` | — | N | |
+
+**Resumen:** de unas 160 funciones, 28 están confirmadas (C), unas 45 tienen una prueba y unas
+85 están sin localizar. Lo más grande sin localizar: VI, GX, tiempo y alarmas, `AXInit` y
+`DSP*`, `ARInit` y `ARQ`.
+
+### 17.5 Paso 0: completar el mapa (antes del código del runtime)
+
+- `tools/sdkmap/hwregs.py` (registros por función) y cadenas en `refs.py` para toda una zona.
+- Volver a pasar `align.py` con `GALE01_symbols.txt` para localizar las N. Ese fichero ya no
+  está en la máquina: hace falta volver a traerlo de Melee Unlocked (solo desarrollo, fuera
+  del repo, decisión 4).
+- Inventario de las funciones del SDK que llaman el juego, CRI y HSD, para no sustituir lo
+  que no se usa.
+- Corregir el apéndice A con las erratas de 17.3.
+
+### 17.6 Hitos rehechos
+
+| Hito | Qué funciona | Validación |
+|---|---|---|
+| **M0. Título** | Arranca sin ModernGekko y llega a la pantalla de título dibujada con aurora. Sin sonido ni mandos; vale lento o con fallos gráficos. Windows nativo; compila en Linux | Mismas líneas de `OSReport` y mismos ficheros leídos, en el mismo orden, que ModernGekko; los 4 hilos de CRI creados; captura del título frente a la de ModernGekko |
+| M1. Intro con sonido | AX nativo a nivel de API (`0xE2136399`), salida SDL3; vídeo `op.sfd` y ADX | Envolvente y desfase de audio contra ModernGekko |
+| M2. Mandos y tarjeta | PAD sobre SDL3/aurora, CARD en `.gci` | Guion de mando desde el arranque |
+| M3. Combate jugable | Copias de EFB, lecturas de EFB, lo que falte del puente | Demo de batalla y combate por guion contra capturas de ModernGekko |
+| M4. Deck y release | Ritmo, rendimiento, empaquetado | `deck-bench`; a la Deck solo cuando arranque en el PC, preguntando antes |
+
 ## Apéndice A. Funciones del SDK localizadas en el DOL de Gotcha Force
+
+> **Erratas (21-12-2026, sección 17.3):** `8020D4FC` es `DVDReadAsyncPrio`, no `DVDInit`;
+> `8020D438` no es `DVDReadAsyncPrio`; `DVDInit` es probablemente `8020D798`; `80203C04` puede
+> ser `__OSUnmaskInterrupts`.
 
 ¹ = localizada por orden y tamaño parecido (no idéntico). Sin marca = tamaño idéntico al de
 Melee. Ojo: `OSLoadFPUContext` y `OSSaveFPUContext` comparten dirección en el `symbols.txt` de
