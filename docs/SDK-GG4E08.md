@@ -27,8 +27,9 @@ prueba en la misma dirección. Método completo y reglas de descarte: `docs/RUNT
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
 para otro nombre). Las candidatas descartadas salen entre paréntesis, con el motivo.
 
-**Resultado: 156 funciones. C 128, 1 24, N 4, X 0** (21-12-2026, tras la prueba dinámica; antes,
-C 115, 1 29, N 4, X 8). `OSGetResetCode` se añadió en el paso 3, cuando el arranque llegó a ella:
+**Resultado: 156 funciones. C 129, 1 23, N 4, X 0** (23-12-2026: `OSInitAlarm` con la prueba de
+la excepción que instala; tras la prueba dinámica del 21-12-2026 era C 128, y antes, C 115, 1 29,
+N 4, X 8). `OSGetResetCode` se añadió en el paso 3, cuando el arranque llegó a ella:
 `ClearArena`, en `OSInit`, la llama en 801FEC50.
 
 ## Prueba dinámica (5)
@@ -155,7 +156,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 4 | `OSGetTime` | 80207040 | C | orden (bloque OSGetTime…__OSGetSystemTime), registros SPR268 SPR269 |
 | 4 | `OSGetTick` | 80207058 | C | orden (bloque OSGetTime…__OSGetSystemTime), registros SPR268 |
 | 4 | `__OSGetSystemTime` | 80207060 | C | orden (bloque OSGetTime…__OSGetSystemTime), firma de Dolphin |
-| 4 | `OSInitAlarm` | 801FF5DC | 1 | orden (bloque OSInit…DLInsert) |
+| 4 | `OSInitAlarm` | 801FF5DC | C | orden (bloque OSInit…DLInsert), instala el manejador de la excepción 8 |
 | 4 | `OSCreateAlarm` | 801FF628 | C | orden (bloque OSInit…DLInsert ¹), traza: 198 llamadas dejan handler y tag a 0; 196 de esas alarmas llegan después a OSSetAlarm |
 | 4 | `OSSetAlarm` | 801FF888 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
 | 4 | `OSCancelAlarm` | 801FF8F0 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |

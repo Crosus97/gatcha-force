@@ -1188,7 +1188,81 @@ que una función no aparezca: el JIT puede seguir un `bl` sin pasar por el ganch
   - confirmadas: `OSGetTime`, `OSGetTick`, `__OSGetSystemTime`, `OSSetAlarm`, `OSCancelAlarm` y
     `OSCreateAlarm`;
   - con una sola prueba: `OSInitAlarm` (801FF5DC, orden). Se llama pronto, desde 8020C0AC, pero la
-    traza no tiene nada propio que comprobar.
+    traza no tiene nada propio que comprobar. Confirmada el 23-12-2026 con una segunda prueba
+    estática: instala el manejador de la excepción 8 (decrementador), `li r3,8` y `bl` a
+    `__OSSetExceptionHandler` (801FF5E0-801FF614).
+
+### 17.10 Paso 4: tiempo y alarmas (23-12-2026)
+
+Sin decrementador, sin su excepción y sin cola sobre tiempo virtual. Código en
+`runtime/src/sdk/alarm.cpp` y `runtime/src/guest.cpp` (`service_events`, `deliver_alarm`,
+`idle_wait`).
+
+**Tiempo.** `OSGetTime` (80207040), su copia de CRI (802A9654, aprobada en 17.2), `OSGetTick`
+(80207058) y `__OSGetSystemTime` (80207060) son nativas: la base de tiempo es el reloj monotónico
+del host pasado a la frecuencia de la consola (40,5 MHz), más el desfase de `0x800030D8` en
+`__OSGetSystemTime`, como el original (80207084-80207094).
+
+**Alarmas.** `OSInitAlarm` (801FF5DC), `OSCreateAlarm` (801FF628), `OSSetAlarm` (801FF888) y
+`OSCancelAlarm` (801FF8F0) son nativas y guardan la alarma en una cola del runtime ordenada por
+hora de disparo. Los campos de `OSAlarm` en memoria del juego (handler, fire, periodo) se escriben
+igual que el original, para quien los lea. En este DOL no hay `OSSetPeriodicAlarm` ni
+`OSSetAbsAlarm`; `InsertAlarm` (801FF638) solo lo llaman `OSSetAlarm` y el manejador del
+decrementador, y el decrementador solo lo escriben las funciones de alarmas (`SetTimer`,
+801FEA0C). Con las cuatro nativas, la cola del SDK no se usa.
+
+**Cuándo salta un manejador.** En el hilo de la CPU, en el punto seguro del bucle principal: entre
+dos despachos, con todo el estado en `CPUState` y `pc` en una instrucción entera. Se mira cada 64
+despachos y siempre en el bucle de espera de `SelectThread` (80206350), y solo con `MSR[EE]`
+activo, así que las secciones críticas del SDK (`OSDisableInterrupts`) se respetan. Una alarma por
+vez, como `DecrementerExceptionCallback` (801FFA0C): se guarda el estado en el contexto actual con
+`OS_CONTEXT_STATE_EXC`, se ejecuta la misma secuencia del SDK (`OSDisableScheduler`, contexto de
+excepción en la pila, `handler(alarm, context)`, `OSEnableScheduler`) y se sigue con
+`__OSReschedule` y `OSLoadContext` sin anidar. Detalle de los hilos en la propuesta aprobada el
+22-12-2026.
+
+**Espera sin consumir CPU.** En el bucle de espera (pc 80206350, `RunQueueBits` = 0, EE activo)
+el hilo del host duerme en una variable de condición hasta la siguiente alarma, un aviso de otro
+hilo (`Guest::wake`, para los callbacks de disco y vídeo de los pasos siguientes) o 20 ms como
+mucho, para ver el cierre de la ventana. `--sin-espera` lo desactiva para comparar.
+
+**Paradas del host.** Límite: **50 ms**. Si entre dos pasos por el punto seguro pasan más de 50 ms
+que el runtime no ha dormido (ventana arrastrada, depurador, tirón), la base de tiempo se corre
+hacia delante lo que sobra: para el juego, la parada dura 50 ms. Solo vencen las alarmas de esos
+50 ms, no las de toda la parada. Son 3 cuadros a 60 Hz: tapa un tirón normal sin que el juego note
+un salto, y una parada larga no dispara de golpe los plazos que el juego no ha podido esperar. El
+reloj del juego se queda atrás del de pared lo que dure la parada menos 50 ms; nada del juego
+depende de la hora de pared (la fecha del RTC es del paso de SRAM).
+
+**Medidas** (Windows, clang-cl, `--prueba-alarmas`). El arranque normal se para en `DVDInit`
+(paso 5) antes de que el juego use alarmas, así que la prueba entra ahí, con `OSInit` ya hecho:
+programa alarmas con `OSSetAlarm` nativo, deja la CPU en el bucle de espera del SDK y mide.
+
+| Prueba | Con espera (por defecto) | `--sin-espera` (antes) |
+|---|---|---|
+| Precisión: 36 alarmas de 1 ms a 2 s | retraso medio 0,72 ms, máximo 1,74 ms | medio 0,002 ms, máximo 0,005 ms |
+| Reposo de 5 s: CPU del proceso | 0,9 % de un núcleo (hilo del juego 0,0 %) | 100,3 % (hilo del juego 100 %) |
+| Parada de 500 ms con 20 alarmas de 10 a 200 ms | 1 parada detectada, 450,6 ms descontados; retraso máximo 39,7 ms; como mucho 5 en el mismo ms | igual |
+
+El retraso con espera es la resolución del temporizador de Windows al dormir (1-2 ms). En la
+parada, las 5 alarmas que caen en los 50 ms permitidos saltan seguidas al volver; las otras 15
+siguen con su separación de 10 ms.
+
+**Lo que espera el juego.** En la traza de ModernGekko (17.9) el juego solo programa una alarma:
+`OSSetAlarm` de 405 000 000 ticks (10 s) desde 8020C580, con el manejador 8020C420, el plazo de
+vigilancia del disco; se cancela después de cada lectura. 1,7 ms sobre 10 s es un 0,02 %. El
+ritmo de 60 Hz no va por alarmas (es VI, paso 6).
+
+**Accesos al decrementador.** Si código no sustituido lee o escribe el decrementador, el runtime
+se para. Fuera del SDK hay dos: `mfdec` en 802311AC y `mtdec` en 80231288, en la misma zona
+(pendientes de aprobación uno a uno si se llega a ellos; en el arranque actual no se ejecutan).
+
+**FPU perezosa.** El SDK cambia la FPU entre hilos de forma perezosa con la excepción "FPU no
+disponible": `OSLoadContext` no restaura los FPR y el primer uso de coma flotante con `MSR[FP]` = 0
+salta a su manejador. GXRuntime genera esa excepción y el runtime se para con ella. Alrededor de
+los manejadores de alarma el runtime guarda y restaura la FPU en el host, así que no aparece aquí;
+en el primer cambio de hilo real (pasos siguientes) sí puede. Propuesta pendiente de aprobación:
+cambio de FPU nativo e inmediato en `OSLoadContext`/`OSSaveContext`.
 
 ### 17.6 Hitos rehechos
 

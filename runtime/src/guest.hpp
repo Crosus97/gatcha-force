@@ -11,9 +11,11 @@
 #include "core/cpu.h"
 
 #include <atomic>
-#include <initializer_list>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
+#include <initializer_list>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -68,6 +70,22 @@ public:
   // despacho hasta que vuelve. Conserva lr y pc de quien llamó a la sustitución. Devuelve r3.
   uint32_t call(uint32_t address, std::initializer_list<uint32_t> args = {});
 
+  // ---- Alarmas (paso 4, docs/RUNTIME-NATIVO.md 17.10) ----
+  // Hora del sistema del SDK: base de tiempo + desfase de 800030D8 (__OSGetSystemTime,
+  // 80207080-80207094).
+  uint64_t timebase_now() const;  // base de tiempo del juego: reloj del host a 40.5 MHz
+  uint64_t system_time();
+  // Cola nativa de alarmas, por hora de disparo (y orden de llegada si coinciden).
+  void alarm_insert(uint32_t alarm, uint64_t fire, uint32_t handler);
+  bool alarm_cancel(uint32_t alarm);
+  void alarm_clear();
+  // Despierta al hilo de la CPU si duerme en la espera del SDK (para avisos de otros hilos).
+  void wake();
+
+  // Opciones de prueba (main.cpp): sin dormir en la espera, y prueba de alarmas.
+  bool idle_sleep = true;
+  bool alarm_test = false;
+
 private:
   static u64 on_external_read(CPUState* cpu, u32 ea, u8 size);
   static void on_external_write(CPUState* cpu, u32 ea, u64 value, u8 size);
@@ -80,11 +98,18 @@ private:
   static Guest& from(CPUState* cpu) { return *static_cast<Guest*>(cpu->external_user_data); }
 
   // Base de tiempo (TBL/TBU) a 40,5 MHz con el reloj del host (sin tiempo virtual, 17.1).
-  uint64_t timebase_now() const;
   void set_timebase(uint64_t value);
 
   const SdkHook* find_hook(uint32_t address) const;
   void dispatch_once();
+  void step();
+
+  // Punto seguro del bucle principal: alarmas vencidas, espera y retrasos del host.
+  void service_events();
+  void deliver_alarm(uint64_t now);
+  void idle_wait(uint64_t now);
+  void run_alarm_test();
+  void report_alarms();
 
 public:
   using NativeFn = void (*)(Guest&);
@@ -97,6 +122,28 @@ private:
   uint32_t spr_[1024]{};
   std::chrono::steady_clock::time_point tb_origin_;
   uint64_t tb_at_origin_ = 0;
+
+  struct Alarm {
+    uint32_t alarm, handler;
+    uint64_t fire, order;
+  };
+  std::vector<Alarm> alarms_;  // ordenada por (fire, order)
+  uint64_t alarm_order_ = 0;
+  uint32_t pending_context_ = 0;  // contexto que retoma OSLoadContext tras __OSReschedule
+  // Medidas: retraso de disparo en ticks, paradas del host y tiempo dormido.
+  uint64_t alarms_fired_ = 0, late_sum_ = 0, late_max_ = 0, stalls_ = 0;
+  std::chrono::steady_clock::duration stall_total_{}, slept_total_{};
+  std::chrono::steady_clock::time_point last_service_;
+  std::chrono::steady_clock::duration slept_since_service_{};
+  std::mutex wake_mutex_;
+  std::condition_variable wake_cv_;
+  bool wake_flag_ = false;
+  // Prueba de alarmas.
+  struct TestFire {
+    uint32_t alarm;
+    uint64_t fire, at;
+  };
+  std::vector<TestFire> test_fires_;
 
   uint64_t dispatches_ = 0;
   std::chrono::steady_clock::time_point started_;

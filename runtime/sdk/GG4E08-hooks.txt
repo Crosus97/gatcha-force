@@ -3,6 +3,7 @@
 # más las sustituciones aprobadas en 17.2. No editar a mano.
 # DIRECCIÓN NOMBRE PASO
 801FF59C __OSGetDIConfig 3
+801FF5DC OSInitAlarm 4
 801FF628 OSCreateAlarm 4
 801FF888 OSSetAlarm 4
 801FF8F0 OSCancelAlarm 4

@@ -151,7 +151,11 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           consola configurable (`--console`). El OS imprime su cabecera y se para en `DVDInit`
           (escritura a DI `CC006000`), del paso 5. Detalle en `docs/RUNTIME-NATIVO.md`, 17.8.
     - [ ] Al terminar el M0: probar `--console retail` y decidir el valor por defecto.
-    - [ ] Pasos 4-8: tiempo y alarmas, disco, VI, puente GX, audio mudo y ARAM.
+    - [x] Paso 4: tiempo y alarmas nativos con el reloj del host, disparo en el punto seguro del
+          bucle, espera sin CPU en el bucle de `SelectThread` (0,9 % de un núcleo frente a 100 %)
+          y límite de 50 ms para paradas del host. El arranque sigue parándose en `DVDInit`.
+          Detalle y medidas en `docs/RUNTIME-NATIVO.md`, 17.10.
+    - [ ] Pasos 5-8: disco, VI, puente GX, audio mudo y ARAM.
   - [ ] M1: intro con sonido (AX nativo a nivel de API).
   - [ ] M2: mandos y tarjeta.
   - [ ] M3: combate jugable.

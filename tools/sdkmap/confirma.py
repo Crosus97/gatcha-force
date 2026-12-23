@@ -5,7 +5,8 @@
 #   2 cadena:   la función referencia una cadena que la nombra (GG4E08-cadenas.txt, comprobado aquí);
 #   3 hardware: toca registros o SPR de su propio bloque de hardware (tabla HW de abajo, con el
 #               mapa de Dolphin como fuente), según hwregs.py;
-#               Las funciones de caché cuentan aquí por sus instrucciones (tabla INS);
+#               Las funciones de caché cuentan aquí por sus instrucciones (tabla INS), y
+#               OSInitAlarm por la excepción cuyo manejador instala (tabla EXC);
 #   4 firma:    la base de firmas de Dolphin (sigdb.py) da ese nombre en una sola dirección del DOL,
 #               con el mismo tamaño y al menos 32 bytes (las funciones más cortas chocan);
 #   5 traza:    comportamiento observado en ModernGekko (tools/trazasdk, resultado en
@@ -72,6 +73,31 @@ INS = {'DCStoreRange': ({'dcbst', 'sc'}, set()), 'DCFlushRangeNoSync': ({'dcbf'}
        'DCFlushRange': ({'dcbf', 'sc'}, set()), 'DCInvalidateRange': ({'dcbi'}, {'sc'}),
        'ICInvalidateRange': ({'icbi'}, set())}
 XO31 = {54: 'dcbst', 86: 'dcbf', 470: 'dcbi', 982: 'icbi'}
+
+# Excepciones: la función instala el manejador de la excepción N del OS (aprobado el 21-12-2026
+# para OSInitAlarm: __OS_EXCEPTION_DECREMENTER = 8, os/OSException.h de aurora). Cuenta como prueba
+# de hardware: el decrementador es el temporizador de la CPU sobre el que van las alarmas. Se busca
+# "li r3, N" seguido (a menos de 8 instrucciones) de un bl a una función corta que guarda r4 en la
+# tabla de excepciones del OS: lwz de un puntero relativo a r13, stw r4 y blr.
+EXC = {'OSInitAlarm': 8}
+
+def sets_exception(text, f, size, n):
+    def setter(t):
+        body = [text.get(t + 4 * i) for i in range(8)]
+        if None in body: return False
+        lwz_r13 = any(w >> 26 == 32 and (w >> 16) & 31 == 13 for w in body)
+        stw_r4 = any(w >> 26 == 36 and (w >> 21) & 31 == 4 for w in body)
+        return lwz_r13 and stw_r4 and 0x4E800020 in body
+    li = None
+    for a in range(f, f + size, 4):
+        w = text.get(a)
+        if w is None: break
+        if w >> 26 == 14 and (w >> 21) & 31 == 3 and (w >> 16) & 31 == 0 and w & 0xFFFF == n:
+            li = a
+        elif li is not None and w >> 26 == 18 and w & 3 == 1 and a - li <= 32:
+            t = (a + ((w & 0x3FFFFFC) ^ 0x2000000) - 0x2000000) & 0xFFFFFFFF
+            if setter(t): return True
+    return False
 
 def instructions(text, f, size):
     out = set()
@@ -216,6 +242,11 @@ def main():
                     drop(name, a, 'instrucciones %s, se esperaba %s%s' % (
                         ' '.join(sorted(ins)) or 'ninguna de caché', ' '.join(sorted(need)),
                         ' sin ' + ' '.join(sorted(avoid)) if avoid else ''))
+        if name in EXC:
+            for a in list(proofs[name]):
+                if sets_exception(text, a, size[a], EXC[name]):
+                    proofs[name][a].add(3)
+                    detail[name][a].append('instala el manejador de la excepción %d' % EXC[name])
         if not rule: continue
         for a in list(proofs[name]):
             regs = sorted({r for r, _ in hw.get(a, ()) if r.startswith(rule)})

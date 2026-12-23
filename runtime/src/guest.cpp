@@ -5,12 +5,22 @@
 #include "sdk/sdk.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <iterator>
+#include <thread>
+
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#endif
 
 namespace gatcha {
 namespace {
@@ -28,6 +38,69 @@ uint32_t be32(std::span<const uint8_t> b, size_t at) {
 }
 
 uint32_t align32(uint32_t v) { return (v + 31u) & ~31u; }
+
+// ---- Constantes del paso 4 (docs/RUNTIME-NATIVO.md, 17.10) ----
+// Direcciones de vuelta que no son código, atendidas por el propio despachador.
+constexpr uint32_t kRescheduleReturn = 0xFFFF0010u;  // vuelta de __OSReschedule tras una alarma
+constexpr uint32_t kTestHandler = 0xFFFF0020u;       // manejador de la prueba de alarmas
+constexpr uint32_t kTestEntry = 0xFFFF0030u;         // entrada a la prueba de alarmas
+// Bucle de espera de SelectThread: con las interrupciones activadas (OSEnableInterrupts en
+// 8020634C) mira RunQueueBits (r13-20760) hasta que haya un hilo listo (80206350-80206358).
+constexpr uint32_t kIdleLoop = 0x80206350u;
+constexpr int32_t kRunQueueBits = -20760;
+// Funciones traducidas de la secuencia que el SDK hace al disparar una alarma
+// (DecrementerExceptionCallback, 801FFBD4-801FFC18). Direcciones de sus bl.
+constexpr uint32_t kOSDisableScheduler = 0x80205F20u;
+constexpr uint32_t kOSEnableScheduler = 0x80205F60u;
+constexpr uint32_t kOSClearContext = 0x80200E74u;
+constexpr uint32_t kOSSetCurrentContext = 0x80200C7Cu;
+constexpr uint32_t kOSReschedule = 0x8020642Cu;
+constexpr uint32_t kOSLoadContext = 0x80200D64u;
+// OSContext (os/OSContext.h de aurora): gpr 0x000, cr 0x080, lr 0x084, ctr 0x088, xer 0x08C,
+// srr0 0x198, srr1 0x19C, state 0x1A2 (OS_CONTEXT_STATE_EXC = 2), gqr 0x1A4.
+constexpr uint32_t kCtxCr = 0x080, kCtxLr = 0x084, kCtxCtr = 0x088, kCtxXer = 0x08C;
+constexpr uint32_t kCtxSrr0 = 0x198, kCtxSrr1 = 0x19C, kCtxState = 0x1A2, kCtxGqr = 0x1A4;
+constexpr uint16_t kCtxStateExc = 0x02;
+// Contexto actual del OS: OSGetCurrentContext lee 800000D4 (80200CD8-80200CDC).
+constexpr uint32_t kCurrentContext = 0x800000D4u;
+// Límite de retraso: si el host lleva más de esto sin pasar por el punto seguro (ventana
+// arrastrada, depurador, tirón), el tiempo del juego no avanza por encima de este margen.
+constexpr auto kStallLimit = std::chrono::milliseconds(50);
+// Espera máxima de una vez en el bucle de espera (para atender el cierre de la ventana).
+constexpr auto kIdleMaxWait = std::chrono::milliseconds(20);
+// Cada cuántos despachos se mira el reloj fuera del bucle de espera.
+constexpr uint64_t kServiceEvery = 64;
+
+double ticks_to_ms(uint64_t t) { return double(t) * 1000.0 / kTimebaseHz; }
+uint64_t ms_to_ticks(double ms) { return uint64_t(ms * kTimebaseHz / 1000.0); }
+
+// Tiempo de CPU del hilo que llama.
+double thread_cpu_seconds() {
+#if defined(_WIN32)
+  FILETIME c, e, k, u;
+  GetThreadTimes(GetCurrentThread(), &c, &e, &k, &u);
+  auto v = [](FILETIME f) { return double((uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 1e7; };
+  return v(k) + v(u);
+#else
+  timespec t{};
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+  return double(t.tv_sec) + double(t.tv_nsec) / 1e9;
+#endif
+}
+
+// Tiempo de CPU del proceso (usuario + sistema).
+double process_cpu_seconds() {
+#if defined(_WIN32)
+  FILETIME c, e, k, u;
+  GetProcessTimes(GetCurrentProcess(), &c, &e, &k, &u);
+  auto v = [](FILETIME f) { return double((uint64_t(f.dwHighDateTime) << 32) | f.dwLowDateTime) / 1e7; };
+  return v(k) + v(u);
+#else
+  rusage r{};
+  getrusage(RUSAGE_SELF, &r);
+  return double(r.ru_utime.tv_sec + r.ru_stime.tv_sec) + double(r.ru_utime.tv_usec + r.ru_stime.tv_usec) / 1e6;
+#endif
+}
 
 // Bloque de hardware de una dirección 0xCCxxxxxx, solo para el informe. Mapa de Dolphin
 // (Source/Core/Core/HW/HW.cpp, RegisterMMIO): CP 0x0000, PE 0x1000, VI 0x2000, PI 0x3000,
@@ -290,11 +363,275 @@ void Guest::set_timebase(uint64_t value) {
 
 void Guest::run() {
   started_ = std::chrono::steady_clock::now();
+  last_service_ = started_;
   set_timebase(0);
   std::printf("[gatcha] arranque en %08X\n", ctx_.pc);
   std::fflush(stdout);
-  for (;;)
-    dispatch_once();
+  for (;;) {
+    step();
+    if (ctx_.pc == kTestEntry)
+      run_alarm_test();
+  }
+}
+
+// Una vuelta del bucle principal. Solo aquí (y no dentro de Guest::call) se atienden las
+// alarmas: entre dos despachos todo el estado está en CPUState y pc apunta a una instrucción
+// entera.
+void Guest::step() {
+  dispatch_once();
+  if (ctx_.pc == kRescheduleReturn) {
+    // __OSReschedule ha vuelto sin cambiar de hilo: se retoma el contexto interrumpido
+    // (DecrementerExceptionCallback, 801FFC14-801FFC18: OSLoadContext(context)).
+    ctx_.gpr[3] = pending_context_;
+    ctx_.pc = kOSLoadContext;
+  } else if (ctx_.pc == kIdleLoop || dispatches_ % kServiceEvery == 0) {
+    service_events();
+  }
+}
+
+uint64_t Guest::system_time() {
+  const uint64_t bias = (uint64_t(read32(0x800030D8u)) << 32) | read32(0x800030DCu);
+  return timebase_now() + bias;
+}
+
+void Guest::alarm_insert(uint32_t alarm, uint64_t fire, uint32_t handler) {
+  alarm_cancel(alarm);
+  Alarm a{alarm, handler, fire, alarm_order_++};
+  const auto at = std::upper_bound(alarms_.begin(), alarms_.end(), a, [](const Alarm& x, const Alarm& y) {
+    return x.fire != y.fire ? int64_t(x.fire - y.fire) < 0 : x.order < y.order;
+  });
+  alarms_.insert(at, a);
+}
+
+bool Guest::alarm_cancel(uint32_t alarm) {
+  const auto it = std::find_if(alarms_.begin(), alarms_.end(), [&](const Alarm& a) { return a.alarm == alarm; });
+  if (it == alarms_.end())
+    return false;
+  alarms_.erase(it);
+  return true;
+}
+
+void Guest::alarm_clear() { alarms_.clear(); }
+
+void Guest::wake() {
+  {
+    std::lock_guard<std::mutex> lock(wake_mutex_);
+    wake_flag_ = true;
+  }
+  wake_cv_.notify_one();
+}
+
+void Guest::service_events() {
+  if (stop_requested.load(std::memory_order_relaxed))
+    stop("ventana cerrada");
+  // Paradas del host: el tiempo entre dos pasos por aquí, sin contar lo que el propio runtime ha
+  // dormido, no debería pasar de unos pocos milisegundos. Si pasa del límite, la base de tiempo
+  // se corre hacia delante lo que sobra: el tiempo del juego no avanza mientras el host está
+  // parado (más allá del límite) y no se juntan de golpe las alarmas de todo ese rato.
+  const auto host_now = std::chrono::steady_clock::now();
+  const auto gap = host_now - last_service_ - slept_since_service_;
+  if (gap > kStallLimit) {
+    const auto lost = gap - kStallLimit;
+    tb_origin_ += std::chrono::duration_cast<std::chrono::steady_clock::duration>(lost);
+    ++stalls_;
+    stall_total_ += lost;
+  }
+  last_service_ = host_now;
+  slept_since_service_ = {};
+
+  // Las alarmas solo saltan con las interrupciones del juego activadas (MSR[EE]):
+  // OSDisableInterrupts las quita con mtmsr, así que se respetan las secciones críticas.
+  if (!(ctx_.msr & PPC_MSR_EE))
+    return;
+  const uint64_t now = system_time();
+  if (!alarms_.empty() && int64_t(now - alarms_.front().fire) >= 0) {
+    deliver_alarm(now);
+    return;
+  }
+  if (ctx_.pc == kIdleLoop && idle_sleep && read32(ctx_.gpr[13] + uint32_t(kRunQueueBits)) == 0)
+    idle_wait(now);
+}
+
+// Dispara la primera alarma de la cola, como DecrementerExceptionCallback (801FFA0C) cuando salta
+// el decrementador, pero sin decrementador ni excepción: desde el punto seguro del bucle.
+void Guest::deliver_alarm(uint64_t now) {
+  const Alarm a = alarms_.front();
+  alarms_.erase(alarms_.begin());
+  const uint64_t late = now - a.fire;
+  ++alarms_fired_;
+  late_sum_ += late;
+  late_max_ = std::max(late_max_, late);
+
+  // El estado interrumpido va al contexto actual del OS, marcado como guardado por excepción
+  // (OS_CONTEXT_STATE_EXC): así lo restaura entero OSLoadContext (80200D98-80200DAC, r5-r31 con
+  // el flag) y SelectThread no lo vuelve a guardar (802062F8-80206300). Es lo que dejan el
+  // prólogo de excepción del OS y DecrementerExceptionHandler (801FFC3C-801FFC80, GQR 1-7).
+  const uint32_t context = read32(kCurrentContext);
+  for (uint32_t r = 0; r < 32; ++r)
+    write32(context + 4 * r, ctx_.gpr[r]);
+  write32(context + kCtxCr, ctx_.cr);
+  write32(context + kCtxLr, ctx_.lr);
+  write32(context + kCtxCtr, ctx_.ctr);
+  write32(context + kCtxXer, ctx_.xer);
+  write32(context + kCtxSrr0, ctx_.pc);
+  write32(context + kCtxSrr1, ctx_.msr);
+  write16(context + kCtxState, uint16_t(read16(context + kCtxState) | kCtxStateExc));
+  for (uint32_t i = 1; i < 8; ++i)
+    write32(context + kCtxGqr + 4 * i, ctx_.gqr[i]);
+
+  // Lo que hace el procesador al entrar en una excepción y no hace el código: sin EE.
+  ctx_.msr &= ~PPC_MSR_EE;
+  // Marco en la pila del hilo interrumpido, como DecrementerExceptionCallback (stwu r1,-752 y el
+  // contexto de excepción en r1+24, 801FFA14 y 801FFBD8).
+  const uint32_t sp = (ctx_.gpr[1] - 8u - 752u) & ~7u;
+  write32(sp, ctx_.gpr[1]);
+  ctx_.gpr[1] = sp;
+  const uint32_t exc = sp + 24u;
+  // La FPU del código interrumpido no se toca: el manejador corre con la suya y al volver se
+  // deja como estaba (el SDK lo hace con su cambio perezoso de FPU).
+  const auto fpr = std::to_array(ctx_.fpr);
+  const auto ps1 = std::to_array(ctx_.ps1);
+  const uint32_t fpscr = ctx_.fpscr;
+
+  // 801FFB14-801FFB20: el campo handler se pone a 0 antes de llamarlo.
+  write32(a.alarm, 0);
+  call(kOSDisableScheduler);
+  call(kOSClearContext, {exc});
+  call(kOSSetCurrentContext, {exc});
+  call(a.handler, {a.alarm, context});
+  call(kOSClearContext, {exc});
+  call(kOSSetCurrentContext, {context});
+  call(kOSEnableScheduler);
+  std::copy(fpr.begin(), fpr.end(), ctx_.fpr);
+  std::copy(ps1.begin(), ps1.end(), ctx_.ps1);
+  ctx_.fpscr = fpscr;
+  // __OSReschedule sin anidar: si cambia de hilo, ya no vuelve (OSLoadContext del otro hilo); si
+  // no, vuelve a kRescheduleReturn y el bucle retoma el contexto interrumpido.
+  pending_context_ = context;
+  ctx_.lr = kRescheduleReturn;
+  ctx_.pc = kOSReschedule;
+}
+
+// Bucle de espera del SDK sin nada que ejecutar: el hilo del host duerme hasta la siguiente
+// alarma (o un aviso de otro hilo, o kIdleMaxWait para mirar el cierre de la ventana).
+void Guest::idle_wait(uint64_t now) {
+  auto wait = std::chrono::duration_cast<std::chrono::steady_clock::duration>(kIdleMaxWait);
+  if (!alarms_.empty()) {
+    const auto until = std::chrono::nanoseconds(int64_t(ticks_to_ms(alarms_.front().fire - now) * 1e6));
+    wait = std::min(wait, std::chrono::duration_cast<std::chrono::steady_clock::duration>(until));
+  }
+  const auto t0 = std::chrono::steady_clock::now();
+  {
+    std::unique_lock<std::mutex> lock(wake_mutex_);
+    wake_cv_.wait_for(lock, wait, [this] { return wake_flag_; });
+    wake_flag_ = false;
+  }
+  const auto slept = std::chrono::steady_clock::now() - t0;
+  slept_total_ += slept;
+  slept_since_service_ += slept;
+}
+
+void Guest::report_alarms() {
+  if (!alarms_fired_ && !stalls_)
+    return;
+  std::printf("  alarmas disparadas: %" PRIu64 "; retraso medio %.3f ms, máximo %.3f ms\n", alarms_fired_,
+              alarms_fired_ ? ticks_to_ms(late_sum_) / double(alarms_fired_) : 0.0, ticks_to_ms(late_max_));
+  std::printf("  paradas del host por encima de %lld ms: %" PRIu64 " (%.1f ms descontados)\n",
+              (long long)kStallLimit.count(), stalls_,
+              std::chrono::duration<double, std::milli>(stall_total_).count());
+}
+
+// ---- Prueba de alarmas (--prueba-alarmas) --------------------------------------------------
+//
+// El arranque todavía se para en DVDInit (paso 5), antes de que el juego use alarmas o espere.
+// La prueba entra ahí, con OSInit ya hecho salvo el disco, y usa el mismo camino que el juego:
+// OSSetAlarm nativo, disparo en el punto seguro con la secuencia del SDK (OSDisableScheduler,
+// contextos, __OSReschedule, OSLoadContext) y el bucle de espera de SelectThread (80206350).
+// El manejador es una dirección que atiende el despachador (kTestHandler) y anota la hora.
+void Guest::run_alarm_test() {
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  const uint32_t thread = read32(0x800000E4u), context = read32(kCurrentContext);
+  const uint32_t runq = read32(ctx_.gpr[13] + uint32_t(kRunQueueBits));
+  std::printf("\n[prueba] hilo actual %08X, contexto %08X, RunQueueBits %08X, msr %08X, espera %s\n", thread,
+              context, runq, ctx_.msr, idle_sleep ? "durmiendo" : "dando vueltas");
+  if (!context || runq != 0 || !(ctx_.msr & PPC_MSR_EE))
+    stop("prueba de alarmas: el OS no está como se esperaba");
+  // Alarmas de la prueba en una zona libre (donde iría el apploader, que aquí no se carga).
+  constexpr uint32_t kAlarms = 0x81200000u, kAlarmSize = 0x28u;
+  constexpr uint32_t kOSSetAlarm = 0x801FF888u, kOSCreateAlarm = 0x801FF628u;
+  auto set_alarm = [&](uint32_t i, double ms) {
+    const uint32_t a = kAlarms + i * kAlarmSize;
+    call(kOSCreateAlarm, {a});
+    const uint64_t t = ms_to_ticks(ms);
+    call(kOSSetAlarm, {a, 0, uint32_t(t >> 32), uint32_t(t), kTestHandler});
+  };
+  // El juego se queda en el bucle de espera; las alarmas lo interrumpen y vuelve a él.
+  const uint32_t idle_pc = kIdleLoop;
+  ctx_.pc = idle_pc;
+  auto run_for = [&](auto done) {
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+    // Termina de vuelta en el bucle de espera, con la alarma ya retornada (OSLoadContext).
+    while (!(done() && ctx_.pc == idle_pc && (ctx_.msr & PPC_MSR_EE))) {
+      step();
+      if (std::chrono::steady_clock::now() > limit) {
+        std::printf("[prueba] sin terminar a los 30 s: pc %08X msr %08X cola %zu disparos %zu\n", ctx_.pc, ctx_.msr,
+                    alarms_.size(), test_fires_.size());
+        stop("prueba de alarmas atascada");
+      }
+    }
+  };
+  auto summary = [&](const char* name, size_t from) {
+    uint64_t sum = 0, mx = 0;
+    size_t n = 0, burst = 0, same = 0;
+    uint64_t prev = 0;
+    for (size_t i = from; i < test_fires_.size(); ++i) {
+      const TestFire& f = test_fires_[i];
+      const uint64_t late = f.at - f.fire;
+      sum += late, mx = std::max(mx, late), ++n;
+      same = (i > from && f.at - prev < ms_to_ticks(1.0)) ? same + 1 : 1;
+      burst = std::max(burst, same);
+      prev = f.at;
+    }
+    std::printf("[prueba] %s: %zu alarmas, retraso medio %.3f ms, máximo %.3f ms; como mucho %zu en el mismo ms\n",
+                name, n, n ? ticks_to_ms(sum) / double(n) : 0.0, ticks_to_ms(mx), burst);
+  };
+
+  // 1. Precisión: plazos de 1 ms a 2 s, varias veces.
+  const double delays[] = {1, 2, 5, 10, 16.683, 33.367, 50, 100, 250, 500, 1000, 2000};
+  size_t from = test_fires_.size();
+  for (int round = 0; round < 3; ++round) {
+    const size_t start = test_fires_.size();
+    uint32_t i = 0;
+    for (double d : delays)
+      set_alarm(i++, d);
+    run_for([&] { return test_fires_.size() - start == std::size(delays); });
+  }
+  summary("precisión", from);
+
+  // 2. CPU en reposo: 5 s en el bucle de espera con una sola alarma al final.
+  {
+    const auto t0 = std::chrono::steady_clock::now();
+    const double p0 = process_cpu_seconds(), c0 = thread_cpu_seconds();
+    const size_t start = test_fires_.size();
+    set_alarm(0, 5000);
+    run_for([&] { return test_fires_.size() > start; });
+    const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("[prueba] reposo %.2f s: CPU del proceso %.1f %% de un núcleo, del hilo del juego %.1f %%\n", wall,
+                100.0 * (process_cpu_seconds() - p0) / wall, 100.0 * (thread_cpu_seconds() - c0) / wall);
+  }
+
+  // 3. Parada del host: 20 alarmas de 10 a 200 ms y el hilo parado 500 ms antes de atenderlas.
+  {
+    from = test_fires_.size();
+    for (uint32_t i = 0; i < 20; ++i)
+      set_alarm(i, 10.0 * (i + 1));
+    const uint64_t stalls0 = stalls_;
+    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    run_for([&] { return test_fires_.size() - from == 20; });
+    summary("tras una parada de 500 ms", from);
+    std::printf("[prueba] paradas detectadas: %" PRIu64 "\n", stalls_ - stalls0);
+  }
+  stop("prueba de alarmas terminada");
 }
 
 void Guest::dispatch_once() {
@@ -305,6 +642,12 @@ void Guest::dispatch_once() {
   }
   ctx_.downcount = 0;
   ++dispatches_;
+  if (ctx_.pc == kTestHandler) {  // manejador de la prueba de alarmas
+    const uint32_t a = ctx_.gpr[3];
+    test_fires_.push_back({a, (uint64_t(read32(a + 8)) << 32) | read32(a + 12), system_time()});
+    ctx_.pc = ctx_.lr;
+    return;
+  }
   if (!gatcha_module_call(&ctx_, ctx_.pc))
     stop("no hay código traducido en pc");
   if (ctx_.exception)
@@ -350,6 +693,7 @@ void Guest::stop(const std::string& reason) {
     std::printf("  última función del SDK enganchada: %s (%08X), llamada desde %08X\n", last_sdk_->name,
                 last_sdk_->address, last_sdk_lr_);
   std::printf("  %" PRIu64 " despachos en %.1f ms\n", dispatches_, ms);
+  report_alarms();
   std::printf("  funciones del SDK enganchadas que se han llamado:\n");
   for (size_t i = 0; i < std::size(kHooks); ++i)
     if (hook_calls_[i])
@@ -387,6 +731,11 @@ bool Guest::on_host_call(CPUState* cpu, u32 address) {
     g.last_sdk_lr_ = cpu->lr;
   }
   const size_t i = size_t(hook - kHooks);
+  if (g.alarm_test && address == 0x8020D798u) {
+    // --prueba-alarmas: en DVDInit (OSInit ya ha iniciado hilos y alarmas) se pasa a la prueba.
+    cpu->pc = kTestEntry;
+    return true;
+  }
   if (!g.natives_[i])
     return false;  // sin sustitución todavía: se ejecuta la función traducida
   // Sustitución nativa: hace lo de la función del SDK y vuelve a quien la llamó.
@@ -418,8 +767,9 @@ void* Guest::on_external_pointer(CPUState*, u32, u32) {
 u32 Guest::on_spr_read(CPUState* cpu, u16 spr, u32) {
   Guest& g = from(cpu);
   switch (spr) {
-  case 22:  // DEC: sin interrupciones en el paso 2; se lee lo último escrito
-    return g.spr_[22];
+  case 22:  // DEC: no existe (paso 4, alarmas nativas). Fuera del SDK, 802311AC lo lee.
+    g.stop("lectura del decrementador fuera de las alarmas nativas (sin aprobar)");
+    return 0;
   case 287:  // PVR del Gekko (GXRuntime, ppc_mfspr: 0x00083214)
     return 0x00083214u;
   default:
@@ -430,6 +780,9 @@ u32 Guest::on_spr_read(CPUState* cpu, u16 spr, u32) {
 void Guest::on_spr_write(CPUState* cpu, u16 spr, u32 value, u32) {
   Guest& g = from(cpu);
   switch (spr) {
+  case 22:  // DEC: las únicas escrituras del SDK (SetTimer, 801FEA0C) son de alarmas, ya nativas.
+    g.stop("escritura del decrementador fuera de las alarmas nativas (sin aprobar)");
+    break;
   case 923:  // DMA_L: con el bit de disparo, una transferencia de la caché bloqueada
     if (value & 2u) {
       char text[96];
