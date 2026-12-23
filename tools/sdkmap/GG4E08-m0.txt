@@ -75,6 +75,8 @@
 4 OSCreateAlarm
 4 OSSetAlarm
 4 OSCancelAlarm
+4 OSSaveContext
+4 OSLoadContext
 5 DVDInit
 5 DVDOpen
 5 DVDClose

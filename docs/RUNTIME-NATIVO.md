@@ -854,7 +854,10 @@ de Gotcha Force; la quinta, sobre una ejecución en ModernGekko:
    función la referencia).
 3. **Hardware:** la función toca registros o SPR de su propio bloque, según `hwregs.py` y el
    mapa de Dolphin (`lib/ModernGekko/vendor/dolphin/Source/Core/Core/HW/`, `VideoCommon/`,
-   `PowerPC/Gekko.h`; la tabla está en `confirma.py`).
+   `PowerPC/Gekko.h`; la tabla está en `confirma.py`). Variantes aprobadas una a una: las
+   funciones de caché por sus instrucciones; `OSInitAlarm` por la excepción cuyo manejador
+   instala (23-12-2026); `OSLoadContext` por la vuelta de excepción con los registros cargados
+   de r3 en las posiciones de `OSContext.h` (24-12-2026, 17.12).
 4. **Firma de Dolphin:** `sigdb.py` calcula la suma de Dolphin (`SignatureDB.cpp`,
    `ComputeCodeChecksum`: opcodes sin los operandos que cambian entre compilaciones) y la busca
    en `totaldb.dsy`. Cuenta si el nombre sale en una sola dirección, con el mismo tamaño y al
@@ -1240,11 +1243,17 @@ programa alarmas con `OSSetAlarm` nativo, deja la CPU en el bucle de espera del 
 
 | Prueba | Con espera (por defecto) | `--sin-espera` (antes) |
 |---|---|---|
-| Precisión: 36 alarmas de 1 ms a 2 s | retraso medio 0,72 ms, máximo 1,74 ms | medio 0,002 ms, máximo 0,005 ms |
+| Precisión: 36 alarmas de 1 ms a 2 s | retraso medio 0,22-0,25 ms, máximo 0,53 ms (con temporizador de alta resolución, 24-12-2026) | medio 0,002 ms, máximo 0,005 ms |
 | Reposo de 5 s: CPU del proceso | 0,9 % de un núcleo (hilo del juego 0,0 %) | 100,3 % (hilo del juego 100 %) |
 | Parada de 500 ms con 20 alarmas de 10 a 200 ms | 1 parada detectada, 450,6 ms descontados; retraso máximo 39,7 ms; como mucho 5 en el mismo ms | igual |
 
-El retraso con espera es la resolución del temporizador de Windows al dormir (1-2 ms). En la
+El retraso con espera depende de cómo duerme el hilo. La primera medida (0,72 ms de media, 1,74
+como mucho) salió así porque otro programa del sistema había subido la resolución del reloj de
+Windows; sin eso, con la variable de condición, era de 8 ms de media y 15,6 ms como mucho (el tic
+por defecto). Desde el 24-12-2026 la espera en Windows usa un temporizador de alta resolución
+(`CreateWaitableTimerExW` con `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION`) y un evento para los
+avisos, y da lo de la tabla sin depender de otros programas. En Linux sigue la variable de
+condición. En la
 parada, las 5 alarmas que caen en los 50 ms permitidos saltan seguidas al volver; las otras 15
 siguen con su separación de 10 ms.
 
@@ -1309,6 +1318,70 @@ El juego espera hasta 10 s por lectura (la alarma de vigilancia de 17.10).
 **Disco del juego.** La FST tiene 4 entradas: la raíz, `afs_data.afs` (434,8 MiB),
 `opening.bnr` y `poq_adx_usa.afs` (338,3 MiB). El registro `[dvd]` nombra cada lectura por
 fichero y desplazamiento, para compararlas con ModernGekko cuando el arranque llegue a leer.
+
+### 17.12 Cambio de FPU nativo (24-12-2026)
+
+Aprobado el 24-12-2026, con la condición de confirmar `OSSaveContext` y `OSLoadContext`:
+
+- `OSSaveContext` (80200CE4): orden y firma de Dolphin.
+- `OSLoadContext` (80200D64): orden y una prueba de hardware nueva (vuelta de excepción, aprobada
+  el 24-12-2026): escribe SRR0 y SRR1, termina en `rfi`, y el valor final de los 32 GPR y lo que
+  pasa a CR, LR, CTR, XER, SRR0 y SRR1 sale de r3 en las posiciones de `OSContext.h` de aurora
+  (`confirma.py`, `loads_context`). De las 13 funciones del DOL que tocan SRR0 y SRR1, solo
+  80200D64 cuadra; las otras 12 fallan por varios motivos cada una.
+
+**Qué hace el SDK.** El cambio de FPU es perezoso: `OSSaveContext` y `OSLoadContext` no tocan la
+FPU; `OSSetCurrentContext` (80200C7C) quita MSR[FP] si el contexto no es `__OSFPUContext`
+(0x800000D8), y el primer uso de coma flotante salta a la excepción "FPU no disponible", cuyo
+manejador (802011FC) guarda la FPU en el dueño anterior (`OSSaveFPUContext`, 80200B4C) y carga
+la del nuevo si tiene `OS_CONTEXT_STATE_FPSAVED`. GXRuntime genera esa excepción y el runtime
+se para con ella.
+
+**Qué hace el runtime** (`runtime/src/sdk/context.cpp`, `Guest::save_fpu`/`load_fpu`):
+
+- `OSSaveContext` nativa: lo mismo que el original (r13-r31, GQR1-7, CR, LR y srr0, MSR como
+  srr1, CTR, XER, r1, r2, gpr[3] = 1, devuelve 0) y además guarda la FPU como
+  `OSSaveFPUContext`: FPSAVED, los 32 FPR (0x90), FPSCR (0x190, mitad baja en 0x194) y, con
+  HID2[PSE], las parejas (ps0, ps1) en `psf` (0x1C8) en precisión simple, con las mismas
+  conversiones que el `psq_st` traducido.
+- `OSLoadContext` nativa: lo mismo que el original (srr0 dentro de `OSDisableInterrupts` vuelve a
+  su principio; r0-r2 y r5-r31 o r13-r31 según EXC; GQR1-7, CR, LR, CTR, XER; pc = srr0, MSR =
+  srr1; r4 y r3) y además carga la FPU si el contexto tiene FPSAVED (FPSCR, ps1 y FPR, como
+  `__OSLoadFPUContext`) y deja MSR[FP] activo: la excepción ya no se da.
+- Interrupciones (alarmas y disco, `deliver_interrupt`): la FPU del código interrumpido se guarda
+  en su contexto, junto con el resto del estado; el manejador la usa con MSR[FP] activo, y
+  `OSLoadContext` la carga al retomar ese contexto, ahora o tras un cambio de hilo. Sustituye a la
+  copia que se hacía en el anfitrión.
+- GQR: el SDK guarda GQR1-7 (GQR0 no: ni el SDK ni el juego lo escriben, según `hwregs.py`), y
+  así se hace aquí.
+
+**`__OSFPUContext` coherente.** Siempre apunta al contexto cuyo estado está en la FPU:
+`OSSaveContext` y `OSLoadContext` lo ponen en su contexto, y en una interrupción pasa al contexto
+de excepción mientras corre el manejador. El resto del SDK lo sigue usando como el original:
+`OSSetCurrentContext` (lee), `OSClearContext` (80200E74, lo pone a 0 si es ese contexto),
+`__OSContextInit` (80201280) y la inicialización de hilos (80205DAC) lo escriben; el cambio
+perezoso (802011FC) ya no se ejecuta; y el volcado de contexto (80200F54) y la excepción no
+tratada (802017B8) solo corren tras un error. Fuera del SDK nadie lo usa: la búsqueda de cargas
+y escrituras de 0x800000D8 da también 802A9B94 (CRI), pero ahí r30 es un puntero a una estructura
+suya, no 0x80000000.
+
+**Prueba** (`--prueba-fpu`, Windows, clang-cl). Entra en `GXInit` y crea dos hilos del SDK con el
+código traducido (`OSCreateThread` 8020645C, `OSResumeThread`, `OSSleepThread`,
+`OSWakeupThread`). A (prioridad 10) se duerme él solo: cambio voluntario por `SelectThread`,
+`OSSaveContext` y `OSLoadContext`. B (prioridad 12) está ocupado hasta que una alarma de 0,5 ms
+lo interrumpe y despierta a A: cambio por interrupción, sin `OSSaveContext`. Cada hilo pone su
+patrón (32 FPR que no caben en precisión simple, 32 ps1, FPSCR y GQR1-7) y al volver a ejecutarse
+comprueba que está entero, que `__OSFPUContext` es su contexto y que MSR[FP] está activo.
+
+- 200 vueltas en 102 ms: 399 comprobaciones, 200 cambios por alarma, **0 fallos**.
+- Con `load_fpu` desactivado (compilación temporal, no subida), los 399 fallan: la prueba
+  detecta la mezcla.
+
+`OSCreateThread` (8020645C) no está en el mapa (ni Melee ni la firma la dan): solo la llama la
+prueba, no se sustituye. Se reconoce por su código: comprueba la prioridad (0-31), rellena
+`OSThread` desde 0x2C8 (state, attr, suspend, priority, `OSThread.h` de aurora), llama a
+`OSInitContext` (80200E98), pone como vuelta 80206644 (`OSExitThread`, la función siguiente) y
+marca la pila con 0xDEADBABE.
 
 ### 17.6 Hitos rehechos
 

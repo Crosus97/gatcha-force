@@ -160,8 +160,9 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           el punto seguro con el callback como la interrupción de DI. `--prueba-disco` pasa entera.
           El arranque se para en `GXInit` (escritura a CP), del paso 7. Detalle en
           `docs/RUNTIME-NATIVO.md`, 17.11.
-    - [ ] Cambio de FPU nativo en `OSSaveContext`/`OSLoadContext` (aprobado con condiciones):
-          falta la segunda prueba de `OSLoadContext`.
+    - [x] Cambio de FPU nativo en `OSSaveContext`/`OSLoadContext`, con `__OSFPUContext`
+          coherente; `--prueba-fpu` (dos hilos, 200 vueltas) sin fallos. Espera de alta
+          resolución en Windows. Detalle en `docs/RUNTIME-NATIVO.md`, 17.12 y 17.10.
     - [ ] Pasos 6-8: VI (con temporizador de alta resolución en Windows y medida del ritmo de
           fotogramas), puente GX, audio mudo y ARAM.
   - [ ] M1: intro con sonido (AX nativo a nivel de API).

@@ -27,8 +27,10 @@ prueba en la misma dirección. Método completo y reglas de descarte: `docs/RUNT
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
 para otro nombre). Las candidatas descartadas salen entre paréntesis, con el motivo.
 
-**Resultado: 157 funciones. C 130, 1 23, N 4, X 0** (23-12-2026: `DVDInquiryAsync`, nueva en el
-paso 5, con firma y traza; antes, `OSInitAlarm` con la prueba de la excepción que instala; tras la prueba dinámica del 21-12-2026 era C 128, y antes, C 115, 1 29,
+**Resultado: 159 funciones. C 132, 1 23, N 4, X 0** (24-12-2026: `OSSaveContext` y
+`OSLoadContext`, para el cambio de FPU; `OSLoadContext` con la prueba de vuelta de excepción, que
+exige que GPR, CR, LR, CTR, XER, SRR0 y SRR1 salgan de r3 en las posiciones de `OSContext.h`;
+23-12-2026: `DVDInquiryAsync`, nueva en el paso 5, con firma y traza; antes, `OSInitAlarm` con la prueba de la excepción que instala; tras la prueba dinámica del 21-12-2026 era C 128, y antes, C 115, 1 29,
 N 4, X 8). `OSGetResetCode` se añadió en el paso 3, cuando el arranque llegó a ella:
 `ClearArena`, en `OSInit`, la llama en 801FEC50.
 
@@ -161,6 +163,8 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 4 | `OSCreateAlarm` | 801FF628 | C | orden (bloque OSInit…DLInsert ¹), traza: 194 llamadas dejan handler y tag a 0; 192 de esas alarmas llegan después a OSSetAlarm |
 | 4 | `OSSetAlarm` | 801FF888 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
 | 4 | `OSCancelAlarm` | 801FF8F0 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
+| 4 | `OSSaveContext` | 80200CE4 | C | orden (align.py), firma de Dolphin |
+| 4 | `OSLoadContext` | 80200D64 | C | orden (align.py), escribe SRR0 y SRR1 y termina en rfi, con GPR, CR, LR, CTR, XER, SRR0 y SRR1 cargados de r3 en las posiciones de OSContext |
 | 5 | `DVDInit` | 8020D798 | C | firma de Dolphin, traza: primera llamada (desde 801FF120) antes de toda DVDOpen, lectura o consulta de estado, registros CC006000 CC006004 (8020D4FC descartada: su traza la identifica como DVDReadAsyncPrio; 8020D5EC descartada: su cadena la identifica como DVDReadPrio) |
 | 5 | `DVDOpen` | 8020D1EC | C | cadena "Warning: DVDOpen(): file", traza: 94 llamadas; cada ruta es un fichero de la FST, devuelve TRUE y DVDFileInfo.length (0x34) = tamaño del fichero; startAddr (0x30) fijo por fichero |
 | 5 | `DVDClose` | 8020D2B4 | C | orden (align.py), firma de Dolphin |

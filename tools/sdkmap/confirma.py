@@ -74,6 +74,63 @@ INS = {'DCStoreRange': ({'dcbst', 'sc'}, set()), 'DCFlushRangeNoSync': ({'dcbf'}
        'ICInvalidateRange': ({'icbi'}, set())}
 XO31 = {54: 'dcbst', 86: 'dcbf', 470: 'dcbi', 982: 'icbi'}
 
+# Vuelta de excepción (aprobado el 24-12-2026 para OSLoadContext): la función escribe SRR0 y SRR1
+# (SPR 26 y 27, PowerPC/Gekko.h de Dolphin), termina en rfi, y cada valor que restaura sale de r3
+# en su posición de OSContext (os/OSContext.h de aurora): GPR n en 4n (r0-r4 con lwz, el resto
+# con lmw), CR 128, LR 132, CTR 136, XER 140, SRR0 408 y SRR1 412. r3 solo se pisa al final, con
+# su propio valor (lwz r3,12(r3)). Cuenta como prueba de hardware.
+RFI = {'OSLoadContext'}
+CTX_SPR = {8: ('LR', 132), 9: ('CTR', 136), 1: ('XER', 140), 26: ('SRR0', 408), 27: ('SRR1', 412)}
+
+def loads_context(text, f, size):
+    """Lista de lo que no cuadra (vacía si la función restaura un OSContext desde r3).
+
+    Sigue, en orden, la última escritura de cada registro: lwz/lmw desde r3 anotan la posición;
+    cualquier otra escritura (lhz, mfmsr, rlwinm, addi) lo deja como "otro valor". Al llegar a rfi,
+    cada GPR tiene que tener el de su posición, y cada mt* de CR, LR, CTR, XER, SRR0 y SRR1 tiene
+    que haber usado un registro recién cargado de la suya."""
+    val = {}; done = set(); bad = []; rfi = False
+    for a in range(f, f + size, 4):
+        w = text.get(a, 0)
+        op = w >> 26; rd = (w >> 21) & 31; ra = (w >> 16) & 31; d = w & 0xFFFF
+        d = d - 0x10000 if d & 0x8000 else d
+        if w == 0x4C000064:
+            rfi = True
+            break
+        if op == 32:                      # lwz rd, d(ra)
+            val[rd] = (d,) if ra == 3 and val.get(3, (12,)) == (12,) else None
+        elif op == 46:                    # lmw rd, d(ra): rd..r31
+            for r in range(rd, 32):
+                val[r] = (d + 4 * (r - rd),) if ra == 3 else None
+        elif op in (14, 15, 40):          # addi, addis, lhz
+            val[rd] = None
+        elif op == 21:                    # rlwinm
+            val[ra] = None
+        elif op == 31:
+            xo = (w >> 1) & 0x3FF
+            if xo in (83, 339):           # mfmsr, mfspr
+                val[rd] = None
+            elif xo == 467:               # mtspr
+                spr = ((w >> 16) & 31) | (((w >> 11) & 31) << 5)
+                if spr in CTX_SPR:
+                    name, off = CTX_SPR[spr]
+                    if val.get(rd) != (off,):
+                        bad.append('%s no sale de r3+%d' % (name, off))
+                    done.add(name)
+            elif xo == 144 and ((w >> 12) & 0xFF) == 0xFF:  # mtcr
+                if val.get(rd) != (128,):
+                    bad.append('CR no sale de r3+128')
+                done.add('CR')
+    if not rfi:
+        bad.append('sin rfi')
+    for name in ('CR', 'LR', 'CTR', 'XER', 'SRR0', 'SRR1'):
+        if name not in done:
+            bad.append('no restaura %s' % name)
+    for r in range(32):
+        if val.get(r) != (4 * r,):
+            bad.append('r%d no sale de r3+%d' % (r, 4 * r))
+    return bad
+
 # Excepciones: la función instala el manejador de la excepción N del OS (aprobado el 21-12-2026
 # para OSInitAlarm: __OS_EXCEPTION_DECREMENTER = 8, os/OSException.h de aurora). Cuenta como prueba
 # de hardware: el decrementador es el temporizador de la CPU sobre el que van las alarmas. Se busca
@@ -242,6 +299,15 @@ def main():
                     drop(name, a, 'instrucciones %s, se esperaba %s%s' % (
                         ' '.join(sorted(ins)) or 'ninguna de caché', ' '.join(sorted(need)),
                         ' sin ' + ' '.join(sorted(avoid)) if avoid else ''))
+        if name in RFI:
+            for a in list(proofs[name]):
+                bad = loads_context(text, a, size[a])
+                if not bad:
+                    proofs[name][a].add(3)
+                    detail[name][a].append('escribe SRR0 y SRR1 y termina en rfi, con GPR, CR, LR, CTR, '
+                                           'XER, SRR0 y SRR1 cargados de r3 en las posiciones de OSContext')
+                else:
+                    print('AVISO: %s %08X no restaura un OSContext: %s' % (name, a, '; '.join(bad)), file=sys.stderr)
         if name in EXC:
             for a in list(proofs[name]):
                 if sets_exception(text, a, size[a], EXC[name]):

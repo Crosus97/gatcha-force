@@ -83,6 +83,18 @@ public:
   // Despierta al hilo de la CPU si duerme en la espera del SDK (para avisos de otros hilos).
   void wake();
 
+  // ---- Contextos y FPU (docs/RUNTIME-NATIVO.md 17.12) ----
+  // Guarda la FPU en un OSContext como OSSaveFPUContext (80200B4C-80200C70): FPSAVED en state,
+  // los 32 FPR, FPSCR y, con HID2[PSE], las parejas (ps0, ps1) en psf. Y la carga como
+  // __OSLoadFPUContext, solo si el contexto tiene FPSAVED.
+  void save_fpu(uint32_t context);
+  void load_fpu(uint32_t context);
+  // Una sustitución nativa que no vuelve a quien la llamó (OSLoadContext): pc nuevo.
+  void native_jump(uint32_t pc) {
+    ctx_.pc = pc;
+    native_jumped_ = true;
+  }
+
   // ---- Disco (paso 5, docs/RUNTIME-NATIVO.md 17.11) ----
   // Lectura en curso: el bloque queda en BUSY y los datos llegan con nod en el siguiente punto
   // seguro, donde se llama a su callback como haría la interrupción de DI.
@@ -99,6 +111,7 @@ public:
   bool idle_sleep = true;
   bool alarm_test = false;
   bool dvd_test = false;
+  bool fpu_test = false;
 
 private:
   static u64 on_external_read(CPUState* cpu, u32 ea, u8 size);
@@ -126,13 +139,18 @@ private:
   void idle_wait(uint64_t now);
   void run_alarm_test();
   void run_dvd_test();
+  void run_fpu_test();
+  void fpu_test_step();
+  void fpu_set_pattern(int thread, int round);
+  void fpu_check(int thread, int round);
   void report_alarms();
 
 public:
   using NativeFn = void (*)(Guest&);
 
 private:
-  std::vector<NativeFn> natives_;  // sustitución nativa por gancho (mismo orden que la tabla)
+  std::vector<NativeFn> natives_;
+  bool native_jumped_ = false;  // sustitución nativa por gancho (mismo orden que la tabla)
 
   CPUState ctx_{};
   std::vector<uint8_t> ram_;
@@ -155,6 +173,10 @@ private:
   std::mutex wake_mutex_;
   std::condition_variable wake_cv_;
   bool wake_flag_ = false;
+  // En Windows la espera usa un temporizador de alta resolución y un evento para los avisos: con
+  // la variable de condición, el reloj del sistema (15,6 ms por defecto) redondea la espera.
+  void* wait_timer_ = nullptr;
+  void* wake_event_ = nullptr;
   // Prueba de alarmas.
   struct TestFire {
     uint32_t alarm;
@@ -166,6 +188,9 @@ private:
     std::chrono::steady_clock::time_point at;
   };
   std::vector<DvdTestCall> dvd_test_calls_;
+  int fpu_round_a_ = -1, fpu_round_b_ = -1;
+  uint64_t fpu_alarms_ = 0, fpu_seen_b_ = 0, fpu_checks_ = 0, fpu_errors_ = 0;
+  std::chrono::steady_clock::time_point fpu_started_;
 
   struct DvdRequest {
     uint32_t block, addr, length, callback;

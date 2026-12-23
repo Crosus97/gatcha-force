@@ -18,6 +18,8 @@
 802006F0 ICFlashInvalidate 3
 80200700 ICEnable 3
 80200714 LCDisable 3
+80200CE4 OSSaveContext 4
+80200D64 OSLoadContext 4
 802013F4 OSReport 3
 80201474 OSPanic 3
 80203800 __OSSetInterruptHandler 3

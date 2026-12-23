@@ -51,6 +51,10 @@ constexpr uint32_t kTestHandler = 0xFFFF0020u;       // manejador de la prueba d
 constexpr uint32_t kTestEntry = 0xFFFF0030u;         // entrada a la prueba de alarmas
 constexpr uint32_t kDvdTestHandler = 0xFFFF0040u;    // callback de la prueba de disco
 constexpr uint32_t kDvdTestEntry = 0xFFFF0050u;      // entrada a la prueba de disco
+// Prueba de FPU: cuerpos de los hilos A y B, manejador de su alarma, vuelta del hilo principal
+// (no debe darse) y entrada.
+constexpr uint32_t kFpuThreadA = 0xFFFF0060u, kFpuThreadB = 0xFFFF0070u, kFpuAlarm = 0xFFFF0080u,
+                   kFpuMain = 0xFFFF0090u, kFpuTestEntry = 0xFFFF00A0u;
 // Bucle de espera de SelectThread: con las interrupciones activadas (OSEnableInterrupts en
 // 8020634C) mira RunQueueBits (r13-20760) hasta que haya un hilo listo (80206350-80206358).
 constexpr uint32_t kIdleLoop = 0x80206350u;
@@ -67,9 +71,11 @@ constexpr uint32_t kOSLoadContext = 0x80200D64u;
 // srr0 0x198, srr1 0x19C, state 0x1A2 (OS_CONTEXT_STATE_EXC = 2), gqr 0x1A4.
 constexpr uint32_t kCtxCr = 0x080, kCtxLr = 0x084, kCtxCtr = 0x088, kCtxXer = 0x08C;
 constexpr uint32_t kCtxSrr0 = 0x198, kCtxSrr1 = 0x19C, kCtxState = 0x1A2, kCtxGqr = 0x1A4;
-constexpr uint16_t kCtxStateExc = 0x02;
+constexpr uint16_t kCtxStateExc = 0x02, kCtxStateFpSaved = 0x01;
+constexpr uint32_t kCtxFpr = 0x90, kCtxFpscr = 0x190, kCtxPsf = 0x1C8;
 // Contexto actual del OS: OSGetCurrentContext lee 800000D4 (80200CD8-80200CDC).
 constexpr uint32_t kCurrentContext = 0x800000D4u;
+constexpr uint32_t kFpuContext = 0x800000D8u;  // __OSFPUContext: dueño de lo que hay en la FPU
 // Límite de retraso: si el host lleva más de esto sin pasar por el punto seguro (ventana
 // arrastrada, depurador, tirón), el tiempo del juego no avanza por encima de este margen.
 constexpr auto kStallLimit = std::chrono::milliseconds(50);
@@ -147,6 +153,14 @@ int64_t local_time_since_1970() {
 }  // namespace
 
 Guest::Guest() : natives_(std::size(kHooks), nullptr), ram_(kMem1Size, 0), hook_calls_(std::size(kHooks), 0) {
+#if defined(_WIN32)
+  // Temporizador de alta resolución (Windows 10 1803 o posterior); si no lo hay, uno normal.
+  // Viven lo que el proceso: run() no vuelve.
+  wait_timer_ = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+  if (!wait_timer_)
+    wait_timer_ = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+  wake_event_ = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+#endif
   // Cada sustitución nativa va a la dirección confirmada de su función (runtime/sdk/
   // GG4E08-hooks.txt). Una sustitución sin dirección confirmada no se puede usar (17.3).
   for (const sdk::Native& n : sdk::natives()) {
@@ -381,6 +395,8 @@ void Guest::run() {
       run_alarm_test();
     else if (ctx_.pc == kDvdTestEntry)
       run_dvd_test();
+    else if (ctx_.pc == kFpuTestEntry)
+      run_fpu_test();
   }
 }
 
@@ -424,6 +440,12 @@ bool Guest::alarm_cancel(uint32_t alarm) {
 void Guest::alarm_clear() { alarms_.clear(); }
 
 void Guest::wake() {
+#if defined(_WIN32)
+  if (wake_event_) {
+    SetEvent(static_cast<HANDLE>(wake_event_));
+    return;
+  }
+#endif
   {
     std::lock_guard<std::mutex> lock(wake_mutex_);
     wake_flag_ = true;
@@ -547,27 +569,58 @@ void Guest::deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a
   write32(sp, ctx_.gpr[1]);
   ctx_.gpr[1] = sp;
   const uint32_t exc = sp + 24u;
-  // La FPU del código interrumpido no se toca: el manejador corre con la suya y al volver se
-  // deja como estaba (el SDK lo hace con su cambio perezoso de FPU).
-  const auto fpr = std::to_array(ctx_.fpr);
-  const auto ps1 = std::to_array(ctx_.ps1);
-  const uint32_t fpscr = ctx_.fpscr;
+  // La FPU del código interrumpido va a su contexto (cambio de FPU inmediato, 17.12): la carga
+  // OSLoadContext al retomarlo, sea ahora o después de que el planificador cambie de hilo.
+  save_fpu(context);
 
   call(kOSDisableScheduler);
   call(kOSClearContext, {exc});
   call(kOSSetCurrentContext, {exc});
+  // OSSetCurrentContext quita MSR[FP] si el contexto no es el dueño de la FPU (80200CB4-80200CCC):
+  // en el SDK, el primer uso de coma flotante del manejador saltaría al cambio perezoso. Aquí la
+  // FPU ya está guardada, así que el manejador la usa directamente y pasa a ser su dueño.
+  ctx_.msr |= PPC_MSR_FP;
+  write32(kFpuContext, exc);
   call(handler, {a0, a1_is_context ? context : a1});
   call(kOSClearContext, {exc});
   call(kOSSetCurrentContext, {context});
   call(kOSEnableScheduler);
-  std::copy(fpr.begin(), fpr.end(), ctx_.fpr);
-  std::copy(ps1.begin(), ps1.end(), ctx_.ps1);
-  ctx_.fpscr = fpscr;
   // __OSReschedule sin anidar: si cambia de hilo, ya no vuelve (OSLoadContext del otro hilo); si
   // no, vuelve a kRescheduleReturn y el bucle retoma el contexto interrumpido.
   pending_context_ = context;
   ctx_.lr = kRescheduleReturn;
   ctx_.pc = kOSReschedule;
+}
+
+// ---- Contextos y FPU ----
+void Guest::save_fpu(uint32_t context) {
+  write16(context + kCtxState, uint16_t(read16(context + kCtxState) | kCtxStateFpSaved));
+  for (uint32_t i = 0; i < 32; ++i)
+    write64(context + kCtxFpr + 8 * i, f64_bits(ctx_.fpr[i]));
+  // mffs/stfd en 400: FPSCR en la mitad baja (0x194).
+  write32(context + kCtxFpscr, 0);
+  write32(context + kCtxFpscr + 4, ctx_.fpscr);
+  // psq_st fN, 456+8N(r5), 0, 0 con GQR0 = 0 (float sin escala): ps0 y ps1 en precisión simple,
+  // con las mismas conversiones que el psq_st traducido de GXRuntime.
+  if (ctx_.hid2 & PPC_HID2_PSE) {
+    for (uint32_t i = 0; i < 32; ++i) {
+      write32(context + kCtxPsf + 8 * i, convert_to_single_ftz(f64_bits(ctx_.fpr[i])));
+      write32(context + kCtxPsf + 8 * i + 4, convert_to_single_ftz(f64_bits(ctx_.ps1[i])));
+    }
+  }
+}
+
+void Guest::load_fpu(uint32_t context) {
+  if (!(read16(context + kCtxState) & kCtxStateFpSaved))
+    return;  // como __OSLoadFPUContext: sin FPSAVED no hay nada que cargar
+  ctx_.fpscr = read32(context + kCtxFpscr + 4);
+  ppc_fpscr_control_updated(&ctx_);
+  // psq_l (ps0 y ps1) y después lfd de los FPR, que dejan ps0 en doble precisión.
+  if (ctx_.hid2 & PPC_HID2_PSE)
+    for (uint32_t i = 0; i < 32; ++i)
+      ctx_.ps1[i] = f64_value(convert_to_double(read32(context + kCtxPsf + 8 * i + 4)));
+  for (uint32_t i = 0; i < 32; ++i)
+    ctx_.fpr[i] = f64_value((uint64_t(read32(context + kCtxFpr + 8 * i)) << 32) | read32(context + kCtxFpr + 8 * i + 4));
 }
 
 // ---- Disco (paso 5) ----
@@ -612,6 +665,16 @@ void Guest::idle_wait(uint64_t now) {
     wait = std::min(wait, std::chrono::duration_cast<std::chrono::steady_clock::duration>(until));
   }
   const auto t0 = std::chrono::steady_clock::now();
+#if defined(_WIN32)
+  if (wait_timer_ && wake_event_) {
+    // Plazo relativo en unidades de 100 ns (negativo = relativo).
+    LARGE_INTEGER due;
+    due.QuadPart = -std::max<int64_t>(1, std::chrono::duration_cast<std::chrono::nanoseconds>(wait).count() / 100);
+    SetWaitableTimer(static_cast<HANDLE>(wait_timer_), &due, 0, nullptr, nullptr, FALSE);
+    const HANDLE handles[2] = {static_cast<HANDLE>(wait_timer_), static_cast<HANDLE>(wake_event_)};
+    WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+  } else
+#endif
   {
     std::unique_lock<std::mutex> lock(wake_mutex_);
     wake_cv_.wait_for(lock, wait, [this] { return wake_flag_; });
@@ -837,6 +900,126 @@ void Guest::run_dvd_test() {
   stop(all_ok ? "prueba de disco terminada: todo bien" : "prueba de disco terminada CON FALLOS");
 }
 
+// ---- Prueba de FPU (--prueba-fpu) ----------------------------------------------------------
+//
+// Dos hilos del SDK (OSCreateThread 8020645C, OSResumeThread 802068E4, OSSleepThread 80206CDC,
+// OSWakeupThread 80206DC8, todos traducidos) que usan la FPU y se alternan por los dos caminos:
+// - A (prioridad 10) se duerme él solo: SelectThread → OSSaveContext → OSLoadContext de B;
+// - B (prioridad 12) está ocupado hasta que salta una alarma: deliver_interrupt guarda su estado
+//   (EXC), el manejador despierta a A y __OSReschedule cambia a A sin OSSaveContext.
+// Cada hilo pone su patrón (32 FPR en doble precisión, 32 ps1, FPSCR y GQR1-7) y, al volver a
+// ejecutarse, comprueba que sigue entero y que __OSFPUContext apunta a su contexto. Los cuerpos
+// de los hilos son direcciones que atiende el despachador, porque no hay código del juego que
+// haga esto.
+namespace {
+constexpr uint32_t kFpuThreadMem = 0x81210000u;  // OSThread de A y B (0x318 cada uno)
+constexpr uint32_t kFpuQueue = 0x81212000u;      // OSThreadQueue de A
+constexpr uint32_t kFpuAlarmMem = 0x81212100u;   // OSAlarm de B
+constexpr uint32_t kFpuStackA = 0x81220000u, kFpuStackB = 0x81230000u, kFpuStackSize = 0x8000u;
+constexpr uint32_t kOSCreateThread = 0x8020645Cu, kOSResumeThread = 0x802068E4u, kOSSleepThread = 0x80206CDCu,
+                   kOSWakeupThread = 0x80206DC8u;
+constexpr int kFpuRounds = 200;
+}  // namespace
+
+void Guest::fpu_set_pattern(int t, int round) {
+  for (int i = 0; i < 32; ++i) {
+    ctx_.fpr[i] = (t + 1) * 1000.0 + i + round / 3.0;  // no cabe en precisión simple
+    ctx_.ps1[i] = double(float(-(t + 1) * 100 - i - round));
+  }
+  ctx_.fpscr = uint32_t(t + 1) | (round & 1 ? 0x4u : 0u);  // modo de redondeo y NI
+  ppc_fpscr_control_updated(&ctx_);
+  for (int i = 1; i < 8; ++i)
+    ctx_.gqr[i] = uint32_t((t + 1) << 28 | (round & 0xFFF) << 12 | i);
+}
+
+void Guest::fpu_check(int t, int round) {
+  ++fpu_checks_;
+  std::string bad;
+  for (int i = 0; i < 32 && bad.empty(); ++i) {
+    const double f = (t + 1) * 1000.0 + i + round / 3.0;
+    const double p = double(float(-(t + 1) * 100 - i - round));
+    if (f64_bits(ctx_.fpr[i]) != f64_bits(f))
+      bad = "fpr" + std::to_string(i);
+    else if (f64_bits(ctx_.ps1[i]) != f64_bits(p))
+      bad = "ps1[" + std::to_string(i) + "]";
+  }
+  if (bad.empty() && ctx_.fpscr != (uint32_t(t + 1) | (round & 1 ? 0x4u : 0u)))
+    bad = "fpscr";
+  for (int i = 1; i < 8 && bad.empty(); ++i)
+    if (ctx_.gqr[i] != uint32_t((t + 1) << 28 | (round & 0xFFF) << 12 | i))
+      bad = "gqr" + std::to_string(i);
+  if (bad.empty() && read32(kFpuContext) != read32(kCurrentContext))
+    bad = "__OSFPUContext no es el contexto actual";
+  if (bad.empty() && !(ctx_.msr & PPC_MSR_FP))
+    bad = "MSR[FP] inactivo";
+  if (!bad.empty()) {
+    if (fpu_errors_++ < 5)
+      std::printf("[fpu] MAL: hilo %c, vuelta %d: %s\n", 'A' + t, round, bad.c_str());
+  }
+}
+
+void Guest::run_fpu_test() {
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  std::printf("\n[fpu] hilo actual %08X, contexto %08X, __OSFPUContext %08X, HID2 %08X\n", read32(0x800000E4u),
+              read32(kCurrentContext), read32(kFpuContext), ctx_.hid2);
+  write32(kFpuQueue, 0);
+  write32(kFpuQueue + 4, 0);
+  call(0x801FF628u, {kFpuAlarmMem});  // OSCreateAlarm
+  const uint32_t a = kFpuThreadMem, b = kFpuThreadMem + 0x400;
+  const uint32_t ca = call(kOSCreateThread, {a, kFpuThreadA, 0, kFpuStackA, kFpuStackSize, 10, 0});
+  const uint32_t cb = call(kOSCreateThread, {b, kFpuThreadB, 0, kFpuStackB, kFpuStackSize, 12, 0});
+  if (ca != 1 || cb != 1)
+    stop("prueba de FPU: OSCreateThread no devuelve TRUE");
+  // Con el planificador parado, los dos pasan a listos sin cambiar de hilo todavía; después,
+  // __OSReschedule (sin anidar) cambia al de más prioridad.
+  call(kOSDisableScheduler);
+  call(kOSResumeThread, {a});
+  call(kOSResumeThread, {b});
+  call(kOSEnableScheduler);
+  ctx_.msr |= PPC_MSR_EE;
+  fpu_started_ = std::chrono::steady_clock::now();
+  ctx_.lr = kFpuMain;
+  ctx_.pc = kOSReschedule;
+}
+
+void Guest::fpu_test_step() {
+  const uint32_t pc = ctx_.pc;
+  if (pc == kFpuMain)
+    stop("prueba de FPU: ha vuelto a ejecutarse el hilo principal");
+  if (pc == kFpuAlarm) {  // manejador de la alarma de B: despierta a A
+    ++fpu_alarms_;
+    call(kOSWakeupThread, {kFpuQueue});
+    ctx_.pc = ctx_.lr;
+    return;
+  }
+  if (pc == kFpuThreadA) {  // entrada o vuelta de OSSleepThread
+    if (fpu_round_a_ >= 0)
+      fpu_check(0, fpu_round_a_);
+    if (++fpu_round_a_ == kFpuRounds) {
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - fpu_started_).count();
+      std::printf("[fpu] %d vueltas en %.1f ms: %" PRIu64 " comprobaciones, %" PRIu64 " cambios por alarma (B → A), "
+                  "%" PRIu64 " fallos\n",
+                  kFpuRounds, ms, fpu_checks_, fpu_alarms_, fpu_errors_);
+      stop(fpu_errors_ ? "prueba de FPU terminada CON FALLOS" : "prueba de FPU terminada: todo bien");
+    }
+    fpu_set_pattern(0, fpu_round_a_);
+    ctx_.gpr[3] = kFpuQueue;
+    ctx_.lr = kFpuThreadA;
+    ctx_.pc = kOSSleepThread;
+    return;
+  }
+  // Hilo B: ocupado (pc se queda aquí) hasta que lo interrumpe la alarma y vuelve.
+  if (fpu_round_b_ < 0 || fpu_alarms_ != fpu_seen_b_) {
+    if (fpu_round_b_ >= 0)
+      fpu_check(1, fpu_round_b_);
+    fpu_seen_b_ = fpu_alarms_;
+    ++fpu_round_b_;
+    fpu_set_pattern(1, fpu_round_b_);
+    const uint64_t t = ms_to_ticks(0.5);
+    call(0x801FF888u, {kFpuAlarmMem, 0, uint32_t(t >> 32), uint32_t(t), kFpuAlarm});  // OSSetAlarm
+  }
+}
+
 void Guest::dispatch_once() {
   if ((dispatches_ & 0x3FF) == 0) {
     ctx_.timebase = timebase_now();
@@ -845,6 +1028,10 @@ void Guest::dispatch_once() {
   }
   ctx_.downcount = 0;
   ++dispatches_;
+  if (ctx_.pc >= kFpuThreadA && ctx_.pc <= kFpuMain && (ctx_.pc & 0xF) == 0) {
+    fpu_test_step();
+    return;
+  }
   if (ctx_.pc == kDvdTestHandler) {  // callback de la prueba de disco: (resultado, bloque)
     dvd_test_calls_.push_back({ctx_.gpr[3], ctx_.gpr[4], std::chrono::steady_clock::now()});
     ctx_.pc = ctx_.lr;
@@ -939,6 +1126,11 @@ bool Guest::on_host_call(CPUState* cpu, u32 address) {
     g.last_sdk_lr_ = cpu->lr;
   }
   const size_t i = size_t(hook - kHooks);
+  if (g.fpu_test && address == 0x80224094u) {
+    // --prueba-fpu: en GXInit (OSInit hecho, hilos del SDK iniciados) se pasa a la prueba.
+    cpu->pc = kFpuTestEntry;
+    return true;
+  }
   if (g.dvd_test && address == 0x80224094u) {
     // --prueba-disco: en GXInit (OSInit y DVDInit hechos) se pasa a la prueba.
     cpu->pc = kDvdTestEntry;
@@ -954,8 +1146,10 @@ bool Guest::on_host_call(CPUState* cpu, u32 address) {
   // Sustitución nativa: hace lo de la función del SDK y vuelve a quien la llamó.
   const uint32_t lr = cpu->lr;
   g.last_hook_ = 0;  // la siguiente llamada, aunque sea igual, es otra
+  g.native_jumped_ = false;
   g.natives_[i](g);
-  cpu->pc = lr;
+  if (!g.native_jumped_)
+    cpu->pc = lr;
   return true;
 }
 
