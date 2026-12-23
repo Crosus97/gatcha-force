@@ -30,6 +30,7 @@
 8020D1EC DVDOpen
 8020D2B4 DVDClose                C
 8020F7D0 DVDGetCommandBlockStatus
+8020F6BC DVDInquiryAsync
 8020FC74 DVDGetCurrentDiskID
 8020F8C8 DVDSetAutoInvalidation
 8020F8D8 DVDResume

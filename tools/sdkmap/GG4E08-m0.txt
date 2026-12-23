@@ -89,6 +89,7 @@
 5 DVDReadDiskID
 5 DVDGetCurrentDiskID
 5 DVDCheckDisk
+5 DVDInquiryAsync
 5 DVDSetAutoInvalidation
 5 DVDResume
 5 DVDReset

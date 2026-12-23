@@ -1264,6 +1264,52 @@ los manejadores de alarma el runtime guarda y restaura la FPU en el host, así q
 en el primer cambio de hilo real (pasos siguientes) sí puede. Propuesta pendiente de aprobación:
 cambio de FPU nativo e inmediato en `OSLoadContext`/`OSSaveContext`.
 
+### 17.11 Paso 5: disco con nod (23-12-2026)
+
+Código en `runtime/src/sdk/dvd.cpp` y `runtime/src/guest.cpp` (`dvd_submit`, `deliver_dvd`,
+`deliver_interrupt`). Sin DI emulado: las funciones del SDK que hablan con DI o con su cola de
+órdenes se sustituyen; lo que es software sobre la RAM sigue traducido.
+
+| Función | Tratamiento |
+|---|---|
+| `DVDInit` (8020D798) | Nativa: lo mismo que el original (versión, `__DVDFSInit`, cola de espera, 8020C07C, BootInfo, manejador de la interrupción 21, cola de hilos) sin las escrituras a DI (8020D7FC-8020D80C) |
+| `DVDReadAbsAsyncPrio` (8020F380) | Nativa: rellena el bloque como el original y lo deja en `DVD_STATE_BUSY` |
+| `DVDReadAsyncPrio` (8020D4FC) | Nativa: comprueba el rango como el original, guarda el callback en `DVDFileInfo` y lee desde `startAddr + offset` con el callback interno del SDK (`cbForReadAsync`, 8020D5BC) |
+| `DVDReadDiskID` (8020F52C) | Nativa: 32 bytes desde el desplazamiento 0 |
+| `DVDInquiryAsync` (8020F6BC) | Nativa (nueva en el mapa: firma de Dolphin y traza, segunda ejecución de ModernGekko). Respuesta del lector de Dolphin (`DVDInterface.cpp`, `00000002 20060526 41000000`), la misma que ve el juego en ModernGekko. `OSInit` solo usa `deviceCode` (lo guarda en 0x800030E6) |
+| `DVDCancelAsync` (8020F928) | Nativa: una lectura en curso pasa a `DVD_STATE_CANCELED`, con el callback de la lectura (-3) y el de la cancelación (0), como el original con una orden en espera |
+| `DVDGetDriveStatus`, `DVDCheckDisk`, `DVDReset` | Nativas: ocupado si hay lecturas en curso; siempre hay disco; `DVDReset` solo pone a 0 sus dos variables |
+| `DVDOpen`, `DVDClose`, `DVDConvertPathToEntrynum`, `DVDGetCommandBlockStatus`, `DVDCancel`, `DVDReadPrio` | Traducidas: son software sobre la FST de la RAM (que carga el cargador desde la ISO) y sobre el bloque. `DVDReadPrio` (8020D5EC, una sola prueba, no se sustituye) llama a `DVDReadAbsAsyncPrio` y duerme el hilo hasta el callback |
+
+**Cuándo terminan.** Una lectura se queda en curso al pedirla y termina en el siguiente punto
+seguro del bucle principal con `MSR[EE]` activo, después de las alarmas vencidas: los datos se
+leen con nod y se copian a la RAM, el bloque pasa a `DVD_STATE_END` con `transferredSize`, y su
+callback se llama como al final de `__DVDInterruptHandler` (8020C0BC): contexto de excepción
+(8020C33C-8020C384) dentro de la secuencia de `__OSDispatchInterrupt` (80203F84-80203FA8), la
+misma que usan las alarmas (`deliver_interrupt`). Una por punto seguro y en el orden en que se
+pidieron. Con lecturas en curso, el bucle de espera no duerme.
+
+**Prueba** (Windows, clang-cl, `--prueba-disco`). El arranque llega a `GXInit` (paso 7) sin leer
+ningún fichero: la única orden, la de `OSInit`, espera a que se activen las interrupciones. La
+prueba entra en `GXInit`, activa EE como `OSRestoreInterrupts` y usa el mismo camino que el juego:
+
+- la orden de `OSInit` termina y su callback (801FED68) deja `8002` en 0x800030E6 (`deviceCode`
+  con el bloque terminado);
+- `DVDOpen("afs_data.afs")` traducido devuelve TRUE con el `startAddr` y la longitud de la FST;
+- 4 lecturas con `DVDReadAsyncPrio` (2 KiB a 128 KiB, al principio, en medio y al final del
+  fichero): estado BUSY y luego END (`DVDGetCommandBlockStatus` traducido), callback con
+  (tamaño, `DVDFileInfo`), datos iguales a los que lee nod; de la petición al callback, 2,5 ms de
+  media y 4,4 ms como mucho, con la lectura de la ISO incluida;
+- 4 lecturas seguidas terminan en el orden en que se pidieron;
+- `DVDCancelAsync` de una lectura en curso: CANCELED, callback de la lectura con -3 y el de la
+  cancelación con 0.
+
+El juego espera hasta 10 s por lectura (la alarma de vigilancia de 17.10).
+
+**Disco del juego.** La FST tiene 4 entradas: la raíz, `afs_data.afs` (434,8 MiB),
+`opening.bnr` y `poq_adx_usa.afs` (338,3 MiB). El registro `[dvd]` nombra cada lectura por
+fichero y desplazamiento, para compararlas con ModernGekko cuando el arranque llegue a leer.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

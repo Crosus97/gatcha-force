@@ -155,7 +155,15 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           bucle, espera sin CPU en el bucle de `SelectThread` (0,9 % de un núcleo frente a 100 %)
           y límite de 50 ms para paradas del host. El arranque sigue parándose en `DVDInit`.
           Detalle y medidas en `docs/RUNTIME-NATIVO.md`, 17.10.
-    - [ ] Pasos 5-8: disco, VI, puente GX, audio mudo y ARAM.
+    - [x] Paso 5: disco con nod. `DVDInit`, las lecturas, `DVDInquiryAsync`, la cancelación y el
+          estado del lector son nativos; lo demás de DVD sigue traducido. Las lecturas terminan en
+          el punto seguro con el callback como la interrupción de DI. `--prueba-disco` pasa entera.
+          El arranque se para en `GXInit` (escritura a CP), del paso 7. Detalle en
+          `docs/RUNTIME-NATIVO.md`, 17.11.
+    - [ ] Cambio de FPU nativo en `OSSaveContext`/`OSLoadContext` (aprobado con condiciones):
+          falta la segunda prueba de `OSLoadContext`.
+    - [ ] Pasos 6-8: VI (con temporizador de alta resolución en Windows y medida del ritmo de
+          fotogramas), puente GX, audio mudo y ARAM.
   - [ ] M1: intro con sonido (AX nativo a nivel de API).
   - [ ] M2: mandos y tarjeta.
   - [ ] M3: combate jugable.

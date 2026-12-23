@@ -9,11 +9,12 @@ std::span<const Native> os_natives();
 std::span<const Native> exi_natives();
 std::span<const Native> si_natives();
 std::span<const Native> alarm_natives();
+std::span<const Native> dvd_natives();
 
 std::span<const Native> natives() {
   static const std::vector<Native> all = [] {
     std::vector<Native> v;
-    for (auto part : {os_natives(), exi_natives(), si_natives(), alarm_natives()})
+    for (auto part : {os_natives(), exi_natives(), si_natives(), alarm_natives(), dvd_natives()})
       v.insert(v.end(), part.begin(), part.end());
     return v;
   }();

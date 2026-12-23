@@ -14,6 +14,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <initializer_list>
 #include <mutex>
 #include <string>
@@ -82,9 +83,22 @@ public:
   // Despierta al hilo de la CPU si duerme en la espera del SDK (para avisos de otros hilos).
   void wake();
 
+  // ---- Disco (paso 5, docs/RUNTIME-NATIVO.md 17.11) ----
+  // Lectura en curso: el bloque queda en BUSY y los datos llegan con nod en el siguiente punto
+  // seguro, donde se llama a su callback como haría la interrupción de DI.
+  void dvd_submit(uint32_t block, uint32_t command, uint64_t disc_offset, uint32_t addr, uint32_t length,
+                  uint32_t callback);
+  // Igual, con datos que no salen del disco (respuesta de la orden INQUIRY).
+  void dvd_submit_data(uint32_t block, uint32_t command, std::vector<uint8_t> data, uint32_t addr,
+                       uint32_t callback);
+  bool dvd_cancel(uint32_t block);  // la quita de la cola si aún no ha terminado
+  bool dvd_busy() const { return !dvd_queue_.empty(); }
+  bool dvd_log = true;  // una línea por lectura (para comparar con ModernGekko)
+
   // Opciones de prueba (main.cpp): sin dormir en la espera, y prueba de alarmas.
   bool idle_sleep = true;
   bool alarm_test = false;
+  bool dvd_test = false;
 
 private:
   static u64 on_external_read(CPUState* cpu, u32 ea, u8 size);
@@ -107,8 +121,11 @@ private:
   // Punto seguro del bucle principal: alarmas vencidas, espera y retrasos del host.
   void service_events();
   void deliver_alarm(uint64_t now);
+  void deliver_dvd();
+  void deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a1_is_context);
   void idle_wait(uint64_t now);
   void run_alarm_test();
+  void run_dvd_test();
   void report_alarms();
 
 public:
@@ -144,6 +161,20 @@ private:
     uint64_t fire, at;
   };
   std::vector<TestFire> test_fires_;
+  struct DvdTestCall {
+    uint32_t result, block;
+    std::chrono::steady_clock::time_point at;
+  };
+  std::vector<DvdTestCall> dvd_test_calls_;
+
+  struct DvdRequest {
+    uint32_t block, addr, length, callback;
+    uint64_t offset;
+    std::vector<uint8_t> data;  // si no está vacío, se entrega esto en vez de leer el disco
+  };
+  std::deque<DvdRequest> dvd_queue_;
+  const Disc* disc_ = nullptr;
+  uint64_t dvd_reads_ = 0, dvd_bytes_ = 0;
 
   uint64_t dispatches_ = 0;
   std::chrono::steady_clock::time_point started_;

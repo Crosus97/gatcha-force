@@ -3,7 +3,7 @@
 mod de tools/trazasdk y comprueba, función por función, un comportamiento propio de su firma.
 
 Firmas y estructuras: cabeceras del SDK de aurora (MIT), lib/aurora/include/dolphin/
-(dvd.h: DVDOpen, DVDReadAsyncPrio, DVDGetCommandBlockStatus, DVDFileInfo con startAddr en 0x30 y
+(dvd.h: DVDOpen, DVDReadAsyncPrio, DVDGetCommandBlockStatus, DVDInquiryAsync, DVDFileInfo con startAddr en 0x30 y
 length en 0x34; os/OSAlarm.h: OSAlarm con handler en 0x00 y tag en 0x04; os/OSInterrupt.h:
 __OSSetInterruptHandler devuelve el manejador anterior, __OS_INTERRUPT_PI_RSW = 22; os.h:
 __OSLockSramEx/__OSUnlockSramEx). Contenido de los ficheros: la ISO del jugador.
@@ -156,6 +156,20 @@ def main():
         ok('DVDGetCommandBlockStatus', A, 'traza: %d llamadas sobre el DVDFileInfo de una lectura '
            'asíncrona; devuelve su campo state (0x0C): %s' % (good, ', '.join(
                '%d×%d' % (n, st) for st, n in sorted(states.items()))))
+
+    # DVDInquiryAsync(block, info, callback): devuelve TRUE y deja el bloque con la orden
+    # DVD_COMMAND_INQUIRY (14, dvd.h), 32 bytes (sizeof(DVDDriveInfo)), addr = info y callback
+    # (DVDCommandBlock: command 0x08, length 0x14, addr 0x18, callback 0x28).
+    A = 0x8020F6BC; calls = by[A]; good = 0
+    for e in calls:
+        b = e.mem.get('Re3')
+        if (b and e.ret == 1 and code(e.a[2]) and be32(b, 0x08) == 14 and be32(b, 0x14) == 32
+                and be32(b, 0x18) == e.a[1] and be32(b, 0x28) == e.a[2]):
+            good += 1
+    if calls and good == len(calls):
+        ok('DVDInquiryAsync', A, 'traza: %d llamada%s (desde %08X); devuelve TRUE y deja el bloque '
+           'con la orden 14 (DVD_COMMAND_INQUIRY), 32 bytes, addr = info y el callback recibido' % (
+               good, '' if good == 1 else 's', calls[0].lr - 4))
 
     # DVDInit: no se llama a DVDOpen ni a ninguna lectura antes de la primera llamada.
     A = 0x8020D798

@@ -27,15 +27,15 @@ prueba en la misma dirección. Método completo y reglas de descarte: `docs/RUNT
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
 para otro nombre). Las candidatas descartadas salen entre paréntesis, con el motivo.
 
-**Resultado: 156 funciones. C 129, 1 23, N 4, X 0** (23-12-2026: `OSInitAlarm` con la prueba de
-la excepción que instala; tras la prueba dinámica del 21-12-2026 era C 128, y antes, C 115, 1 29,
+**Resultado: 157 funciones. C 130, 1 23, N 4, X 0** (23-12-2026: `DVDInquiryAsync`, nueva en el
+paso 5, con firma y traza; antes, `OSInitAlarm` con la prueba de la excepción que instala; tras la prueba dinámica del 21-12-2026 era C 128, y antes, C 115, 1 29,
 N 4, X 8). `OSGetResetCode` se añadió en el paso 3, cuando el arranque llegó a ella:
 `ClearArena`, en `OSInit`, la llama en 801FEC50.
 
 ## Prueba dinámica (5)
 
 Una ejecución de ModernGekko (solo como referencia) con el mod de `tools/trazasdk`, que anota
-entradas, argumentos, retornos, memoria apuntada y el contenido de los búferes leídos en 47
+entradas, argumentos, retornos, memoria apuntada y el contenido de los búferes leídos en 48
 direcciones: las candidatas de las funciones en estado 1, N o X, y algunas confirmadas para
 emparejar. `tools/trazasdk/analiza.py` comprueba en cada función un comportamiento propio de su
 firma (cabeceras del SDK de aurora) y solo da la prueba si todas las llamadas lo cumplen:
@@ -45,6 +45,7 @@ firma (cabeceras del SDK de aurora) y solo da la prueba si todas las llamadas lo
 | `DVDOpen` | 94 llamadas: rutas de la FST, devuelve TRUE y deja el tamaño del fichero en `DVDFileInfo.length` |
 | `DVDReadAsyncPrio` | 186 lecturas: los datos llegan después de volver y son, byte a byte, los del fichero de la ISO en ese desplazamiento |
 | `DVDGetCommandBlockStatus` | devuelve el campo `state` del `DVDFileInfo` de una lectura en curso (BUSY y luego END) |
+| `DVDInquiryAsync` | una llamada, desde `OSInit` (801FF15C): devuelve TRUE y deja el bloque con la orden 14 (`DVD_COMMAND_INQUIRY`), 32 bytes, el búfer y el callback recibidos (añadida el 23-12-2026, segunda ejecución) |
 | `DVDInit` | la primera llamada, desde `OSInit`, va antes de cualquier operación de disco |
 | `__OSSetInterruptHandler` | 19 llamadas; cada una devuelve el manejador anterior; la 22 (botón de reset) recibe `__OSResetSWInterruptHandler` |
 | `__OSUnlockSramEx` | cada llamada cierra un `__OSLockSramEx` |
@@ -157,7 +158,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 4 | `OSGetTick` | 80207058 | C | orden (bloque OSGetTime…__OSGetSystemTime), registros SPR268 |
 | 4 | `__OSGetSystemTime` | 80207060 | C | orden (bloque OSGetTime…__OSGetSystemTime), firma de Dolphin |
 | 4 | `OSInitAlarm` | 801FF5DC | C | orden (bloque OSInit…DLInsert), instala el manejador de la excepción 8 |
-| 4 | `OSCreateAlarm` | 801FF628 | C | orden (bloque OSInit…DLInsert ¹), traza: 198 llamadas dejan handler y tag a 0; 196 de esas alarmas llegan después a OSSetAlarm |
+| 4 | `OSCreateAlarm` | 801FF628 | C | orden (bloque OSInit…DLInsert ¹), traza: 194 llamadas dejan handler y tag a 0; 192 de esas alarmas llegan después a OSSetAlarm |
 | 4 | `OSSetAlarm` | 801FF888 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
 | 4 | `OSCancelAlarm` | 801FF8F0 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
 | 5 | `DVDInit` | 8020D798 | C | firma de Dolphin, traza: primera llamada (desde 801FF120) antes de toda DVDOpen, lectura o consulta de estado, registros CC006000 CC006004 (8020D4FC descartada: su traza la identifica como DVDReadAsyncPrio; 8020D5EC descartada: su cadena la identifica como DVDReadPrio) |
@@ -165,7 +166,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 5 | `DVDClose` | 8020D2B4 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDConvertPathToEntrynum` | 8020CEF8 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDReadPrio` | 8020D5EC | 1 | cadena "DVDRead(): specified area is out of the file" |
-| 5 | `DVDReadAsyncPrio` | 8020D4FC | C | orden (bloque __DVDFSInit…DVDInit), cadena "DVDReadAsync(): specified area is out of the file", firma de Dolphin, traza: 186 lecturas; devuelve TRUE, el 5.º argumento es código y el búfer acaba con los bytes de ese fichero de la ISO desde offset (186 llegan después de volver) (8020D438 descartada: solo orden; 8020D4FC tiene cadena o traza y otra prueba) |
+| 5 | `DVDReadAsyncPrio` | 8020D4FC | C | orden (bloque __DVDFSInit…DVDInit), cadena "DVDReadAsync(): specified area is out of the file", firma de Dolphin, traza: 182 lecturas; devuelve TRUE, el 5.º argumento es código y el búfer acaba con los bytes de ese fichero de la ISO desde offset (182 llegan después de volver) (8020D438 descartada: solo orden; 8020D4FC tiene cadena o traza y otra prueba) |
 | 5 | `DVDReadAbsAsyncPrio` | 8020F380 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDGetCommandBlockStatus` | 8020F7D0 | C | firma de Dolphin, traza: 400 llamadas sobre el DVDFileInfo de una lectura asíncrona; devuelve su campo state (0x0C): 55×0, 345×1 |
 | 5 | `DVDGetDriveStatus` | 8020F81C | C | orden (align.py), firma de Dolphin |
@@ -174,6 +175,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 5 | `DVDReadDiskID` | 8020F52C | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDGetCurrentDiskID` | 8020FC74 | 1 | orden (align.py) |
 | 5 | `DVDCheckDisk` | 8020FC7C | C | orden (align.py ¹), firma de Dolphin, registros CC006004 |
+| 5 | `DVDInquiryAsync` | 8020F6BC | C | firma de Dolphin, traza: 1 llamada (desde 801FF15C); devuelve TRUE y deja el bloque con la orden 14 (DVD_COMMAND_INQUIRY), 32 bytes, addr = info y el callback recibido |
 | 5 | `DVDSetAutoInvalidation` | 8020F8C8 | 1 | orden (align.py) |
 | 5 | `DVDResume` | 8020F8D8 | 1 | firma de Dolphin |
 | 5 | `DVDReset` | 8020F78C | C | orden (align.py), firma de Dolphin, registros CC006000 CC006004 |

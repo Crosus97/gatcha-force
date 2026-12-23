@@ -42,8 +42,15 @@ uint32_t align32(uint32_t v) { return (v + 31u) & ~31u; }
 // ---- Constantes del paso 4 (docs/RUNTIME-NATIVO.md, 17.10) ----
 // Direcciones de vuelta que no son código, atendidas por el propio despachador.
 constexpr uint32_t kRescheduleReturn = 0xFFFF0010u;  // vuelta de __OSReschedule tras una alarma
+// DVDCommandBlock (dvd.h de aurora): command 0x08, state 0x0C, offset 0x10, length 0x14,
+// addr 0x18, transferredSize 0x20, callback 0x28. DVD_STATE_END 0, DVD_STATE_BUSY 1.
+constexpr uint32_t kDvdCommand = 0x08, kDvdState = 0x0C, kDvdOffset = 0x10, kDvdLength = 0x14, kDvdAddr = 0x18,
+                   kDvdTransferredSize = 0x20, kDvdCallback = 0x28;
+constexpr uint32_t kDvdStateEnd = 0, kDvdStateBusy = 1;
 constexpr uint32_t kTestHandler = 0xFFFF0020u;       // manejador de la prueba de alarmas
 constexpr uint32_t kTestEntry = 0xFFFF0030u;         // entrada a la prueba de alarmas
+constexpr uint32_t kDvdTestHandler = 0xFFFF0040u;    // callback de la prueba de disco
+constexpr uint32_t kDvdTestEntry = 0xFFFF0050u;      // entrada a la prueba de disco
 // Bucle de espera de SelectThread: con las interrupciones activadas (OSEnableInterrupts en
 // 8020634C) mira RunQueueBits (r13-20760) hasta que haya un hilo listo (80206350-80206358).
 constexpr uint32_t kIdleLoop = 0x80206350u;
@@ -211,6 +218,7 @@ void Guest::write64(uint32_t a, uint64_t v) {
 //   17.7).
 
 bool Guest::load(const Disc& disc, uint32_t console_type, std::string& error) {
+  disc_ = &disc;
   const auto boot = disc.boot();
   const auto bi2 = disc.bi2();
   const auto dol = disc.dol();
@@ -371,6 +379,8 @@ void Guest::run() {
     step();
     if (ctx_.pc == kTestEntry)
       run_alarm_test();
+    else if (ctx_.pc == kDvdTestEntry)
+      run_dvd_test();
   }
 }
 
@@ -448,6 +458,10 @@ void Guest::service_events() {
     deliver_alarm(now);
     return;
   }
+  if (!dvd_queue_.empty()) {
+    deliver_dvd();
+    return;
+  }
   if (ctx_.pc == kIdleLoop && idle_sleep && read32(ctx_.gpr[13] + uint32_t(kRunQueueBits)) == 0)
     idle_wait(now);
 }
@@ -461,11 +475,57 @@ void Guest::deliver_alarm(uint64_t now) {
   ++alarms_fired_;
   late_sum_ += late;
   late_max_ = std::max(late_max_, late);
+  // 801FFB14-801FFB20: el campo handler se pone a 0 antes de llamarlo.
+  write32(a.alarm, 0);
+  // handler(alarm, context)
+  deliver_interrupt(a.handler, a.alarm, 0, true);
+}
 
-  // El estado interrumpido va al contexto actual del OS, marcado como guardado por excepción
-  // (OS_CONTEXT_STATE_EXC): así lo restaura entero OSLoadContext (80200D98-80200DAC, r5-r31 con
-  // el flag) y SelectThread no lo vuelve a guardar (802062F8-80206300). Es lo que dejan el
-  // prólogo de excepción del OS y DecrementerExceptionHandler (801FFC3C-801FFC80, GQR 1-7).
+// Termina la primera lectura de disco de la cola: los datos con nod, el bloque en DVD_STATE_END
+// con transferredSize y su callback(resultado, bloque), como al final de __DVDInterruptHandler
+// (8020C0BC): estado, contexto de excepción (8020C33C-8020C384) y callback.
+void Guest::deliver_dvd() {
+  const DvdRequest r = dvd_queue_.front();
+  dvd_queue_.pop_front();
+  std::vector<uint8_t> data = r.data;
+  const bool from_disc = data.empty();
+  std::string error;
+  if (from_disc) {
+    data.resize(r.length);
+    if (!disc_ || !disc_->read(r.offset, data, error))
+      stop("lectura de disco fallida: " + error);
+  }
+  uint8_t* dst = ptr(r.addr, r.length);
+  if (!dst) {
+    char text[96];
+    std::snprintf(text, sizeof text, "lectura de disco a una dirección fuera de MEM1: %08X, %u bytes", r.addr,
+                  r.length);
+    stop(text);
+  }
+  std::memcpy(dst, data.data(), data.size());
+  ++dvd_reads_;
+  dvd_bytes_ += r.length;
+  if (dvd_log && !from_disc)
+    std::printf("[dvd] orden %u, %u bytes a %08X\n", read32(r.block + kDvdCommand), r.length, r.addr);
+  else if (dvd_log)
+    std::printf("[dvd] %s +0x%" PRIX64 ", %u bytes a %08X\n", disc_->name_at(r.offset).c_str(),
+                r.offset - disc_->file_start(r.offset), r.length, r.addr);
+  write32(r.block + kDvdTransferredSize, r.length);
+  write32(r.block + kDvdState, kDvdStateEnd);
+  if (r.callback)
+    deliver_interrupt(r.callback, r.length, r.block, false);
+}
+
+// Llama a un manejador de interrupción del SDK desde el punto seguro, sin excepción del
+// procesador. Es lo que hacen el prólogo de excepción del OS, __OSDispatchInterrupt
+// (80203F84-80203FA8) y los manejadores de alarma (801FFA0C) y de DI (8020C0BC):
+// - el estado interrumpido va al contexto actual del OS, marcado como guardado por excepción
+//   (OS_CONTEXT_STATE_EXC): así lo restaura entero OSLoadContext (80200D98-80200DAC) y
+//   SelectThread no lo vuelve a guardar (802062F8-80206300);
+// - OSDisableScheduler, contexto de excepción en la pila, handler, contexto de vuelta,
+//   OSEnableScheduler y __OSReschedule sin anidar.
+// `a1_is_context`: el segundo argumento es el contexto interrumpido (manejadores de alarma).
+void Guest::deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a1_is_context) {
   const uint32_t context = read32(kCurrentContext);
   for (uint32_t r = 0; r < 32; ++r)
     write32(context + 4 * r, ctx_.gpr[r]);
@@ -482,7 +542,7 @@ void Guest::deliver_alarm(uint64_t now) {
   // Lo que hace el procesador al entrar en una excepción y no hace el código: sin EE.
   ctx_.msr &= ~PPC_MSR_EE;
   // Marco en la pila del hilo interrumpido, como DecrementerExceptionCallback (stwu r1,-752 y el
-  // contexto de excepción en r1+24, 801FFA14 y 801FFBD8).
+  // contexto de excepción en r1+24, 801FFA14 y 801FFBD8) y __DVDInterruptHandler (8020C0C8).
   const uint32_t sp = (ctx_.gpr[1] - 8u - 752u) & ~7u;
   write32(sp, ctx_.gpr[1]);
   ctx_.gpr[1] = sp;
@@ -493,12 +553,10 @@ void Guest::deliver_alarm(uint64_t now) {
   const auto ps1 = std::to_array(ctx_.ps1);
   const uint32_t fpscr = ctx_.fpscr;
 
-  // 801FFB14-801FFB20: el campo handler se pone a 0 antes de llamarlo.
-  write32(a.alarm, 0);
   call(kOSDisableScheduler);
   call(kOSClearContext, {exc});
   call(kOSSetCurrentContext, {exc});
-  call(a.handler, {a.alarm, context});
+  call(handler, {a0, a1_is_context ? context : a1});
   call(kOSClearContext, {exc});
   call(kOSSetCurrentContext, {context});
   call(kOSEnableScheduler);
@@ -510,6 +568,39 @@ void Guest::deliver_alarm(uint64_t now) {
   pending_context_ = context;
   ctx_.lr = kRescheduleReturn;
   ctx_.pc = kOSReschedule;
+}
+
+// ---- Disco (paso 5) ----
+void Guest::dvd_submit(uint32_t block, uint32_t command, uint64_t disc_offset, uint32_t addr, uint32_t length,
+                       uint32_t callback) {
+  // Campos de DVDCommandBlock como los deja DVDReadAbsAsyncPrio (8020F3A4-8020F3BC): command,
+  // addr, length, offset, transferredSize = 0 y callback. El estado pasa a BUSY: la lectura está
+  // en curso hasta el siguiente punto seguro.
+  write32(block + kDvdCommand, command);
+  write32(block + kDvdAddr, addr);
+  write32(block + kDvdLength, length);
+  write32(block + kDvdOffset, uint32_t(disc_offset));
+  write32(block + kDvdTransferredSize, 0);
+  write32(block + kDvdCallback, callback);
+  write32(block + kDvdState, kDvdStateBusy);
+  dvd_queue_.push_back({block, addr, length, callback, disc_offset, {}});
+}
+
+void Guest::dvd_submit_data(uint32_t block, uint32_t command, std::vector<uint8_t> data, uint32_t addr,
+                            uint32_t callback) {
+  const uint32_t length = uint32_t(data.size());
+  dvd_submit(block, command, 0, addr, length, callback);
+  dvd_queue_.back().data = std::move(data);
+}
+
+bool Guest::dvd_cancel(uint32_t block) {
+  for (auto it = dvd_queue_.begin(); it != dvd_queue_.end(); ++it) {
+    if (it->block == block) {
+      dvd_queue_.erase(it);
+      return true;
+    }
+  }
+  return false;
 }
 
 // Bucle de espera del SDK sin nada que ejecutar: el hilo del host duerme hasta la siguiente
@@ -532,6 +623,9 @@ void Guest::idle_wait(uint64_t now) {
 }
 
 void Guest::report_alarms() {
+  if (dvd_reads_ || !dvd_queue_.empty())
+    std::printf("  lecturas de disco: %" PRIu64 " (%.1f MiB); en cola: %zu\n", dvd_reads_,
+                double(dvd_bytes_) / (1024.0 * 1024.0), dvd_queue_.size());
   if (!alarms_fired_ && !stalls_)
     return;
   std::printf("  alarmas disparadas: %" PRIu64 "; retraso medio %.3f ms, máximo %.3f ms\n", alarms_fired_,
@@ -634,6 +728,115 @@ void Guest::run_alarm_test() {
   stop("prueba de alarmas terminada");
 }
 
+// ---- Prueba de disco (--prueba-disco) ------------------------------------------------------
+//
+// El arranque llega a GXInit (paso 7) sin leer ningún fichero: la única orden de disco, la de
+// OSInit, sigue en cola porque hasta ahí las interrupciones están desactivadas. La prueba entra
+// en GXInit y usa el mismo camino que el juego: DVDOpen traducido sobre la FST de la RAM,
+// lecturas nativas, entrega en el punto seguro del bucle de espera del SDK y callbacks con la
+// secuencia de interrupción. Compara los datos con nod.
+void Guest::run_dvd_test() {
+  std::setvbuf(stdout, nullptr, _IONBF, 0);
+  const uint32_t runq = read32(ctx_.gpr[13] + uint32_t(kRunQueueBits));
+  std::printf("\n[disco] contexto %08X, RunQueueBits %08X, msr %08X, órdenes en cola %zu\n", read32(kCurrentContext),
+              runq, ctx_.msr, dvd_queue_.size());
+  if (runq != 0)
+    stop("prueba de disco: hay hilos listos");
+  // Como al salir de OSInit con las interrupciones activadas (OSRestoreInterrupts).
+  const uint32_t saved_msr = ctx_.msr;
+  ctx_.msr |= PPC_MSR_EE;
+  ctx_.pc = kIdleLoop;
+  auto run_until = [&](auto done) {
+    const auto limit = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+    while (!(done() && ctx_.pc == kIdleLoop && (ctx_.msr & PPC_MSR_EE))) {
+      step();
+      if (std::chrono::steady_clock::now() > limit)
+        stop("prueba de disco atascada");
+    }
+  };
+  bool all_ok = true;
+  auto check = [&](bool ok, const char* what) {
+    std::printf("[disco] %s: %s\n", ok ? "bien" : "MAL", what);
+    all_ok &= ok;
+  };
+
+  // 1. La orden de OSInit (DVDInquiryAsync): su callback (801FED68) guarda deviceCode | 0x8000 en
+  //    0x800030E6 si el bloque terminó en DVD_STATE_END.
+  run_until([&] { return dvd_queue_.empty(); });
+  std::printf("[disco] 0x800030E6 = %04X\n", read16(0x800030E6u));
+  check(read16(0x800030E6u) == 0x8002u, "DVDInquiryAsync de OSInit: callback con el bloque terminado (8002)");
+
+  // 2. DVDOpen traducido (8020D1EC).
+  constexpr uint32_t kPath = 0x81200000u, kFile = 0x81200100u, kBuf = 0x81201000u;
+  const char* name = "afs_data.afs";
+  std::memcpy(ptr(kPath, 32), name, std::strlen(name) + 1);
+  const uint32_t opened = call(0x8020D1ECu, {kPath, kFile});
+  const uint32_t start = read32(kFile + 0x30), length = read32(kFile + 0x34);
+  std::printf("[disco] DVDOpen(\"%s\") = %u, startAddr %08X, length %u\n", name, opened, start, length);
+  check(opened == 1 && disc_->name_at(start) == name && disc_->file_start(start) == start,
+        "DVDOpen: devuelve TRUE y apunta al fichero de la FST");
+
+  // 3. Lecturas con DVDReadAsyncPrio (8020D4FC, nativa) en varios sitios del fichero.
+  struct Read {
+    uint32_t offset, size;
+  };
+  const Read reads[] = {{0, 0x800}, {0x10000, 0x8000}, {0x123400, 0x20000}, {length - 0x4000, 0x4000}};
+  double lat_sum = 0, lat_max = 0;
+  for (const Read& r : reads) {
+    dvd_test_calls_.clear();
+    const auto t0 = std::chrono::steady_clock::now();
+    const uint32_t ok = call(0x8020D4FCu, {kFile, kBuf, r.size, r.offset, kDvdTestHandler, 2});
+    const uint32_t busy = call(0x8020F7D0u, {kFile});  // DVDGetCommandBlockStatus, traducida
+    run_until([&] { return !dvd_test_calls_.empty(); });
+    const double lat = std::chrono::duration<double, std::milli>(dvd_test_calls_[0].at - t0).count();
+    lat_sum += lat, lat_max = std::max(lat_max, lat);
+    const uint32_t done = call(0x8020F7D0u, {kFile});
+    std::vector<uint8_t> want(r.size);
+    std::string error;
+    disc_->read(uint64_t(start) + r.offset, want, error);
+    const bool same = std::memcmp(ptr(kBuf, r.size), want.data(), r.size) == 0;
+    std::printf("[disco] lectura +0x%X de %u bytes: devuelve %u, estado %u → %u, callback(%d, %08X), "
+                "datos %s, %.3f ms\n",
+                r.offset, r.size, ok, busy, done, int32_t(dvd_test_calls_[0].result), dvd_test_calls_[0].block,
+                same ? "iguales a nod" : "DISTINTOS", lat);
+    check(ok == 1 && busy == 1 && done == 0 && dvd_test_calls_.size() == 1 &&
+              dvd_test_calls_[0].result == r.size && dvd_test_calls_[0].block == kFile && same,
+          "DVDReadAsyncPrio");
+  }
+  std::printf("[disco] retraso hasta el callback: medio %.3f ms, máximo %.3f ms\n",
+              lat_sum / double(std::size(reads)), lat_max);
+
+  // 4. Cuatro lecturas seguidas: terminan en orden.
+  {
+    constexpr uint32_t kFiles = 0x81200200u;  // cuatro DVDFileInfo
+    dvd_test_calls_.clear();
+    for (uint32_t i = 0; i < 4; ++i) {
+      call(0x8020D1ECu, {kPath, kFiles + i * 0x40});
+      call(0x8020D4FCu, {kFiles + i * 0x40, kBuf + i * 0x1000, 0x1000, i * 0x1000, kDvdTestHandler, 2});
+    }
+    run_until([&] { return dvd_test_calls_.size() == 4; });
+    bool ordered = true;
+    for (uint32_t i = 0; i < 4; ++i)
+      ordered &= dvd_test_calls_[i].block == kFiles + i * 0x40;
+    check(ordered, "cuatro lecturas seguidas terminan en el orden en que se pidieron");
+  }
+
+  // 5. DVDCancelAsync (8020F928, nativa) de una lectura en curso: estado CANCELED, callback de la
+  //    lectura con -3 (a través de cbForReadAsync) y el de la cancelación con 0.
+  {
+    dvd_test_calls_.clear();
+    call(0x8020D4FCu, {kFile, kBuf, 0x1000, 0, kDvdTestHandler, 2});
+    const uint32_t r = call(0x8020F928u, {kFile, kDvdTestHandler});
+    const uint32_t state = read32(kFile + 0x0C);
+    check(r == 1 && state == 10 && dvd_queue_.empty() && dvd_test_calls_.size() == 2 &&
+              int32_t(dvd_test_calls_[0].result) == -3 && dvd_test_calls_[1].result == 0,
+          "DVDCancelAsync: CANCELED, callback de la lectura con -3 y el de la cancelación con 0");
+  }
+
+  ctx_.msr = saved_msr;
+  stop(all_ok ? "prueba de disco terminada: todo bien" : "prueba de disco terminada CON FALLOS");
+}
+
 void Guest::dispatch_once() {
   if ((dispatches_ & 0x3FF) == 0) {
     ctx_.timebase = timebase_now();
@@ -642,6 +845,11 @@ void Guest::dispatch_once() {
   }
   ctx_.downcount = 0;
   ++dispatches_;
+  if (ctx_.pc == kDvdTestHandler) {  // callback de la prueba de disco: (resultado, bloque)
+    dvd_test_calls_.push_back({ctx_.gpr[3], ctx_.gpr[4], std::chrono::steady_clock::now()});
+    ctx_.pc = ctx_.lr;
+    return;
+  }
   if (ctx_.pc == kTestHandler) {  // manejador de la prueba de alarmas
     const uint32_t a = ctx_.gpr[3];
     test_fires_.push_back({a, (uint64_t(read32(a + 8)) << 32) | read32(a + 12), system_time()});
@@ -731,6 +939,11 @@ bool Guest::on_host_call(CPUState* cpu, u32 address) {
     g.last_sdk_lr_ = cpu->lr;
   }
   const size_t i = size_t(hook - kHooks);
+  if (g.dvd_test && address == 0x80224094u) {
+    // --prueba-disco: en GXInit (OSInit y DVDInit hechos) se pasa a la prueba.
+    cpu->pc = kDvdTestEntry;
+    return true;
+  }
   if (g.alarm_test && address == 0x8020D798u) {
     // --prueba-alarmas: en DVDInit (OSInit ya ha iniciado hilos y alarmas) se pasa a la prueba.
     cpu->pc = kTestEntry;

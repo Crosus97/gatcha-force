@@ -43,6 +43,25 @@ bool Disc::open(const std::string& path, std::string& error) {
   bi2_ = blob(meta.raw_bi2);
   dol_ = blob(meta.raw_dol);
   fst_ = blob(meta.raw_fst);
+  // Ficheros de la FST (formato del disco de GameCube: entradas de 12 bytes, la primera es la
+  // raíz y su tercer campo es el número de entradas; después, la tabla de nombres). Solo para
+  // nombrar las lecturas en el registro; los directorios no se recorren porque no hacen falta.
+  if (fst_.size() >= 12) {
+    auto be32 = [&](size_t o) {
+      return uint32_t(fst_[o]) << 24 | uint32_t(fst_[o + 1]) << 16 | uint32_t(fst_[o + 2]) << 8 | fst_[o + 3];
+    };
+    const uint32_t count = be32(8);
+    const size_t names = size_t(count) * 12;
+    for (uint32_t i = 1; i < count && names <= fst_.size() && (i + 1) * 12 <= fst_.size(); ++i) {
+      if (fst_[i * 12] != 0)
+        continue;  // directorio
+      const uint32_t name_off = be32(i * 12) & 0xFFFFFFu;
+      std::string name;
+      for (size_t c = names + name_off; c < fst_.size() && fst_[c]; ++c)
+        name += char(fst_[c]);
+      files_.push_back({be32(i * 12 + 4), be32(i * 12 + 8), std::move(name)});
+    }
+  }
   if (boot_.size() < 0x440 || bi2_.size() < 0x2000 || dol_.size() < 0x100 || fst_.empty()) {
     error = "faltan datos de la partición (boot.bin, bi2.bin, main.dol o fst.bin)";
     return false;
@@ -70,6 +89,23 @@ bool Disc::read(uint64_t offset, std::vector<uint8_t>& out, std::string& error) 
     done += size_t(n);
   }
   return true;
+}
+
+const Disc::FstFile* Disc::file_at(uint64_t offset) const {
+  for (const FstFile& f : files_)
+    if (offset >= f.start && offset < uint64_t(f.start) + f.size)
+      return &f;
+  return nullptr;
+}
+
+std::string Disc::name_at(uint64_t offset) const {
+  const FstFile* f = file_at(offset);
+  return f ? f->name : std::string("?");
+}
+
+uint64_t Disc::file_start(uint64_t offset) const {
+  const FstFile* f = file_at(offset);
+  return f ? f->start : 0;
 }
 
 }  // namespace gatcha

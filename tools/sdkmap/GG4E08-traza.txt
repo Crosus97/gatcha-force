@@ -1,10 +1,11 @@
 # Prueba 5 (traza): salida de tools/trazasdk/analiza.py sobre una traza de ModernGekko.
 # Cómo se genera: tools/trazasdk/README.md. Formato: NOMBRE DIRECCIÓN criterio cumplido.
 DVDOpen 8020D1EC traza: 94 llamadas; cada ruta es un fichero de la FST, devuelve TRUE y DVDFileInfo.length (0x34) = tamaño del fichero; startAddr (0x30) fijo por fichero
-DVDReadAsyncPrio 8020D4FC traza: 186 lecturas; devuelve TRUE, el 5.º argumento es código y el búfer acaba con los bytes de ese fichero de la ISO desde offset (186 llegan después de volver)
+DVDReadAsyncPrio 8020D4FC traza: 182 lecturas; devuelve TRUE, el 5.º argumento es código y el búfer acaba con los bytes de ese fichero de la ISO desde offset (182 llegan después de volver)
 DVDGetCommandBlockStatus 8020F7D0 traza: 400 llamadas sobre el DVDFileInfo de una lectura asíncrona; devuelve su campo state (0x0C): 55×0, 345×1
+DVDInquiryAsync 8020F6BC traza: 1 llamada (desde 801FF15C); devuelve TRUE y deja el bloque con la orden 14 (DVD_COMMAND_INQUIRY), 32 bytes, addr = info y el callback recibido
 DVDInit 8020D798 traza: primera llamada (desde 801FF120) antes de toda DVDOpen, lectura o consulta de estado
 __OSSetInterruptHandler 80203800 traza: 19 llamadas; cada una devuelve el manejador anterior de esa interrupción; la 22 (__OS_INTERRUPT_PI_RSW) recibe 80204BA0, __OSResetSWInterruptHandler por orden
 __OSUnlockSramEx 802055F8 traza: 12 llamadas, cada una tras un __OSLockSramEx que devolvió la SRAM, con commit 0/1, y devuelve TRUE
-OSCreateAlarm 801FF628 traza: 198 llamadas dejan handler y tag a 0; 196 de esas alarmas llegan después a OSSetAlarm
+OSCreateAlarm 801FF628 traza: 194 llamadas dejan handler y tag a 0; 192 de esas alarmas llegan después a OSSetAlarm
 SISetCommand 8020A0D8 traza: 1 llamadas con canal 0-3 y orden 0x400300 (0x40 = CMD_DIRECT del mando de GameCube en Dolphin)

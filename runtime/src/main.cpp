@@ -9,6 +9,7 @@
 //   --iso     imagen del disco (por defecto, la que se usó para generar el módulo)
 //   --console tipo de consola que ve el juego (por defecto devkit, como Dolphin; retail = venta)
 //   --prueba-alarmas  en DVDInit, prueba de alarmas, espera y paradas del host (paso 4)
+//   --prueba-disco    en GXInit, prueba de lecturas de disco con nod (paso 5)
 //   --sin-espera      el bucle de espera del SDK da vueltas en vez de dormir (para comparar)
 //   --frames  cierra la ventana tras N fotogramas (para las pruebas)
 #include <aurora/aurora.h>
@@ -70,7 +71,7 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
   std::string iso = GATCHA_DEFAULT_ISO;
   uint32_t console_type = gatcha::Guest::kConsoleDevkit;
-  bool alarm_test = false, idle_sleep = true;
+  bool alarm_test = false, idle_sleep = true, dvd_test = false;
 #endif
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
@@ -80,6 +81,8 @@ int main(int argc, char* argv[]) {
       iso = argv[++i];
     } else if (std::strcmp(argv[i], "--prueba-alarmas") == 0) {
       alarm_test = true;
+    } else if (std::strcmp(argv[i], "--prueba-disco") == 0) {
+      dvd_test = true;
     } else if (std::strcmp(argv[i], "--sin-espera") == 0) {
       idle_sleep = false;
     } else if (std::strcmp(argv[i], "--console") == 0 && i + 1 < argc) {
@@ -112,6 +115,7 @@ int main(int argc, char* argv[]) {
   }
   guest.alarm_test = alarm_test;
   guest.idle_sleep = idle_sleep;
+  guest.dvd_test = dvd_test;
 #endif
 
   AuroraConfig config{};

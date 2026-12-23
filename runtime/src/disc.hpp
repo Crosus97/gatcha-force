@@ -34,7 +34,19 @@ public:
   // disco entero).
   bool read(uint64_t offset, std::vector<uint8_t>& out, std::string& error) const;
 
+  // Fichero de la FST que contiene un desplazamiento del disco (para el registro de lecturas):
+  // su nombre (o "?" si no es de ningún fichero) y dónde empieza.
+  std::string name_at(uint64_t offset) const;
+  uint64_t file_start(uint64_t offset) const;
+
 private:
+  struct FstFile {
+    uint32_t start, size;
+    std::string name;
+  };
+  const FstFile* file_at(uint64_t offset) const;
+  std::vector<FstFile> files_;
+
   NodHandle* disc_ = nullptr;
   NodHandle* partition_ = nullptr;
   std::span<const uint8_t> boot_, bi2_, dol_, fst_;
