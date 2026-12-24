@@ -114,6 +114,10 @@ void OSInitSram(Guest& g) {
 // LCDisable no tienen nada que hacer (el original usa dcbi, dcbf, icbi, sc, HID0 y HID2).
 void Nothing(Guest&) {}
 
+// DCInvalidateRange(addr, size): nada que hacer en la caché, pero la CPU va a leer esa zona: si es
+// el destino de una copia de EFB a textura, el puente GX avisa (docs/RUNTIME-NATIVO.md 17.13).
+void DCInvalidateRange(Guest& g) { g.check_copy_read(g.cpu().gpr[3], g.cpu().gpr[4]); }
+
 // void __OSInitAudioSystem(void) — 8020035C. El original guarda los 128 bytes de 81000000 en
 // ArenaHi-128 (8020036C-8020037C), pone allí el código de arranque del DSP de 803A3850, arranca y
 // para el DSP por sus registros, y devuelve los 128 bytes a 81000000 (802004F0-80200500). Queda
@@ -154,7 +158,7 @@ constexpr Native kNatives[] = {
     {"OSGetResetCode", &OSGetResetCode},
     {"__OSInitMemoryProtection", &OSInitMemoryProtection},
     {"DCEnable", &Nothing},
-    {"DCInvalidateRange", &Nothing},
+    {"DCInvalidateRange", &DCInvalidateRange},
     {"DCFlushRange", &Nothing},
     {"ICInvalidateRange", &Nothing},
     {"ICFlashInvalidate", &Nothing},

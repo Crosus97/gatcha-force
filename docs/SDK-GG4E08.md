@@ -27,7 +27,11 @@ prueba en la misma dirección. Método completo y reglas de descarte: `docs/RUNT
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
 para otro nombre). Las candidatas descartadas salen entre paréntesis, con el motivo.
 
-**Resultado: 159 funciones. C 132, 1 23, N 4, X 0** (24-12-2026: `OSSaveContext` y
+**Resultado: 161 funciones. C 137, 1 20, N 4, X 0** (24-12-2026: `GXSetGPMetric` y
+`GXClearGPMetric`, que llama `GXInit` y no estaban en la lista, con un bloque de orden nuevo y la
+prueba de registro exacto de `GXClearGPMetric`; `GXDrawDone`,
+`GXSetDrawDoneCallback` y `VISetPreRetraceCallback` con traza, en una tercera ejecución que traza
+también los callbacks que registra el juego; `OSSaveContext` y
 `OSLoadContext`, para el cambio de FPU; `OSLoadContext` con la prueba de vuelta de excepción, que
 exige que GPR, CR, LR, CTR, XER, SRR0 y SRR1 salgan de r3 en las posiciones de `OSContext.h`;
 23-12-2026: `DVDInquiryAsync`, nueva en el paso 5, con firma y traza; antes, `OSInitAlarm` con la prueba de la excepción que instala; tras la prueba dinámica del 21-12-2026 era C 128, y antes, C 115, 1 29,
@@ -37,7 +41,7 @@ N 4, X 8). `OSGetResetCode` se añadió en el paso 3, cuando el arranque llegó 
 ## Prueba dinámica (5)
 
 Una ejecución de ModernGekko (solo como referencia) con el mod de `tools/trazasdk`, que anota
-entradas, argumentos, retornos, memoria apuntada y el contenido de los búferes leídos en 48
+entradas, argumentos, retornos, memoria apuntada y el contenido de los búferes leídos en 51
 direcciones: las candidatas de las funciones en estado 1, N o X, y algunas confirmadas para
 emparejar. `tools/trazasdk/analiza.py` comprueba en cada función un comportamiento propio de su
 firma (cabeceras del SDK de aurora) y solo da la prueba si todas las llamadas lo cumplen:
@@ -48,6 +52,8 @@ firma (cabeceras del SDK de aurora) y solo da la prueba si todas las llamadas lo
 | `DVDReadAsyncPrio` | 186 lecturas: los datos llegan después de volver y son, byte a byte, los del fichero de la ISO en ese desplazamiento |
 | `DVDGetCommandBlockStatus` | devuelve el campo `state` del `DVDFileInfo` de una lectura en curso (BUSY y luego END) |
 | `DVDInquiryAsync` | una llamada, desde `OSInit` (801FF15C): devuelve TRUE y deja el bloque con la orden 14 (`DVD_COMMAND_INQUIRY`), 32 bytes, el búfer y el callback recibidos (añadida el 23-12-2026, segunda ejecución) |
+| `GXSetDrawDoneCallback`, `GXDrawDone` | registra el callback del juego (8025479C), que se ejecuta exactamente una vez dentro de cada `GXDrawDone` (400 de 400), desde el manejador de fin de dibujo (802274EC); tercera ejecución, 24-12-2026 |
+| `VISetPreRetraceCallback` | registra el callback del juego (80254320), que se ejecuta 59,91 veces por segundo desde el manejador de retrazado (802107AC) |
 | `DVDInit` | la primera llamada, desde `OSInit`, va antes de cualquier operación de disco |
 | `__OSSetInterruptHandler` | 19 llamadas; cada una devuelve el manejador anterior; la 22 (botón de reset) recibe `__OSResetSWInterruptHandler` |
 | `__OSUnlockSramEx` | cada llamada cierra un `__OSLockSramEx` |
@@ -160,7 +166,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 4 | `OSGetTick` | 80207058 | C | orden (bloque OSGetTime…__OSGetSystemTime), registros SPR268 |
 | 4 | `__OSGetSystemTime` | 80207060 | C | orden (bloque OSGetTime…__OSGetSystemTime), firma de Dolphin |
 | 4 | `OSInitAlarm` | 801FF5DC | C | orden (bloque OSInit…DLInsert), instala el manejador de la excepción 8 |
-| 4 | `OSCreateAlarm` | 801FF628 | C | orden (bloque OSInit…DLInsert ¹), traza: 194 llamadas dejan handler y tag a 0; 192 de esas alarmas llegan después a OSSetAlarm |
+| 4 | `OSCreateAlarm` | 801FF628 | C | orden (bloque OSInit…DLInsert ¹), traza: 202 llamadas dejan handler y tag a 0; 200 de esas alarmas llegan después a OSSetAlarm |
 | 4 | `OSSetAlarm` | 801FF888 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
 | 4 | `OSCancelAlarm` | 801FF8F0 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
 | 4 | `OSSaveContext` | 80200CE4 | C | orden (align.py), firma de Dolphin |
@@ -170,7 +176,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 5 | `DVDClose` | 8020D2B4 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDConvertPathToEntrynum` | 8020CEF8 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDReadPrio` | 8020D5EC | 1 | cadena "DVDRead(): specified area is out of the file" |
-| 5 | `DVDReadAsyncPrio` | 8020D4FC | C | orden (bloque __DVDFSInit…DVDInit), cadena "DVDReadAsync(): specified area is out of the file", firma de Dolphin, traza: 182 lecturas; devuelve TRUE, el 5.º argumento es código y el búfer acaba con los bytes de ese fichero de la ISO desde offset (182 llegan después de volver) (8020D438 descartada: solo orden; 8020D4FC tiene cadena o traza y otra prueba) |
+| 5 | `DVDReadAsyncPrio` | 8020D4FC | C | orden (bloque __DVDFSInit…DVDInit), cadena "DVDReadAsync(): specified area is out of the file", firma de Dolphin, traza: 190 lecturas; devuelve TRUE, el 5.º argumento es código y el búfer acaba con los bytes de ese fichero de la ISO desde offset (190 llegan después de volver) (8020D438 descartada: solo orden; 8020D4FC tiene cadena o traza y otra prueba) |
 | 5 | `DVDReadAbsAsyncPrio` | 8020F380 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDGetCommandBlockStatus` | 8020F7D0 | C | firma de Dolphin, traza: 400 llamadas sobre el DVDFileInfo de una lectura asíncrona; devuelve su campo state (0x0C): 55×0, 345×1 |
 | 5 | `DVDGetDriveStatus` | 8020F81C | C | orden (align.py), firma de Dolphin |
@@ -191,7 +197,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 6 | `VIGetRetraceCount` | 8021236C | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus) |
 | 6 | `VIGetNextField` | 80212418 | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus ¹) |
 | 6 | `VIGetCurrentLine` | 802124B4 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), firma de Dolphin, registros CC002000 CC00202C CC00202E |
-| 6 | `VISetPreRetraceCallback` | 802108F8 | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus) |
+| 6 | `VISetPreRetraceCallback` | 802108F8 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), traza: 1 llamada; devuelve el callback anterior y el que registra (80254320) se ejecuta 59.91 veces por segundo (retrazado), desde 802107AC |
 | 6 | `VISetPostRetraceCallback` | 8021093C | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus) |
 | 6 | `VIGetTvFormat` | 8021254C | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus ¹), firma de Dolphin |
 | 6 | `VIGetDTVStatus` | 802125B4 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), firma de Dolphin, registros CC00206E |
@@ -203,9 +209,9 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 7 | `__GXPEInit` | 80227518 | C | orden (bloque GXSetDrawDone…__GXPEInit ¹), firma de Dolphin, registros CC00100A |
 | 7 | `__GXAbort` | 80226E98 | C | firma de Dolphin, registros CC003000 CC003018 CC00404E CC004050 |
 | 7 | `GXFlush` | 80226E3C | 1 | firma de Dolphin |
-| 7 | `GXDrawDone` | 802271C0 | 1 | firma de Dolphin |
+| 7 | `GXDrawDone` | 802271C0 | C | firma de Dolphin, traza: 400 llamadas; en cada una se ejecuta una vez el callback de fin de dibujo registrado con GXSetDrawDoneCallback (8025479C): vuelve tras el fin de dibujo |
 | 7 | `GXWaitDrawDone` | 80227174 | C | orden (bloque GXSetDrawDone…__GXPEInit), firma de Dolphin |
-| 7 | `GXSetDrawDoneCallback` | 80227454 | 1 | orden (bloque GXSetDrawDone…__GXPEInit) |
+| 7 | `GXSetDrawDoneCallback` | 80227454 | C | orden (bloque GXSetDrawDone…__GXPEInit), traza: 1 llamada; devuelve el callback anterior y el que registra (8025479C) se ejecuta una vez dentro de cada GXDrawDone (400 de 400, desde 802274EC) |
 | 7 | `GXSetDrawSyncCallback` | — | N |  |
 | 7 | `GXPokeAlphaMode` | 80227264 | C | orden (bloque GXSetDrawDone…__GXPEInit), registros CC001006 |
 | 7 | `GXPokeAlphaRead` | 80227278 | C | firma de Dolphin, registros CC001008 |
@@ -215,6 +221,8 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 7 | `GXPokeDstAlpha` | 8022732C | C | firma de Dolphin, registros CC001004 (80227350 descartada: escribe CC001002, no CC001004) |
 | 7 | `GXPokeDither` | 80227350 | C | orden (bloque GXPokeDstAlpha…GXPokeZMode ¹), registros CC001002 (80227368 descartada: escribe CC001000, no CC001002) |
 | 7 | `GXPokeZMode` | 80227368 | C | orden (bloque GXPokeDstAlpha…GXPokeZMode ¹), firma de Dolphin, registros CC001000 |
+| 7 | `GXSetGPMetric` | 8022C2A0 | C | orden (bloque GXSetScissorBoxOffset…GXClearGPMetric ¹), firma de Dolphin |
+| 7 | `GXClearGPMetric` | 8022CAE8 | C | orden (bloque GXSetScissorBoxOffset…GXClearGPMetric), registros CC000004 |
 | 8 | `AIInit` | 802149EC | C | orden (bloque AIRegisterDMACallback…__AI_SRC_INIT ¹), firma de Dolphin, registros CC006C00 CC006C04 CC006C0C |
 | 8 | `AIInitDMA` | 80214634 | C | orden (align.py), firma de Dolphin, registros CC005030 CC005032 CC005036 |
 | 8 | `AIStartDMA` | 802146BC | C | orden (align.py), registros CC005036 |

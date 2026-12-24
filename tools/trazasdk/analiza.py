@@ -171,6 +171,44 @@ def main():
            'con la orden 14 (DVD_COMMAND_INQUIRY), 32 bytes, addr = info y el callback recibido' % (
                good, '' if good == 1 else 's', calls[0].lr - 4))
 
+    # GXSetDrawDoneCallback(cb) y GXDrawDone(): la primera devuelve el callback anterior y el que
+    # registra se ejecuta después exactamente una vez dentro de cada GXDrawDone (que espera al fin
+    # de dibujo). El callback del juego se traza aparte (8025479C, direcciones.txt).
+    S, D, CB = 0x80227454, 0x802271C0, 0x8025479C
+    sets = by[S]; dds = [e for e in by[D] if e.rms is not None]; cbs = by[CB]
+    prev = 0; good = 0
+    for e in sets:
+        good += code(e.a[0]) and e.ret == prev
+        prev = e.a[0]
+    if sets and good == len(sets) and cbs and all(e.a[0] == CB for e in sets[-1:]):
+        hi = max(e.rms for e in dds) if dds else 0
+        inside = [c for c in cbs if c.ms <= hi]
+        per = [sum(1 for c in inside if e.ms <= c.ms <= e.rms) for e in dds]
+        if dds and inside and all(n == 1 for n in per) and all(any(e.ms <= c.ms <= e.rms for e in dds) for c in inside):
+            lrs = sorted({'%08X' % c.lr for c in inside})
+            ok('GXSetDrawDoneCallback', S, 'traza: %d llamada%s; devuelve el callback anterior y el que '
+               'registra (%08X) se ejecuta una vez dentro de cada GXDrawDone (%d de %d, desde %s)' % (
+                   len(sets), '' if len(sets) == 1 else 's', CB, len(dds), len(dds), ', '.join(lrs)))
+            ok('GXDrawDone', D, 'traza: %d llamadas; en cada una se ejecuta una vez el callback de fin de '
+               'dibujo registrado con GXSetDrawDoneCallback (%08X): vuelve tras el fin de dibujo' % (len(dds), CB))
+
+    # VISetPreRetraceCallback(cb): devuelve el anterior, y el callback que registra se ejecuta a
+    # unos 60 por segundo (el retrazado vertical de NTSC). El del juego se traza aparte (80254320).
+    S, CB = 0x802108F8, 0x80254320
+    sets = by[S]; cbs = by[CB]
+    prev = 0; good = 0
+    for e in sets:
+        good += code(e.a[0]) and e.ret == prev
+        prev = e.a[0]
+    if sets and good == len(sets) and sets[-1].a[0] == CB and len(cbs) > 100:
+        t = [c.ms for c in cbs]
+        rate = (len(t) - 1) / (t[-1] - t[0]) * 1000.0
+        if 59.0 <= rate <= 61.0:
+            ok('VISetPreRetraceCallback', S, 'traza: %d llamada%s; devuelve el callback anterior y el que '
+               'registra (%08X) se ejecuta %.2f veces por segundo (retrazado), desde %s' % (
+                   len(sets), '' if len(sets) == 1 else 's', CB, rate,
+                   ', '.join(sorted({'%08X' % c.lr for c in cbs}))))
+
     # DVDInit: no se llama a DVDOpen ni a ninguna lectura antes de la primera llamada.
     A = 0x8020D798
     if by[A]:

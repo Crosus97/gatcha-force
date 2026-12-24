@@ -127,6 +127,8 @@
 7 GXPokeDstAlpha
 7 GXPokeDither
 7 GXPokeZMode
+7 GXSetGPMetric
+7 GXClearGPMetric
 8 AIInit
 8 AIInitDMA
 8 AIStartDMA

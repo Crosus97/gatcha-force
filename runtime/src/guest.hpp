@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/cpu.h"
+#include "gxbridge.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -107,6 +108,16 @@ public:
   bool dvd_busy() const { return !dvd_queue_.empty(); }
   bool dvd_log = true;  // una línea por lectura (para comparar con ModernGekko)
 
+  // ---- VI (docs/RUNTIME-NATIVO.md 17.14) ----
+  // VIInit nativa: desde aquí el runtime entrega el retrazado vertical a 59,94 Hz.
+  void vi_start();
+
+  // ---- Puente GX (paso 7, docs/RUNTIME-NATIVO.md 17.13) ----
+  GxBridge& gx() { return gx_; }
+  // DCInvalidateRange: si cae sobre el destino de una copia de EFB a textura, la CPU va a leer
+  // esa copia (aviso: haría falta devolverla con GX_AURORA_READBACK_CAPTURE_COPIES).
+  void check_copy_read(uint32_t addr, uint32_t size);
+
   // Opciones de prueba (main.cpp): sin dormir en la espera, y prueba de alarmas.
   bool idle_sleep = true;
   bool alarm_test = false;
@@ -135,7 +146,16 @@ private:
   void service_events();
   void deliver_alarm(uint64_t now);
   void deliver_dvd();
-  void deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a1_is_context);
+  // `handler` 0: sin llamada. `wake_queue`: OSWakeupThread de esa cola al final del manejador.
+  void deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a1_is_context, uint32_t wake_queue = 0);
+  void deliver_pe();
+  void deliver_retrace();
+  void report_vi();
+  // Ejecuta `body` como manejador de interrupción: estado interrumpido en su contexto, contexto
+  // de excepción, y __OSReschedule al final (17.10). `body` recibe el contexto interrumpido.
+  template <typename F>
+  void run_as_interrupt(F&& body, uint32_t wake_queue);
+  void report_gx();
   void idle_wait(uint64_t now);
   void run_alarm_test();
   void run_dvd_test();
@@ -154,6 +174,14 @@ private:
 
   CPUState ctx_{};
   std::vector<uint8_t> ram_;
+  GxBridge gx_{*this};
+  std::vector<uint32_t> copy_reads_warned_;
+  uint64_t pe_draw_done_ = 0, pe_tokens_ = 0;
+  // Retrazado: próximo en base de tiempo; medidas con el reloj del host.
+  bool vi_active_ = false;
+  uint64_t vi_next_ = 0, vi_retraces_ = 0, vi_skipped_ = 0;
+  std::chrono::steady_clock::time_point vi_last_;
+  double vi_interval_sum_ = 0, vi_interval_max_ = 0, vi_interval_min_ = 1e9;
   uint32_t spr_[1024]{};
   std::chrono::steady_clock::time_point tb_origin_;
   uint64_t tb_at_origin_ = 0;

@@ -1383,6 +1383,75 @@ prueba, no se sustituye. Se reconoce por su código: comprueba la prioridad (0-3
 `OSInitContext` (80200E98), pone como vuelta 80206644 (`OSExitThread`, la función siguiente) y
 marca la pila con 0xDEADBABE.
 
+### 17.13 Paso 7: puente GX (24-12-2026, en curso)
+
+**Segundas pruebas.** Una tercera ejecución de ModernGekko traza también los callbacks que registra
+el juego (`tools/trazasdk/direcciones.txt`: 8025479C y 80254320). Con ella quedan confirmadas
+`GXSetDrawDoneCallback` (devuelve el anterior, y el que registra se ejecuta una vez dentro de cada
+`GXDrawDone`: 400 de 400, desde el manejador de fin de dibujo, 802274EC), `GXDrawDone` (firma de
+Dolphin y esa traza) y `VISetPreRetraceCallback` (su callback se ejecuta 59,91 veces por segundo
+desde el manejador de retrazado, 802107AC). `GXFlush` sigue con una sola prueba: no se sustituye ni
+la usa el puente (solo escribe en la FIFO, que se captura).
+
+`GXInit` llama al final a `GXSetGPMetric` (8022C2A0) y `GXClearGPMetric` (8022CAE8), que no estaban
+en la lista: bloque de orden nuevo (`GXSetScissorBoxOffset`…`GXClearGPMetric`, 8022C1B4-8022CB08,
+acotado por las firmas de `GXSetScissorBoxOffset` y `TRKNubMainLoop`), firma de Dolphin para la
+primera y, para la segunda, registro exacto: escribe 4 en el registro de borrado de CP (0x04), cuyo
+bit 2 lleva en `VideoCommon/CommandProcessor.h` de Dolphin el comentario "set by GXClearGPMetric".
+Solo las llama `GXInit`. `GXClearGPMetric` es nativa (no hace nada); `GXSetGPMetric` se queda
+traducida porque con los valores de `GXInit` (sin métricas) no toca el hardware.
+
+**Nativas** (`runtime/src/sdk/gx.cpp`): `GXSetCPUFifo` y `GXSetGPFifo` guardan la FIFO y la marca de
+enlace (r13-19864, -19860, -19852) sin los registros de PI y CP; `__GXPEInit` registra los
+manejadores de PE e inicia la cola de `GXWaitDrawDone` sin escribir en PE; `__GXAbort` y los
+`GXPoke*` no hacen nada. La escritura de `GXInit` al selector de contadores (`80224798`, `CC000006`)
+se ignora solo en esa instrucción (aprobado).
+
+**Captura y traducción** (`runtime/src/gxbridge.cpp`). Las escrituras a 0xCC008000 llegan por el
+aviso de escritura de hardware y se juntan; en el punto seguro se procesan por órdenes enteras
+(longitudes de `OpcodeDecoding.cpp` de Dolphin; tamaño de vértice con VCD/VAT de `CPMemory.h`). Pasan
+tal cual a aurora salvo las que llevan direcciones de la GameCube, que se traducen a sus órdenes
+propias (`GXAurora.h`) con punteros a la RAM del juego:
+- base de array de CP (0xA0-0xAF) → `GX_AURORA_LOAD_ARRAYBASE`, con el tamaño hasta el mayor índice
+  usado por el dibujo (redondeado a 4 KiB), también para las cargas indexadas de XF;
+- imagen de textura (BP Image0/Image3/Mode0/TLUT) → `GX_AURORA_LOAD_TEXOBJ` antes del dibujo, sin
+  identificador (aurora la reconoce por su contenido);
+- carga de paleta (BP 0x64/0x65: aurora usa 0x65 de otra forma) → `GX_AURORA_LOAD_TLUT` con el sitio
+  de TMEM de la textura;
+- copia de EFB (BP 0x49/0x4A/0x4B/0x4D/0x52) → `GX_AURORA_LOAD_COPY_SRC/DST/DEST` o
+  `GX_AURORA_LOAD_DISP_COPY_SRC`; la copia a XFB cierra el fotograma;
+- display list (0x40) → se mete su contenido.
+El fin de dibujo (BP 0x45) y los tokens (0x47/0x48) no van a aurora: dejan un suceso que el punto
+seguro entrega como sus manejadores (`Guest::deliver_pe`): marca, callback en contexto de excepción y
+`OSWakeupThread` de la cola de `GXWaitDrawDone` (802274F4-80227500). La máscara de BP (0xFE) se aplica.
+
+**Paso a aurora.** Cada fotograma cerrado va por una cola al hilo principal, que lo mete en la FIFO
+de aurora con su API pública (`GXCmd1u32`/`GXCmd1u8`) entre `aurora_begin_frame` y
+`aurora_end_frame`. No ha hecho falta parche de aurora. Si el hilo principal se retrasa, el
+fotograma se junta con el último en cola (no se tira ninguno: cambian registros).
+
+**Medidas** (en el informe de parada, `[gx]`): escrituras, bytes y dibujos por fotograma, tiempo de
+captura (dentro del aviso de escritura) y de traducción. **Copias leídas por la CPU:**
+`DCInvalidateRange` (nativa) avisa si cae sobre el destino de una copia de EFB a textura.
+
+### 17.14 VI mínimo (adelantado del paso 6)
+
+Sin VI no se llega a un fotograma. La imagen la presenta aurora con la copia a la XFB; de VI solo
+hace falta lo que el juego ve en la RAM. `VIConfigure`, `VIFlush`, `VISetNextFrameBuffer` y
+`VISetBlack` no tocan el hardware (`hwregs.py`): se quedan traducidas.
+- `VIInit` nativa (`runtime/src/sdk/vi.cpp`): copia del original instrucción a instrucción sin el
+  hardware. Lo que leería de VI es el estado en que lo deja el IPL: control `0x0001` (activado,
+  entrelazado, NTSC), como `VideoInterfaceManager::Preset` de Dolphin. Se quitan los coeficientes
+  del filtro y el borrado de las interrupciones de pantalla.
+- Retrazado (`Guest::deliver_retrace`) a 59,94 Hz (675675 ticks) con el reloj del host, en el punto
+  seguro, como `__VIRetraceHandler` en la RAM: cuenta, callback previo, cambios pendientes de
+  `VIFlush` (marcas y modo nuevo, sin escribir en VI), `SIRefreshSamplingRate`, callback posterior y
+  `OSWakeupThread` de la cola de `VIWaitForRetrace`. La espera del SDK duerme hasta el siguiente.
+  Si el host se retrasa más de un campo, no se juntan.
+- `SIRefreshSamplingRate` nativa (con la misma parte de `SISetSamplingRate` que ya hacía `SIInit`).
+  Reloj de VI de 27 MHz (sin barrido progresivo). Dolphin hace de IPL con 54 MHz en NTSC: solo cambia
+  el valor de sondeo de mandos de SI (`SISetXY`), que todavía no se usa.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

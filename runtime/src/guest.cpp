@@ -66,6 +66,9 @@ constexpr uint32_t kOSEnableScheduler = 0x80205F60u;
 constexpr uint32_t kOSClearContext = 0x80200E74u;
 constexpr uint32_t kOSSetCurrentContext = 0x80200C7Cu;
 constexpr uint32_t kOSReschedule = 0x8020642Cu;
+// OSWakeupThread: la dirección sale del salto del manejador de fin de dibujo (80227500, bl
+// 0x80206DC8), como las demás llamadas de las nativas a código no sustituido (17.8).
+constexpr uint32_t kOSWakeupThread = 0x80206DC8u;
 constexpr uint32_t kOSLoadContext = 0x80200D64u;
 // OSContext (os/OSContext.h de aurora): gpr 0x000, cr 0x080, lr 0x084, ctr 0x088, xer 0x08C,
 // srr0 0x198, srr1 0x19C, state 0x1A2 (OS_CONTEXT_STATE_EXC = 2), gqr 0x1A4.
@@ -470,6 +473,8 @@ void Guest::service_events() {
   }
   last_service_ = host_now;
   slept_since_service_ = {};
+  // Las órdenes de GX capturadas: se procesan aquí (órdenes enteras) y dejan los sucesos de PE.
+  gx_.process();
 
   // Las alarmas solo saltan con las interrupciones del juego activadas (MSR[EE]):
   // OSDisableInterrupts las quita con mtmsr, así que se respetan las secciones críticas.
@@ -482,6 +487,14 @@ void Guest::service_events() {
   }
   if (!dvd_queue_.empty()) {
     deliver_dvd();
+    return;
+  }
+  if (!gx_.pe_events.empty()) {
+    deliver_pe();
+    return;
+  }
+  if (vi_active_ && int64_t(timebase_now() - vi_next_) >= 0) {
+    deliver_retrace();
     return;
   }
   if (ctx_.pc == kIdleLoop && idle_sleep && read32(ctx_.gpr[13] + uint32_t(kRunQueueBits)) == 0)
@@ -547,7 +560,17 @@ void Guest::deliver_dvd() {
 // - OSDisableScheduler, contexto de excepción en la pila, handler, contexto de vuelta,
 //   OSEnableScheduler y __OSReschedule sin anidar.
 // `a1_is_context`: el segundo argumento es el contexto interrumpido (manejadores de alarma).
-void Guest::deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a1_is_context) {
+void Guest::deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a1_is_context, uint32_t wake_queue) {
+  run_as_interrupt(
+      [&](uint32_t context) {
+        if (handler != 0)
+          call(handler, {a0, a1_is_context ? context : a1});
+      },
+      wake_queue);
+}
+
+template <typename F>
+void Guest::run_as_interrupt(F&& body, uint32_t wake_queue) {
   const uint32_t context = read32(kCurrentContext);
   for (uint32_t r = 0; r < 32; ++r)
     write32(context + 4 * r, ctx_.gpr[r]);
@@ -581,15 +604,156 @@ void Guest::deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a
   // FPU ya está guardada, así que el manejador la usa directamente y pasa a ser su dueño.
   ctx_.msr |= PPC_MSR_FP;
   write32(kFpuContext, exc);
-  call(handler, {a0, a1_is_context ? context : a1});
+  body(context);
   call(kOSClearContext, {exc});
   call(kOSSetCurrentContext, {context});
+  // Como el manejador de fin de dibujo (802274F4-80227500): con el contexto interrumpido ya puesto.
+  if (wake_queue != 0)
+    call(kOSWakeupThread, {wake_queue});
   call(kOSEnableScheduler);
   // __OSReschedule sin anidar: si cambia de hilo, ya no vuelve (OSLoadContext del otro hilo); si
   // no, vuelve a kRescheduleReturn y el bucle retoma el contexto interrumpido.
   pending_context_ = context;
   ctx_.lr = kRescheduleReturn;
   ctx_.pc = kOSReschedule;
+}
+
+// Un suceso de PE capturado en la FIFO, como sus manejadores de interrupción, sin hardware:
+// - fin de dibujo (80227498): marca r13-19824 = 1, el callback de GXSetDrawDoneCallback
+//   (r13-19828) en un contexto de excepción si lo hay, y OSWakeupThread de la cola de
+//   GXWaitDrawDone (r13-19820). Se quita lo que toca PE (borrar la interrupción, CC00100A);
+// - token (802273CC): el callback de GXSetDrawSyncCallback (r13-19832) con el token, si lo hay.
+//   Se quita la lectura del token de PE (CC00100E): el token sale de la propia orden.
+void Guest::deliver_pe() {
+  const GxBridge::PeEvent e = gx_.pe_events.front();
+  gx_.pe_events.pop_front();
+  const uint32_t r13 = ctx_.gpr[13];
+  if (e.draw_done) {
+    ++pe_draw_done_;
+    write8(r13 + uint32_t(-19824), 1);
+    deliver_interrupt(read32(r13 + uint32_t(-19828)), 0, 0, false, r13 + uint32_t(-19820));
+  } else {
+    ++pe_tokens_;
+    const uint32_t cb = read32(r13 + uint32_t(-19832));
+    if (cb != 0)
+      deliver_interrupt(cb, e.token, 0, false);
+  }
+}
+
+// ---- VI: retrazado vertical (docs/RUNTIME-NATIVO.md 17.14) ----
+// NTSC entrelazado: 59,94 campos por segundo (60/1,001), en ticks de la base de tiempo (40,5 MHz).
+constexpr uint64_t kFieldTicks = 40500000ull * 1001ull / 60000ull;  // 675675
+
+void Guest::vi_start() {
+  vi_active_ = true;
+  vi_next_ = timebase_now() + kFieldTicks;
+}
+
+// Un retrazado, como __VIRetraceHandler (80210684) en la RAM y sin el hardware:
+// - 802106AC-80210724: lee y borra las interrupciones de pantalla (CC002030-CC00203C). Aquí solo hay
+//   retrazados (la 0): se quita, y la rama de las otras (80210728-80210774) no se da;
+// - 80210778-80210784: cuenta de retrazados (r13-20476) + 1;
+// - 80210794-802107A8: callback previo (r13-20460) con la cuenta, en el contexto de excepción;
+// - 802107AC-802108A4: si hay cambios pendientes de VIFlush (r13-20472), escribe en VI los
+//   registros sombra marcados (bucle 802107DC-80210868, se quita) y deja en la RAM lo mismo que el
+//   original: marcas a 0 (r13-20416/-20412), r13-20424 = 0, el modo nuevo en r13-20408, -20404 y
+//   -20396, cambios a 0 y la llamada a 8020ADEC (SIRefreshSamplingRate);
+// - 802108A8-802108C8: callback posterior (r13-20456) con la cuenta;
+// - 802108CC-802108D0: OSWakeupThread de la cola de VIWaitForRetrace (r13-20468).
+void Guest::deliver_retrace() {
+  const auto host_now = std::chrono::steady_clock::now();
+  if (vi_retraces_ > 0) {
+    const double ms = std::chrono::duration<double, std::milli>(host_now - vi_last_).count();
+    vi_interval_sum_ += ms;
+    vi_interval_max_ = std::max(vi_interval_max_, ms);
+    vi_interval_min_ = std::min(vi_interval_min_, ms);
+  }
+  vi_last_ = host_now;
+  ++vi_retraces_;
+  // El siguiente, un campo después; si el host se ha retrasado más de un campo, no se juntan.
+  vi_next_ += kFieldTicks;
+  const uint64_t tb = timebase_now();
+  if (int64_t(tb - vi_next_) > 0) {
+    vi_skipped_ += (tb - vi_next_) / kFieldTicks + 1;
+    vi_next_ = tb + kFieldTicks;
+  }
+  const uint32_t r13 = ctx_.gpr[13];
+  const uint32_t count = read32(r13 + uint32_t(-20476)) + 1;
+  write32(r13 + uint32_t(-20476), count);
+  run_as_interrupt(
+      [&](uint32_t) {
+        if (const uint32_t pre = read32(r13 + uint32_t(-20460)))
+          call(pre, {count});
+        if (read32(r13 + uint32_t(-20472)) != 0) {
+          if (read32(r13 + uint32_t(-20424)) == 1)
+            stop("VI: cambio de modo que espera al campo siguiente (802107B8-802107CC llama a 802123B0, que lee "
+                 "la línea actual de VI): sin sustituir");
+          constexpr uint32_t kShadow = 0x803D7B68u;
+          write32(r13 + uint32_t(-20416), 0);
+          write32(r13 + uint32_t(-20412), 0);
+          write32(r13 + uint32_t(-20424), 0);
+          write32(r13 + uint32_t(-20408), read32(kShadow + 324));
+          write32(r13 + uint32_t(-20404), read32(kShadow + 280));
+          write32(r13 + uint32_t(-20396), read32(r13 + uint32_t(-20400)));
+          write32(r13 + uint32_t(-20472), 0);
+          call(0x8020ADECu);
+        }
+        if (const uint32_t post = read32(r13 + uint32_t(-20456)))
+          call(post, {count});
+        call(kOSWakeupThread, {r13 + uint32_t(-20468)});
+      },
+      0);
+}
+
+void Guest::report_vi() {
+  if (!vi_retraces_)
+    return;
+  const double n = double(vi_retraces_ > 1 ? vi_retraces_ - 1 : 1);
+  std::printf("[vi] retrazados: %" PRIu64 " (saltados por retraso del host: %" PRIu64
+              "); intervalo medio %.3f ms (esperado %.3f), mínimo %.3f, máximo %.3f\n",
+              vi_retraces_, vi_skipped_, vi_interval_sum_ / n, 1000.0 * 1.001 / 60.0, vi_interval_min_,
+              vi_interval_max_);
+}
+
+void Guest::check_copy_read(uint32_t addr, uint32_t size) {
+  const uint32_t phys = addr & 0x01FFFFFFu;
+  for (const auto& d : gx_.copy_dests()) {
+    if (phys < d.addr + d.size && d.addr < phys + size &&
+        std::find(copy_reads_warned_.begin(), copy_reads_warned_.end(), d.addr) == copy_reads_warned_.end()) {
+      copy_reads_warned_.push_back(d.addr);
+      std::fprintf(stderr,
+                   "[gx] AVISO: la CPU invalida la caché sobre una copia de EFB a textura (%08X, %u bytes, "
+                   "copiada en el fotograma %" PRIu64 "): DCInvalidateRange(%08X, %u) desde %08X. Va a leerla: "
+                   "habría que devolverla con GX_AURORA_READBACK_CAPTURE_COPIES.\n",
+                   0x80000000u | d.addr, d.size, d.frame, addr, size, ctx_.lr);
+    }
+  }
+}
+
+void Guest::report_gx() {
+  const auto& st = gx_.stats;
+  std::printf("[gx] fotogramas cerrados: %" PRIu64 ", fin de dibujo: %" PRIu64 ", tokens: %" PRIu64
+              ", copias a textura: %zu destinos\n",
+              gx_.frames_closed(), pe_draw_done_, pe_tokens_, gx_.copy_dests().size());
+  if (st.empty())
+    return;
+  // Sin el primero (arranque: carga de estado y display lists) si hay más.
+  const size_t from = st.size() > 1 ? 1 : 0;
+  double w = 0, b = 0, ob = 0, wm = 0, pm = 0, d = 0, wmax = 0, pmax = 0;
+  for (size_t i = from; i < st.size(); ++i) {
+    w += double(st[i].writes);
+    b += double(st[i].bytes);
+    ob += double(st[i].out_bytes);
+    d += double(st[i].draws);
+    wm += st[i].write_ms;
+    pm += st[i].process_ms;
+    wmax = std::max(wmax, st[i].write_ms);
+    pmax = std::max(pmax, st[i].process_ms);
+  }
+  const double n = double(st.size() - from);
+  std::printf("[gx] por fotograma (media de %.0f): %.0f escrituras en la FIFO, %.0f bytes, %.0f dibujos, %.0f bytes "
+              "para aurora; captura %.3f ms (máx. %.3f), traducción %.3f ms (máx. %.3f)\n",
+              n, w / n, b / n, d / n, ob / n, wm / n, wmax, pm / n, pmax);
 }
 
 // ---- Contextos y FPU ----
@@ -662,6 +826,12 @@ void Guest::idle_wait(uint64_t now) {
   auto wait = std::chrono::duration_cast<std::chrono::steady_clock::duration>(kIdleMaxWait);
   if (!alarms_.empty()) {
     const auto until = std::chrono::nanoseconds(int64_t(ticks_to_ms(alarms_.front().fire - now) * 1e6));
+    wait = std::min(wait, std::chrono::duration_cast<std::chrono::steady_clock::duration>(until));
+  }
+  if (vi_active_) {
+    const uint64_t tb = timebase_now();
+    const int64_t left = int64_t(vi_next_ - tb);
+    const auto until = std::chrono::nanoseconds(left > 0 ? int64_t(ticks_to_ms(uint64_t(left)) * 1e6) : 0);
     wait = std::min(wait, std::chrono::duration_cast<std::chrono::steady_clock::duration>(until));
   }
   const auto t0 = std::chrono::steady_clock::now();
@@ -916,8 +1086,7 @@ constexpr uint32_t kFpuThreadMem = 0x81210000u;  // OSThread de A y B (0x318 cad
 constexpr uint32_t kFpuQueue = 0x81212000u;      // OSThreadQueue de A
 constexpr uint32_t kFpuAlarmMem = 0x81212100u;   // OSAlarm de B
 constexpr uint32_t kFpuStackA = 0x81220000u, kFpuStackB = 0x81230000u, kFpuStackSize = 0x8000u;
-constexpr uint32_t kOSCreateThread = 0x8020645Cu, kOSResumeThread = 0x802068E4u, kOSSleepThread = 0x80206CDCu,
-                   kOSWakeupThread = 0x80206DC8u;
+constexpr uint32_t kOSCreateThread = 0x8020645Cu, kOSResumeThread = 0x802068E4u, kOSSleepThread = 0x80206CDCu;
 constexpr int kFpuRounds = 200;
 }  // namespace
 
@@ -1089,6 +1258,8 @@ void Guest::stop(const std::string& reason) {
                 last_sdk_->address, last_sdk_lr_);
   std::printf("  %" PRIu64 " despachos en %.1f ms\n", dispatches_, ms);
   report_alarms();
+  report_vi();
+  report_gx();
   std::printf("  funciones del SDK enganchadas que se han llamado:\n");
   for (size_t i = 0; i < std::size(kHooks); ++i)
     if (hook_calls_[i])
@@ -1161,6 +1332,16 @@ u64 Guest::on_external_read(CPUState* cpu, u32 ea, u8 size) {
 }
 
 void Guest::on_external_write(CPUState* cpu, u32 ea, u64 value, u8 size) {
+  Guest& g = from(cpu);
+  // FIFO de GX (tubería de escritura agrupada, WPAR = 0x0C008000, GXInit 801FEAA8): al puente.
+  if ((ea & 0xFFFFF000u) == 0xCC008000u) {
+    g.gx_.write(value, size);
+    return;
+  }
+  // GXInit escribe 0 en el selector de contadores de CP (CC000006) con sth r12,6(r3): sin
+  // contadores de rendimiento no hace nada (aprobado: docs/RUNTIME-NATIVO.md 17.13).
+  if (ea == 0xCC000006u && cpu->pc == 0x80224798u)
+    return;
   char text[200];
   std::snprintf(text, sizeof text, "escritura de hardware sin sustituir: %08X (%s), %u bytes, valor %0*" PRIX64,
                 ea, hw_block(ea), unsigned(size), int(size) * 2, value);

@@ -43,6 +43,9 @@
 80226E3C GXFlush
 802271C0 GXDrawDone
 80227454 GXSetDrawDoneCallback
+80227174 GXWaitDrawDone          C
+8025479C cb_fin_de_dibujo        (callback del juego, registrado con GXSetDrawDoneCallback)
+80254320 cb_pre_retrazado        (callback del juego, registrado con VISetPreRetraceCallback)
 80227388 GXSetDrawSyncCallback?
 8022732C GXPokeDstAlpha
 80227350 GXPokeDstAlpha|GXPokeDither

@@ -13,6 +13,8 @@
 //   --prueba-fpu      en GXInit, dos hilos que usan la FPU (cambio de FPU nativo, 17.12)
 //   --sin-espera      el bucle de espera del SDK da vueltas en vez de dormir (para comparar)
 //   --frames  cierra la ventana tras N fotogramas (para las pruebas)
+//   --volcado-gx DIR N  guarda en DIR la FIFO capturada y la traducida de los N primeros fotogramas
+//   --congelar N      tras presentar el fotograma N del juego deja de pedir más (para capturarlo)
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <aurora/main.h>
@@ -23,6 +25,7 @@
 #include "guest.hpp"
 #endif
 
+#include <vector>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -73,6 +76,9 @@ int main(int argc, char* argv[]) {
   std::string iso = GATCHA_DEFAULT_ISO;
   uint32_t console_type = gatcha::Guest::kConsoleDevkit;
   bool alarm_test = false, idle_sleep = true, dvd_test = false, fpu_test = false;
+  std::string gx_dump_dir;
+  int gx_dump_frames = 0;
+  long freeze_at = -1;
 #endif
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
@@ -86,6 +92,11 @@ int main(int argc, char* argv[]) {
       dvd_test = true;
     } else if (std::strcmp(argv[i], "--prueba-fpu") == 0) {
       fpu_test = true;
+    } else if (std::strcmp(argv[i], "--volcado-gx") == 0 && i + 2 < argc) {
+      gx_dump_dir = argv[++i];
+      gx_dump_frames = std::atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--congelar") == 0 && i + 1 < argc) {
+      freeze_at = std::strtol(argv[++i], nullptr, 10);
     } else if (std::strcmp(argv[i], "--sin-espera") == 0) {
       idle_sleep = false;
     } else if (std::strcmp(argv[i], "--console") == 0 && i + 1 < argc) {
@@ -120,6 +131,8 @@ int main(int argc, char* argv[]) {
   guest.idle_sleep = idle_sleep;
   guest.dvd_test = dvd_test;
   guest.fpu_test = fpu_test;
+  guest.gx().dump_dir = gx_dump_dir;
+  guest.gx().dump_frames = gx_dump_frames;
 #endif
 
   AuroraConfig config{};
@@ -138,6 +151,10 @@ int main(int argc, char* argv[]) {
 
   long frames = 0;
   bool exiting = false;
+#if GATCHA_HAVE_MODULE
+  std::vector<uint8_t> game_frame;
+  long game_frames = 0;
+#endif
   while (!exiting) {
     const AuroraEvent* event = aurora_update();
     while (event != nullptr && event->type != AURORA_NONE) {
@@ -145,8 +162,25 @@ int main(int argc, char* argv[]) {
       ++event;
     }
     if (exiting || !aurora_begin_frame()) continue;
-    // Fondo liso: el juego todavía no dibuja (puente GX, paso 7).
+#if GATCHA_HAVE_MODULE
+    // Puente GX (17.13): el siguiente fotograma del juego, ya traducido, va a la FIFO de aurora
+    // con su API pública; aurora_end_frame lo procesa y presenta su copia a la XFB.
+    if ((freeze_at < 0 || game_frames < freeze_at) && guest.gx().take_frame(game_frame)) {
+      const uint8_t* p = game_frame.data();
+      size_t n = game_frame.size();
+      for (; n >= 4; p += 4, n -= 4)
+        GXCmd1u32(uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]);
+      for (; n > 0; ++p, --n)
+        GXCmd1u8(*p);
+      if (++game_frames == freeze_at) {
+        std::printf("[gx] fotograma %ld del juego presentado: congelado\n", game_frames);
+        std::fflush(stdout);
+      }
+    }
+#else
+    // Fondo liso: sin módulo no hay juego que dibuje.
     GXSetCopyClear(GXColor{24, 24, 40, 255}, GX_MAX_Z24);
+#endif
     aurora_end_frame();
     if (max_frames >= 0 && ++frames >= max_frames) exiting = true;
   }

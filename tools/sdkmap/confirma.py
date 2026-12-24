@@ -54,6 +54,7 @@ HW = [
     (r'^GXPokeDstAlpha$', ('CC001004',)),
     (r'^GXPokeDither$', ('CC001002',)),
     (r'^GXPokeZMode$', ('CC001000',)),
+    (r'^GXClearGPMetric$', ('CC000004',)),
     (r'^(GX|__GX)(Poke|PEInit|DrawDone|WaitDrawDone|SetDraw)', ('CC0010',)),
     (r'^OSGet(Time|Tick)$', ('SPR268', 'SPR269')),
     (r'^(DCEnable|ICEnable|ICFlashInvalidate)$', ('SPR1008',)),
@@ -62,8 +63,10 @@ HW = [
 
 # Registro exacto: PE_DSTALPHACONF 0x04, PE_ALPHACONF 0x02 (dither = bit 2) y PE_ZCONF 0x00
 # (VideoCommon/PixelEngine.h de Dolphin). Una candidata que escribe otro registro de PE se descarta.
+# GXClearGPMetric: el registro de borrado de CP (CLEAR_REGISTER 0x04), cuyo bit 2 (valor 4) lleva en
+# VideoCommon/CommandProcessor.h de Dolphin el comentario "set by GXClearGPMetric" (UCPClearReg).
 EXACT = {'GXPokeDstAlpha': ('CC0010', 'CC001004'), 'GXPokeDither': ('CC0010', 'CC001002'),
-         'GXPokeZMode': ('CC0010', 'CC001000')}
+         'GXPokeZMode': ('CC0010', 'CC001000'), 'GXClearGPMetric': ('CC0000', 'CC000004')}
 
 # Funciones de caché: instrucciones que deben estar (y no estar) en el cuerpo. Nombres de las
 # instrucciones del PowerPC (dcbst = Data Cache Block Store, dcbf = Flush, dcbi = Invalidate,

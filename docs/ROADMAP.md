@@ -163,8 +163,12 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [x] Cambio de FPU nativo en `OSSaveContext`/`OSLoadContext`, con `__OSFPUContext`
           coherente; `--prueba-fpu` (dos hilos, 200 vueltas) sin fallos. Espera de alta
           resolución en Windows. Detalle en `docs/RUNTIME-NATIVO.md`, 17.12 y 17.10.
-    - [ ] Pasos 6-8: VI (con temporizador de alta resolución en Windows y medida del ritmo de
-          fotogramas), puente GX, audio mudo y ARAM.
+    - [ ] Paso 7: puente GX (en curso). Captura de la FIFO, traducción de las órdenes con
+          direcciones y paso a aurora con su API pública; fin de dibujo y tokens como sus
+          manejadores; VI mínimo adelantado (`VIInit` nativa y retrazado a 59,94 Hz). El arranque
+          cierra el primer fotograma y se para en `OSGetFontEncode` (lee VI), llamada por
+          `CARDInit`, que tiene una sola prueba. Detalle en `docs/RUNTIME-NATIVO.md`, 17.13 y 17.14.
+    - [ ] Pasos 6 y 8: el resto de VI (medida del ritmo de fotogramas), audio mudo y ARAM.
   - [ ] M1: intro con sonido (AX nativo a nivel de API).
   - [ ] M2: mandos y tarjeta.
   - [ ] M3: combate jugable.

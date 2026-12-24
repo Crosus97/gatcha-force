@@ -85,6 +85,7 @@
 8020F928 DVDCancelAsync 5
 8020FBA4 DVDCancel 5
 8020FC7C DVDCheckDisk 5
+802108F8 VISetPreRetraceCallback 6
 80210C20 VIInit 6
 802110D0 VIWaitForRetrace 6
 80211598 VIConfigure 6
@@ -125,6 +126,7 @@
 8022565C __GXFifoInit 7
 80226E98 __GXAbort 7
 80227174 GXWaitDrawDone 7
+802271C0 GXDrawDone 7
 80227264 GXPokeAlphaMode 7
 80227278 GXPokeAlphaRead 7
 80227298 GXPokeAlphaUpdate 7
@@ -133,5 +135,8 @@
 8022732C GXPokeDstAlpha 7
 80227350 GXPokeDither 7
 80227368 GXPokeZMode 7
+80227454 GXSetDrawDoneCallback 7
 80227518 __GXPEInit 7
+8022C2A0 GXSetGPMetric 7
+8022CAE8 GXClearGPMetric 7
 802A9654 OSGetTime_CRI 4  # copia de OSGetTime dentro de CRI; se sustituye por el OSGetTime nativo (aprobado el 21-12-2026)
