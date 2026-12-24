@@ -1373,8 +1373,53 @@ void Guest::dispatch_once() {
   }
   if (!gatcha_module_call(&ctx_, ctx_.pc))
     stop("no hay código traducido en pc");
+  if (ctx_.exception == PPC_EXC_FP_UNAVAILABLE) {
+    fpu_unavailable();
+    return;
+  }
+  if (ctx_.exception == PPC_EXC_SYSTEM_CALL) {
+    system_call();
+    return;
+  }
   if (ctx_.exception)
     stop("excepción del PowerPC");
+}
+
+// FPU no disponible: el SDK apaga MSR[FP] con mtmsr (OSInit, arranque de hilos) y la enciende de
+// forma perezosa en la primera instrucción de coma flotante. El manejador del SDK es
+// OSSwitchFPUContext (802011FC, instalado por __OSContextInit en 80201280-80201298 para la excepción
+// 7) y aquí se hace lo mismo en nativo, sin vector ni prólogo de excepción:
+// - 802011FC-80201214: FP activo, también en el MSR al volver (SRR1);
+// - 80201218-80201238: si __OSFPUContext no es el contexto actual, guarda la FPU en el anterior
+//   (__OSSaveFPUContext, si hay) y carga la del actual (__OSLoadFPUContext); __OSFPUContext = actual;
+// - 8020123C-8020127C: vuelve a la instrucción que la provocó (SRR0) con su estado.
+void Guest::fpu_unavailable() {
+  const uint32_t cur = read32(kCurrentContext);
+  const uint32_t owner = read32(kFpuContext);
+  write32(kFpuContext, cur);
+  if (owner != cur) {
+    if (owner)
+      save_fpu(owner);
+    load_fpu(cur);
+  }
+  ctx_.msr = ctx_.srr1 | PPC_MSR_FP;
+  ctx_.pc = ctx_.srr0;
+  ctx_.exception = 0;
+  ++fpu_switches_;
+}
+
+// sc (PPCSync en 801FEA14 y las funciones de caché del SDK): el manejador que instala el SDK en el
+// vector 0xC00 es el código de 80205D24-80205D3C, que __OSInitSystemCall (80205D44) copia a
+// 0x80000C00 (80205D54-80205D90): pone el bit 3 de HID0 (ABE), isync y sync, deja HID0 como estaba
+// y vuelve (rfi). Aquí, sin vector: los mismos r9 (HID0) y r10 (HID0 | 8) y vuelta a la instrucción
+// siguiente con el MSR de antes. La sincronización no hace falta: la memoria del host es coherente.
+void Guest::system_call() {
+  const uint32_t hid0 = ppc_mfspr(&ctx_, 1008, ctx_.srr0 - 4);  // HID0 = SPR 1008
+  ctx_.gpr[9] = hid0;
+  ctx_.gpr[10] = hid0 | 8u;
+  ctx_.msr = ctx_.srr1;
+  ctx_.pc = ctx_.srr0;
+  ctx_.exception = 0;
 }
 
 uint32_t Guest::call(uint32_t address, std::initializer_list<uint32_t> args) {

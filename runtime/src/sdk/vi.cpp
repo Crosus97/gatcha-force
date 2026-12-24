@@ -132,7 +132,18 @@ void VIInit(Guest& g) {
   g.vi_start();
 }
 
+// u32 VIGetDTVStatus(void) — 802125B4: con interrupciones desactivadas lee el estado DTV de VI
+// (CC00206E) y devuelve el bit 0, cable de componentes conectado (802125C4-802125D8). Aquí 0: sin
+// barrido progresivo, como el reloj de VI de 27 MHz (17.14). Dolphin lo pone a 1 por defecto
+// (component_plugged = SYSCONF_PROGRESSIVE_SCAN, VideoInterface.cpp:165 y SYSCONFSettings.cpp:17).
+void VIGetDTVStatus(Guest& g) {
+  const uint32_t level = g.call(0x802037B4u);  // OSDisableInterrupts (802125C4)
+  g.call(0x802037DCu, {level});                // OSRestoreInterrupts (802125D4)
+  g.cpu().gpr[3] = 0;
+}
+
 constexpr Native kNatives[] = {
+    {"VIGetDTVStatus", &VIGetDTVStatus},
     {"VIInit", &VIInit},
 };
 

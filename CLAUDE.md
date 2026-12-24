@@ -23,7 +23,10 @@ los dos desde el principio.
   máquina del jugador a partir de su propia ISO `GG4E08`. No se depende de ningún otro dato de
   juego: ni BIOS o IPL de GameCube, ni ficheros de otros juegos o versiones, ni packs de texturas,
   audio o vídeo de terceros, ni nada descargado que derive del juego. Lo único que se puede
-  descargar o incluir en la release son herramientas propias o de terceros con licencia libre.
+  descargar o incluir en la release son herramientas propias o de terceros con licencia libre, y
+  recursos con licencia libre que no deriven de ningún juego ni de la consola (por ejemplo, una
+  tipografía libre), con su licencia en la release. Todo lo que salga del juego se sigue
+  generando solo a partir de la ISO del jugador.
   Una función que no se pueda construir a partir de la ISO no entra en el proyecto.
 
 - El proyecto se llama Gatcha Force. El juego original se sigue llamando Gotcha Force

@@ -6,7 +6,8 @@ DVDGetCommandBlockStatus 8020F7D0 traza: 400 llamadas sobre el DVDFileInfo de un
 DVDInquiryAsync 8020F6BC traza: 1 llamada (desde 801FF15C); devuelve TRUE y deja el bloque con la orden 14 (DVD_COMMAND_INQUIRY), 32 bytes, addr = info y el callback recibido
 GXSetDrawDoneCallback 80227454 traza: 1 llamada; devuelve el callback anterior y el que registra (8025479C) se ejecuta una vez dentro de cada GXDrawDone (400 de 400, desde 802274EC)
 GXDrawDone 802271C0 traza: 400 llamadas; en cada una se ejecuta una vez el callback de fin de dibujo registrado con GXSetDrawDoneCallback (8025479C): vuelve tras el fin de dibujo
-VISetPreRetraceCallback 802108F8 traza: 1 llamada; devuelve el callback anterior y el que registra (80254320) se ejecuta 59.91 veces por segundo (retrazado), desde 802107AC
+VISetPreRetraceCallback 802108F8 traza: 1 llamada; devuelve el callback anterior y el que registra (80254320) se ejecuta 60.11 veces por segundo (retrazado), desde 802107AC
+__OSReadROM 8020562C traza: 48 llamadas desde 80202B08; trozos de hasta 256 bytes seguidos de 1FCF00 a 1FFEFF (fuente ANSI de la ROM del IPL) y todas devuelven TRUE
 DVDInit 8020D798 traza: primera llamada (desde 801FF120) antes de toda DVDOpen, lectura o consulta de estado
 __OSSetInterruptHandler 80203800 traza: 19 llamadas; cada una devuelve el manejador anterior de esa interrupción; la 22 (__OS_INTERRUPT_PI_RSW) recibe 80204BA0, __OSResetSWInterruptHandler por orden
 __OSUnlockSramEx 802055F8 traza: 12 llamadas, cada una tras un __OSLockSramEx que devolvió la SRAM, con commit 0/1, y devuelve TRUE

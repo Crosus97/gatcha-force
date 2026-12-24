@@ -169,13 +169,61 @@ void OSGetFontEncode(Guest& g) {
   g.cpu().gpr[3] = v;
 }
 
+// BOOL OSGetResetButtonState(void) — 80204C94. Con interrupciones desactivadas lee la hora
+// (__OSGetSystemTime) y el estado del botón de reset en PI (bit 16 de CC003000: 1 = suelto,
+// INT_CAUSE_RST_BUTTON en HW/ProcessorInterface.h:45-46 de Dolphin). Aquí el botón está siempre
+// suelto: se sigue la rama de 80204DA0 (la de pulsado, 80204CC8-80204D9C, no se da). Variables:
+// r13-20788 pulsación vista, r13-20784 último resultado, r13-20776/-20772 hora de la suelta y
+// r13-20904/-20900 hora base del tiempo de mantener (byte 0x800030E3).
+void OSGetResetButtonState(Guest& g) {
+  auto sda = [&](int32_t off) { return g.cpu().gpr[13] + uint32_t(off); };
+  auto rd64 = [&](int32_t hi) { return (uint64_t(g.read32(sda(hi))) << 32) | g.read32(sda(hi + 4)); };
+  auto wr64 = [&](int32_t hi, uint64_t v) {
+    g.write32(sda(hi), uint32_t(v >> 32));
+    g.write32(sda(hi + 4), uint32_t(v));
+  };
+  const uint32_t level = g.call(0x802037B4u);  // OSDisableInterrupts (80204CAC)
+  g.call(0x80207060u);                          // __OSGetSystemTime (80204CB4)
+  const uint64_t now = (uint64_t(g.cpu().gpr[3]) << 32) | g.cpu().gpr[4];
+  const uint32_t tb_hz = g.read32(0x800000F8u) >> 2;  // reloj del bus / 4 (80204DFC-80204E08)
+  uint32_t result;
+  if (g.read32(sda(-20788)) != 0) {  // 80204DA0-80204DD8: se acaba de soltar
+    result = g.read32(sda(-20784));
+    g.write32(sda(-20788), 0);
+    wr64(-20776, result ? now : 0);
+  } else if (const uint64_t t = rd64(-20776); t != 0 &&
+             int64_t(now - t) < int64_t(uint64_t(uint32_t(uint64_t(tb_hz) * 0x10624DD3u >> 32) >> 6) * 40)) {
+    result = 1;  // 80204DDC-80204E3C: menos de 40 ms desde la suelta
+  } else {
+    wr64(-20776, 0);  // 80204E44-80204E50
+    result = 0;
+  }
+  g.write32(sda(-20784), result);  // 80204E54-80204E58
+  // 80204E5C-80204F00: con tiempo de mantener (0x800030E3 & 0x3F, en segundos * 60 / 60), pasado
+  // ese tiempo desde la hora base, alterna cada 2 s (__div2i 80232BF8, dos veces).
+  if (const uint32_t hold = g.read8(0x800030E3u) & 0x3Fu) {
+    const uint64_t lim = rd64(-20904) + uint64_t(int64_t(int32_t(hold * 60))) * tb_hz;
+    if (int64_t(lim) < int64_t(now)) {
+      const uint64_t d = now - lim;
+      g.call(0x80232BF8u, {uint32_t(d >> 32), uint32_t(d), 0, tb_hz});
+      g.call(0x80232BF8u, {g.cpu().gpr[3], g.cpu().gpr[4], 0, 2});
+      result = (g.cpu().gpr[4] & 1) == 0 ? 1 : 0;  // 80204EDC-80204F00: solo el bit 0 de la parte baja
+    }
+  }
+  g.call(0x802037DCu, {level});  // OSRestoreInterrupts (80204F08)
+  g.cpu().gpr[3] = result;
+}
+
 constexpr Native kNatives[] = {
+    {"OSGetResetButtonState", &OSGetResetButtonState},
     {"OSGetFontEncode", &OSGetFontEncode},
     {"OSGetResetCode", &OSGetResetCode},
     {"__OSInitMemoryProtection", &OSInitMemoryProtection},
     {"DCEnable", &Nothing},
     {"DCInvalidateRange", &DCInvalidateRange},
     {"DCFlushRange", &Nothing},
+    {"DCStoreRange", &Nothing},
+    {"DCFlushRangeNoSync", &Nothing},
     {"ICInvalidateRange", &Nothing},
     {"ICFlashInvalidate", &Nothing},
     {"ICEnable", &Nothing},

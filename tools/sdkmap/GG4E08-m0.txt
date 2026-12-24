@@ -163,3 +163,4 @@
 8 ARGetSize
 8 ARQInit
 8 ARQPostRequest
+3 __OSReadROM

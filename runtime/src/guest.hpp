@@ -115,6 +115,13 @@ public:
   static constexpr uint32_t kAramSize = 16u << 20;
   void ar_dma(uint32_t type, uint32_t main, uint32_t aram, uint32_t length);
 
+  // ---- ROM del IPL (docs/RUNTIME-NATIVO.md, 17.16) ----
+  // De la ROM solo existe la fuente ANSI que lee OSInitFont: 0x3000 bytes desde 0x1FCF00
+  // (ReadFont, 80202B98-80202BA8), generados con una tipografía libre. Nada sale del IPL.
+  static constexpr uint32_t kRomFontAnsi = 0x1FCF00, kRomFontAnsiSize = 0x3000;
+  void set_rom_font_ansi(std::vector<uint8_t> font) { rom_font_ansi_ = std::move(font); }
+  const std::vector<uint8_t>& rom_font_ansi() const { return rom_font_ansi_; }
+
   // ---- Audio mudo (paso 8) ----
   // AIStartDMA: desde el primero, la interrupción de DMA de AI llega cada 5 ms (640 bytes a
   // 32 kHz en estéreo de 16 bits) con el reloj del host. Aquí irá el mezclador nativo.
@@ -167,6 +174,9 @@ private:
   void deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a1_is_context, uint32_t wake_queue = 0);
   void deliver_pe();
   void deliver_ar();
+  void fpu_unavailable();
+  void system_call();
+  uint64_t fpu_switches_ = 0;
   void deliver_ai();
   void deliver_dsp();
   bool ai_active_ = false;
@@ -174,6 +184,7 @@ private:
   std::deque<std::pair<DspEvent, uint32_t>> dsp_events_;
   uint64_t dsp_delivered_ = 0;
   std::vector<uint8_t> aram_;
+  std::vector<uint8_t> rom_font_ansi_;
   uint32_t ar_pending_ = 0;
   uint64_t ar_dmas_ = 0, ar_bytes_ = 0;
   void deliver_retrace();

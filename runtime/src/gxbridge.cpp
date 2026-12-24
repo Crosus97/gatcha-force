@@ -297,6 +297,31 @@ void GxBridge::send_textures() {
   }
 }
 
+// Origen del viewport (XF 0x101D/0x101E, palabras 3 y 4). En el hardware la esquina es
+// origen - 2 × (campo de BP 0x59 & 0x1FF) - tamaño / 2 (VertexManagerBase.cpp:698-699 de Dolphin);
+// aurora resta siempre 340 (lib/gx/regs.cpp, xf_load_viewport, igual que su GXSetViewport).
+// Se manda origen - 2 × campo + 340, que en aurora da la misma esquina.
+uint32_t GxBridge::viewport_origin_fix(unsigned word, uint32_t bits) const {
+  if (word != 3 && word != 4)
+    return bits;
+  const uint32_t field = word == 3 ? (bp_[0x59] & 0x1FF) : ((bp_[0x59] >> 10) & 0x1FF);
+  float f;
+  std::memcpy(&f, &bits, 4);
+  f = f - 2.0f * float(field) + 340.0f;
+  uint32_t out;
+  std::memcpy(&out, &f, 4);
+  return out;
+}
+
+void GxBridge::emit_xf_viewport() {
+  if (xf_viewport_valid_ != 0x3F)
+    return;
+  emit_u8(0x10);
+  emit_u32((5u << 16) | 0x101A);
+  for (unsigned w = 0; w < 6; ++w)
+    emit_u32(viewport_origin_fix(w, xf_viewport_[w]));
+}
+
 void GxBridge::call_display_list(uint32_t addr, uint32_t size) {
   const uint32_t phys = addr & 0x03FFFFFFu;
   const uint8_t* dl = g_.ptr(0x80000000u | phys, size);
@@ -352,10 +377,27 @@ size_t GxBridge::command(const uint8_t* p, size_t avail, bool dl) {
     const uint32_t hdr = be32(p + 1);
     if (hdr >> 20)
       fail("orden XF con cuenta mayor de 16", p, avail);
-    const size_t len = 5 + 4 * (((hdr >> 16) & 0xF) + 1);
+    const uint32_t count = ((hdr >> 16) & 0xF) + 1, addr = hdr & 0xFFFF;
+    const size_t len = 5 + 4 * count;
     if (avail < len)
       return 0;
-    emit(p, len);
+    if (addr + count <= 0x101A || addr > 0x101F) {
+      emit(p, len);
+      return len;
+    }
+    // Toca el viewport: se guarda y se manda con el origen en el convenio de aurora.
+    std::vector<uint8_t> q(p, p + len);
+    for (uint32_t k = 0; k < count; ++k) {
+      if (addr + k < 0x101A || addr + k > 0x101F)
+        continue;
+      const unsigned w = addr + k - 0x101A;
+      xf_viewport_[w] = be32(p + 5 + 4 * k);
+      xf_viewport_valid_ |= 1u << w;
+      const uint32_t fixed = viewport_origin_fix(w, xf_viewport_[w]);
+      q[5 + 4 * k] = uint8_t(fixed >> 24); q[6 + 4 * k] = uint8_t(fixed >> 16);
+      q[7 + 4 * k] = uint8_t(fixed >> 8); q[8 + 4 * k] = uint8_t(fixed);
+    }
+    emit(q.data(), len);
     return len;
   }
   case 0x20: case 0x28: case 0x30: case 0x38: {  // carga indexada de XF desde los arrays 12-15
@@ -402,11 +444,29 @@ size_t GxBridge::command(const uint8_t* p, size_t avail, bool dl) {
       pe_events.push_back({false, uint16_t(v)});
       return 5;
     }
+    if (reg == 0x59) {
+      // Desplazamiento del scissor. En el hardware se resta 2 × (campo & 0x1FF) a las coordenadas
+      // del scissor y del viewport, y el SDK guarda (desplazamiento + 342) / 2 (BPMemory.h:1265-1276
+      // y BPFunctions.cpp:81-97 de Dolphin; este juego escribe 0x02ACAB: 171 y 171). aurora, como su
+      // GXSetScissorBoxOffset guarda (desplazamiento - 342) / 2, extiende el signo y lo SUMA
+      // (lib/gx/regs.cpp, bp_scissor). Se le manda -(campo & 0x1FF), que sumado da lo mismo que
+      // el hardware (sin la vuelta cada 1024 del hardware). La máscara BP ya está aplicada en v.
+      const uint32_t hx = v & 0x1FF, hy = (v >> 10) & 0x1FF;
+      const uint32_t nv = ((0x400u - hx) & 0x3FF) | (((0x400u - hy) & 0x3FF) << 10);
+      const uint8_t mask[5] = {0x61, 0xFE, 0xFF, 0xFF, 0xFF};
+      const uint8_t q[5] = {0x61, 0x59, uint8_t(nv >> 16), uint8_t(nv >> 8), uint8_t(nv)};
+      emit(mask, 5);
+      emit(q, 5);
+      emit_xf_viewport();  // el origen del viewport depende de este desplazamiento
+      return 5;
+    }
     if (reg == 0x64)  // dirección en la RAM de la paleta a cargar (BPMEM_LOADTLUT0)
       return 5;
     if (reg == 0x65) {  // carga de paleta: sitio en TMEM (bits 0-9) y líneas de 32 bytes (10-20)
       const uint32_t tmem = v & 0x3FF, entries = ((v >> 10) & 0x7FF) * 16;
-      const uint32_t addr = (bp_[0x64] & 0x00FFFFFFu) << 5;
+      // La GameCube no mira los bits altos de la dirección (BPStructs.cpp:403-408 de Dolphin:
+      // tlut_src << 5 & 0x01FFFFFF); este juego los pone (p. ej. 2797CF y E797CF).
+      const uint32_t addr = ((bp_[0x64] & 0x00FFFFFFu) << 5) & 0x01FFFFFFu;
       auto it = std::find_if(tlut_loads_.begin(), tlut_loads_.end(), [&](const TlutLoad& l) { return l.tmem == tmem; });
       if (it != tlut_loads_.end()) {
         it->addr = addr;

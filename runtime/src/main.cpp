@@ -23,6 +23,11 @@
 #if GATCHA_HAVE_MODULE
 #include "disc.hpp"
 #include "guest.hpp"
+
+#include <SDL3/SDL_filesystem.h>
+
+#include <fstream>
+#include <iterator>
 #endif
 
 #include <vector>
@@ -139,12 +144,27 @@ int main(int argc, char* argv[]) {
   config.appName = "Gatcha Force";
   config.logCallback = &log_callback;
   config.vsync = true;
+  config.emulateXfb = true;  // el juego presenta con su copia a la XFB (GXCopyDisp)
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
   std::printf("gatcha-runtime: backend %s, ventana %ux%u\n", backend_name(info.backend), info.windowSize.width,
               info.windowSize.height);
   std::fflush(stdout);
 
 #if GATCHA_HAVE_MODULE
+  // Fuente del sistema que el juego lee de la ROM del IPL (__OSReadROM): la genera la compilación
+  // (gatcha-fontgen, Droid Sans) junto al ejecutable. docs/RUNTIME-NATIVO.md, 17.16.
+  {
+    const char* base = SDL_GetBasePath();
+    const std::string path = std::string(base ? base : "") + "font_ansi.bin";
+    std::ifstream f(path, std::ios::binary);
+    std::vector<uint8_t> font((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    if (font.size() != gatcha::Guest::kRomFontAnsiSize) {
+      std::fprintf(stderr, "gatcha-runtime: falta la fuente del sistema %s (la genera la compilación)\n",
+                   path.c_str());
+      return 1;
+    }
+    guest.set_rom_font_ansi(std::move(font));
+  }
   std::thread cpu([] { guest.run(); });
   cpu.detach();  // Guest::run no vuelve: la parada imprime el informe y termina el proceso
 #endif
@@ -164,18 +184,22 @@ int main(int argc, char* argv[]) {
     if (exiting || !aurora_begin_frame()) continue;
 #if GATCHA_HAVE_MODULE
     // Puente GX (17.13): el siguiente fotograma del juego, ya traducido, va a la FIFO de aurora
-    // con su API pública; aurora_end_frame lo procesa y presenta su copia a la XFB.
+    // con su API pública; aurora_end_frame lo procesa y presenta su copia a la XFB. aurora empieza
+    // cada fotograma de la ventana desde cero: si el juego no ha cerrado uno nuevo (o con
+    // --congelar), se vuelve a enviar el último, como la XFB que sigue en pantalla en la consola.
     if ((freeze_at < 0 || game_frames < freeze_at) && guest.gx().take_frame(game_frame)) {
+      if (++game_frames == freeze_at) {
+        std::printf("[gx] fotograma %ld del juego presentado: congelado\n", game_frames);
+        std::fflush(stdout);
+      }
+    }
+    {
       const uint8_t* p = game_frame.data();
       size_t n = game_frame.size();
       for (; n >= 4; p += 4, n -= 4)
         GXCmd1u32(uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]);
       for (; n > 0; ++p, --n)
         GXCmd1u8(*p);
-      if (++game_frames == freeze_at) {
-        std::printf("[gx] fotograma %ld del juego presentado: congelado\n", game_frames);
-        std::fflush(stdout);
-      }
     }
 #else
     // Fondo liso: sin módulo no hay juego que dibuje.

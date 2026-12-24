@@ -209,6 +209,23 @@ def main():
                    len(sets), '' if len(sets) == 1 else 's', CB, rate,
                    ', '.join(sorted({'%08X' % c.lr for c in cbs}))))
 
+    # __OSReadROM(buf, len, offset): lee la ROM del IPL. Todas las llamadas devuelven TRUE, son de
+    # como mucho 256 bytes y, juntas, cubren seguido lo que pide ReadFont (80202B44): 0x3000 bytes
+    # desde 0x1FCF00 (fuente ANSI, 80202B98-80202BA8) o 0x4D000 desde 0x1AFF00 (SJIS,
+    # 80202B7C-80202B90); son las posiciones de las dos fuentes en EXI_DeviceIPL.cpp:129-130 de
+    # Dolphin.
+    A = 0x8020562C; calls = [e for e in by[A] if e.rms is not None]
+    if calls and all(e.ret == 1 and 0 < e.a[1] <= 256 for e in calls):
+        pos = None; seguidas = True; ini = calls[0].a[2]
+        for e in calls:
+            seguidas &= pos is None or e.a[2] == pos
+            pos = e.a[2] + e.a[1]
+        if seguidas and (ini, pos) in ((0x1FCF00, 0x1FFF00), (0x1AFF00, 0x1FCF00)):
+            ok('__OSReadROM', A, 'traza: %d llamadas desde %s; trozos de hasta 256 bytes seguidos de '
+               '%06X a %06X (fuente %s de la ROM del IPL) y todas devuelven TRUE' % (
+                   len(calls), ', '.join(sorted({'%08X' % (e.lr - 4) for e in calls})), ini, pos - 1,
+                   'ANSI' if ini == 0x1FCF00 else 'SJIS'))
+
     # DVDInit: no se llama a DVDOpen ni a ninguna lectura antes de la primera llamada.
     A = 0x8020D798
     if by[A]:

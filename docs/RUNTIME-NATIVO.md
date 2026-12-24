@@ -1458,6 +1458,11 @@ hace falta lo que el juego ve en la RAM. `VIConfigure`, `VIFlush`, `VISetNextFra
 
 ### 17.15 Audio mudo y ARAM (paso 8, adelantado; 24-12-2026)
 
+> **Provisional** (aprobado así solo para el M0, 24-12-2026). La sustitución a nivel de DSP sirve
+> para que AX complete su ciclo sin DSP. El mezclador nativo irá a nivel de AX, como dice el plan
+> (hito M1), y para entonces habrá que confirmar con dos pruebas `AXInit` (sin localizar),
+> `__AXOutInit` y `AXRegisterCallback` (una prueba cada una).
+
 El arranque pasa por `DSPInit`, `AIInit`, `ARInit`, `ARQInit` y el inicio de AX antes del primer
 fotograma con dibujos. AX no se sustituye todavía: `AXInit` está sin localizar y `__AXOutInit`,
 `__AXOutInitDSP` y `AXRegisterCallback` tienen una sola prueba. Se sustituye por debajo, con
@@ -1479,6 +1484,73 @@ funciones confirmadas de AI, DSP y ARAM (`runtime/src/sdk/audio.cpp`):
   expansión (16 MiB en r13-20272, r13-20276 y 0x800000D0, expansión 0). `ARStartDMA` copia en el
   momento y el fin llega en el punto seguro, como `__ARHandler` (callback de
   `ARRegisterDMACallback`).
+
+### 17.16 Fuente del sistema (paso 7; 24-12-2026)
+
+`OSInitFont` (8020352C) → `ReadFont` (80202B44) lee 0x3000 bytes de la ROM del IPL en 0x1FCF00
+con `__OSReadROM` (8020562C), en trozos de 256 bytes desde 80202B08. Comprueba la marca `Yay0`
+(80202BAC), descomprime con 802028EC y 8020317C pasa la hoja de 2 bits por píxel a I4 con los
+grises de la cabecera (+44). Esa fuente no está en la ISO. Como hace Dolphin cuando no hay volcado
+del IPL, se pone una fuente libre (opción A, aprobada el 24-12-2026; regla de `CLAUDE.md`
+actualizada para permitir recursos libres que no derivan de ningún juego ni de la consola):
+- **`runtime/tools/fontgen.cpp`** (propia) rasteriza Droid Sans (Apache-2.0) con stb_truetype a
+  20 px, en celdas de 24×24, 21 columnas y 11 filas (hoja I4 de 512×264), con la cabecera
+  `OSFontHeader` que lee `ReadFont`: tabla de anchos en 0x30, hoja en 0x120, grises 00/55/AA/FF,
+  224 caracteres desde 0x20. La comprime en Yay0 y la comprueba descomprimiéndola con el mismo
+  algoritmo que 802028EC; rellena hasta 0x3000 bytes.
+- CMake descarga Droid Sans, su licencia y `stb_truetype.h` con commit y sha256 fijos
+  (`packaging/THIRD-PARTY.md`), y genera `font_ansi.bin` y `font_ansi-LICENSE.txt` junto al
+  ejecutable. El runtime se niega a arrancar si `font_ansi.bin` no mide 0x3000 bytes.
+- **`__OSReadROM` nativa** (confirmada: prueba de lectura de la ROM y traza; ver
+  `docs/SDK-GG4E08.md`): copia de `font_ansi.bin` lo pedido dentro de [0x1FCF00, 0x1FFF00) y
+  devuelve 1. Cualquier otra zona de la ROM para el runtime. `ReadFont`, `OSLoadFont` y
+  `OSInitFont` no se sustituyen: siguen traducidas.
+
+### 17.17 Primer fotograma con dibujos (24-12-2026)
+
+Lo que hizo falta, en el orden en que apareció:
+- **Funciones nativas nuevas, todas confirmadas:** `DCStoreRange` y `DCFlushRangeNoSync` (no hacen
+  nada, como las demás de caché); `OSGetResetButtonState` (botón siempre suelto, con la misma
+  lógica de 40 ms de rebote y de tiempo pulsado que el original); `VIGetDTVStatus` (devuelve 0:
+  sin cable de componentes). **Diferencia con ModernGekko:** Dolphin da 1 porque
+  `SYSCONF_PROGRESSIVE_SCAN` vale `true` por defecto; aquí se queda en 0 hasta que haya barrido
+  progresivo.
+- **Excepciones de la CPU dentro del código traducido:**
+  - *FPU no disponible:* `OSInit` borra MSR.FP con un `mtmsr` en línea, y el primer uso de coma
+    flotante (80224454, en `GXInit`) da la excepción. Se hace en nativo lo de `OSSwitchFPUContext`
+    (802011FC): el contexto actual pasa a ser el dueño de la FPU (0x800000D8), se guarda la del
+    dueño anterior y se carga la del actual, con el mismo `save_fpu`/`load_fpu` de 17.12.
+  - *Llamada al sistema (`sc`):* la usa `PPCSync` (desde `GXDrawDone`). Se hace lo del manejador
+    que `__OSInitSystemCall` (80205D44) copia a 0xC00 (80205D24): lee HID0 (registro de la CPU,
+    como HID2 en 17.2), pone r9 = HID0 y r10 = HID0 | 8, y vuelve.
+- **Puente GX:**
+  - Dirección de la paleta (BP 0x64): el juego pone bits altos (`2797CF`, `E797CF`). La GameCube
+    no los mira: `(tlut_src << 5) & 0x01FFFFFF` (`BPStructs.cpp:403-408` de Dolphin).
+  - **Scissor y viewport (la causa de la imagen negra).** En el hardware, el desplazamiento del
+    scissor (BP 0x59) se resta: esquina = coordenada − 2 × (campo & 0x1FF), y el SDK guarda
+    (desplazamiento + 342) / 2 (`BPMemory.h:1265-1276`, `BPFunctions.cpp:81-97`); el origen del
+    viewport también se le resta (`VertexManagerBase.cpp:698-699`). aurora sigue el convenio de su
+    propio SDK: guarda (desplazamiento − 342) / 2, extiende el signo y lo suma, y al viewport le
+    resta un 340 fijo (`lib/gx/regs.cpp`, `bp_scissor` y `xf_load_viewport`; `GXCull.cpp` y
+    `GXTransform.cpp`). Con el 171 que escribe el juego (`02ACAB`), aurora ponía el scissor 342
+    píxeles fuera y no se dibujaba nada. El puente traduce al convenio de aurora sin parchearla:
+    manda −(campo & 0x1FF) en BP 0x59 y el origen del viewport como origen − 2 × campo + 340 (y lo
+    vuelve a mandar si cambia BP 0x59). No reproduce la vuelta cada 1024 del hardware.
+  - aurora con `emulateXfb`: la imagen que se presenta es la de la copia a la XFB, como en la
+    consola. Si el juego no ha cerrado un fotograma nuevo (o con `--congelar N`), se vuelve a
+    mandar el último.
+- **Comparación con ModernGekko, sin tarjetas en ninguno de los dos** (en MG, `SlotA = 255` y
+  `SlotB = 255` en `Dolphin.ini` del directorio de usuario de referencia, en `build/`): en el
+  fotograma 600 los dos enseñan la pantalla «No Memory Card found in Slot A». El número de
+  fotograma no corresponde en todo el arranque: en el 300, ModernGekko enseña «Checking the Memory
+  Card...» y el runtime ya abre el panel de información, porque el CARD nativo responde «sin
+  tarjeta» enseguida. El juego espera ahí una pulsación del mando (M2).
+- **Medidas** (Windows, clang-cl, 65 s, 3900 fotogramas): por fotograma, 6239 escrituras en la FIFO
+  (19286 bytes), 129 dibujos y 20799 bytes para aurora; captura 0,160 ms (máx. 0,457) y traducción
+  0,050 ms (máx. 0,353). Con la captura de pantalla de por medio, la traducción llegó una vez a
+  15,7 ms. VI en un minuto: periodo medio 16,6833 ms (teórico 1001/60 = 16,6833), deriva entre
+  −0,06 y +0,42 ms (como mucho 0,0017 %), retraso de entrega medio 0,28 ms y máximo 0,71 ms.
+  Audio: 13017 bloques de 5 ms sin saltos.
 
 ### 17.6 Hitos rehechos
 

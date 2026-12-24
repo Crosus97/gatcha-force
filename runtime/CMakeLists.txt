@@ -115,9 +115,38 @@ if (GATCHA_ISO)
   endif ()
 endif ()
 
+# --- Fuente del sistema (docs/RUNTIME-NATIVO.md, 17.16) ----------------------------------
+# El juego lee la fuente ANSI de la ROM del IPL, que no está en la ISO. gatcha-fontgen (propia)
+# la genera en formato GameCube a partir de Droid Sans (Apache-2.0); la rasteriza stb_truetype
+# (MIT o dominio público). Las dos se descargan con versión y sha256 fijos:
+# packaging/THIRD-PARTY.md. La fuente y su licencia van junto al ejecutable.
+set(_dl "${CMAKE_BINARY_DIR}/_downloads")
+set(_droid_commit bfd28d000f58ed495f01bf5a3c07197413ea84bf)  # google/fonts, padre de a39a2f16
+set(_stb_commit 21866938dc8288aec83f31bb02e655a0d3847cd7)    # nothings/stb
+file(DOWNLOAD "https://raw.githubusercontent.com/google/fonts/${_droid_commit}/apache/droidsans/DroidSans.ttf"
+     "${_dl}/DroidSans.ttf"
+     EXPECTED_HASH SHA256=90f0a053d61ba5042e1c2db00e49584bc8b0d0b3e07fb1609c391b541b0ab4fa)
+file(DOWNLOAD "https://raw.githubusercontent.com/google/fonts/${_droid_commit}/apache/droidsans/LICENSE.txt"
+     "${_dl}/DroidSans-LICENSE.txt"
+     EXPECTED_HASH SHA256=cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30)
+file(DOWNLOAD "https://raw.githubusercontent.com/nothings/stb/${_stb_commit}/stb_truetype.h"
+     "${_dl}/stb/stb_truetype.h"
+     EXPECTED_HASH SHA256=428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f)
+add_executable(gatcha-fontgen tools/fontgen.cpp)
+target_include_directories(gatcha-fontgen SYSTEM PRIVATE "${_dl}/stb")
+add_custom_command(
+  OUTPUT "${CMAKE_BINARY_DIR}/font_ansi.bin" "${CMAKE_BINARY_DIR}/font_ansi-LICENSE.txt"
+  COMMAND gatcha-fontgen "${_dl}/DroidSans.ttf" "${CMAKE_BINARY_DIR}/font_ansi.bin"
+  COMMAND ${CMAKE_COMMAND} -E copy "${_dl}/DroidSans-LICENSE.txt" "${CMAKE_BINARY_DIR}/font_ansi-LICENSE.txt"
+  DEPENDS gatcha-fontgen "${_dl}/DroidSans.ttf"
+  COMMENT "Generando la fuente del sistema (Droid Sans, formato GameCube)"
+  VERBATIM)
+add_custom_target(gatcha_font ALL DEPENDS "${CMAKE_BINARY_DIR}/font_ansi.bin")
+
 # --- Ejecutable ------------------------------------------------------------------------
 add_executable(gatcha-runtime src/main.cpp)
 target_link_libraries(gatcha-runtime PRIVATE aurora::core aurora::gx aurora::main aurora::vi gxruntime_headers)
+add_dependencies(gatcha-runtime gatcha_font)
 if (GATCHA_ISO)
   target_sources(gatcha-runtime PRIVATE src/guest.cpp src/gxbridge.cpp src/sdk/format.cpp src/sdk/os.cpp src/sdk/exi.cpp src/sdk/si.cpp src/sdk/alarm.cpp src/sdk/dvd.cpp src/sdk/context.cpp src/sdk/gx.cpp src/sdk/vi.cpp
     src/sdk/audio.cpp src/sdk/table.cpp)

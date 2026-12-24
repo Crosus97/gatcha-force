@@ -27,7 +27,9 @@ prueba en la misma dirección. Método completo y reglas de descarte: `docs/RUNT
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
 para otro nombre). Las candidatas descartadas salen entre paréntesis, con el motivo.
 
-**Resultado: 161 funciones. C 138, 1 19, N 4, X 0** (24-12-2026: `OSGetFontEncode` con la prueba
+**Resultado: 162 funciones. C 139, 1 19, N 4, X 0** (24-12-2026: `__OSReadROM`, nueva en el paso 7
+porque la llama `ReadFont` al iniciar la fuente, con la prueba de lectura de la ROM del IPL, aprobada
+ese día, y traza (ver «Lectura de la ROM del IPL» más abajo); antes, `OSGetFontEncode` con la prueba
 de codificación de fuente, aprobada ese día: lee solo `ntsc_j` de VI en NTSC, guarda y devuelve 0 o 1;
 `GXSetGPMetric` y
 `GXClearGPMetric`, que llama `GXInit` y no estaban en la lista, con un bloque de orden nuevo y la
@@ -39,6 +41,29 @@ exige que GPR, CR, LR, CTR, XER, SRR0 y SRR1 salgan de r3 en las posiciones de `
 23-12-2026: `DVDInquiryAsync`, nueva en el paso 5, con firma y traza; antes, `OSInitAlarm` con la prueba de la excepción que instala; tras la prueba dinámica del 21-12-2026 era C 128, y antes, C 115, 1 29,
 N 4, X 8). `OSGetResetCode` se añadió en el paso 3, cuando el arranque llegó a ella:
 `ClearArena`, en `OSInit`, la llama en 801FEC50.
+
+## Lectura de la ROM del IPL (`__OSReadROM`, 8020562C)
+
+Prueba de hardware aprobada el 24-12-2026 (`reads_rom` en `tools/sdkmap/confirma.py`). La función
+tiene que llamar solo a funciones de EXI ya confirmadas, en este orden: `EXILock` y `EXISelect`
+con canal 0 y dispositivo 1 (ROM/RTC), un `EXIImm` de 4 bytes con la orden de dirección y un
+`EXIDma` de lectura. Formato de la orden: desplazamiento << 6 (`EXI_DeviceIPL.h:42-59` de Dolphin).
+
+La lectura de la SRAM hace la misma secuencia EXI en canal 0 y dispositivo 1, así que la prueba
+exige además que la dirección y el búfer salgan de los argumentos y no de constantes:
+
+| | `__OSReadROM` (8020562C) | Lectura de la SRAM en `__OSInitSram` (802050A4) |
+|---|---|---|
+| Orden del `EXIImm` | `r31 = r5` (8020563C); `rlwinm r0,r31,6,0,25` (8020569C), es decir, argumento r5 << 6; guardada en `20(r1)` (802056A0) y pasada a `EXIImm` | constante `0x20000100` (80205118-80205120) |
+| Búfer y longitud del `EXIDma` | `r29 = r3`, `r30 = r4` (80205644-8020564C); `EXIDma(0, r29, r30, …)` (802056D4-802056D8) | constantes: 64 bytes (80205160) |
+| `reads_rom` | la acepta | la rechaza: «EXIImm no escribe … desplazamiento << 6» y «EXIDma no lee r4 bytes en r3» |
+
+Con la secuencia común, la prueba sola no separaría las dos funciones; con la condición de los
+argumentos, solo `__OSReadROM` la pasa (comprobado con `confirma.py` sobre las dos direcciones).
+
+Traza de ModernGekko (`tools/trazasdk`, criterio en `analiza.py`): 48 llamadas desde `ReadFont`
+(80202B08), trozos de hasta 256 bytes seguidos de 0x1FCF00 a 0x1FFEFF (la fuente ANSI,
+`EXI_DeviceIPL.cpp:130` de Dolphin), todas devuelven TRUE.
 
 ## Prueba dinámica (5)
 
@@ -199,7 +224,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 6 | `VIGetRetraceCount` | 8021236C | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus) |
 | 6 | `VIGetNextField` | 80212418 | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus ¹) |
 | 6 | `VIGetCurrentLine` | 802124B4 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), firma de Dolphin, registros CC002000 CC00202C CC00202E |
-| 6 | `VISetPreRetraceCallback` | 802108F8 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), traza: 1 llamada; devuelve el callback anterior y el que registra (80254320) se ejecuta 59.91 veces por segundo (retrazado), desde 802107AC |
+| 6 | `VISetPreRetraceCallback` | 802108F8 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), traza: 1 llamada; devuelve el callback anterior y el que registra (80254320) se ejecuta 60.11 veces por segundo (retrazado), desde 802107AC |
 | 6 | `VISetPostRetraceCallback` | 8021093C | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus) |
 | 6 | `VIGetTvFormat` | 8021254C | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus ¹), firma de Dolphin |
 | 6 | `VIGetDTVStatus` | 802125B4 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), firma de Dolphin, registros CC00206E |
@@ -259,3 +284,4 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 8 | `ARGetSize` | — | N |  |
 | 8 | `ARQInit` | 80216BCC | C | orden (bloque ARRegisterDMACallback…ARQPostRequest ¹), firma de Dolphin |
 | 8 | `ARQPostRequest` | 80216C3C | C | orden (bloque ARRegisterDMACallback…ARQPostRequest), firma de Dolphin |
+| 3 | `__OSReadROM` | 8020562C | C | traza: 48 llamadas desde 80202B08; trozos de hasta 256 bytes seguidos de 1FCF00 a 1FFEFF (fuente ANSI de la ROM del IPL) y todas devuelven TRUE, lee la ROM del IPL: EXILock y EXISelect (0, 1), EXIImm de 4 bytes con desplazamiento << 6 y EXIDma de r4 bytes en r3 |

@@ -5,6 +5,9 @@
 
 #include "../guest.hpp"
 
+#include <cstdio>
+#include <cstring>
+
 namespace gatcha::sdk {
 namespace {
 
@@ -105,7 +108,27 @@ void EXIInit(Guest& g) {
   g.call(0x801FF5B0u, {g.read32(c.gpr[13] - 22800u)});
 }
 
+// BOOL __OSReadROM(void* buf, s32 length, s32 offset) — 8020562C. Lee la ROM del IPL por EXI
+// (canal 0, dispositivo 1): DCInvalidateRange del búfer, EXILock y EXISelect, EXIImm con la orden
+// offset << 6, EXIDma de length bytes a buf, EXIDeselect y EXIUnlock; TRUE si todo fue bien
+// (8020562C-8020574C). Aquí la ROM es solo la fuente ANSI generada (Guest::rom_font_ansi): cualquier
+// otra zona para el runtime.
+void OSReadROM(Guest& g) {
+  const uint32_t buf = g.cpu().gpr[3], length = g.cpu().gpr[4], offset = g.cpu().gpr[5];
+  const auto& font = g.rom_font_ansi();
+  if (offset < Guest::kRomFontAnsi || length > Guest::kRomFontAnsiSize ||
+      offset - Guest::kRomFontAnsi > Guest::kRomFontAnsiSize - length) {
+    char text[128];
+    std::snprintf(text, sizeof text, "__OSReadROM fuera de la fuente ANSI: %08X, %u bytes (no hay IPL)", offset,
+                  length);
+    g.stop(text);
+  }
+  std::memcpy(g.ptr(buf, length), font.data() + (offset - Guest::kRomFontAnsi), length);
+  g.cpu().gpr[3] = 1;
+}
+
 constexpr Native kNatives[] = {
+    {"__OSReadROM", &OSReadROM},
     {"EXIProbe", &EXIProbe}, {"EXIProbeEx", &EXIProbeEx}, {"EXIAttach", &EXIAttach},
     {"EXIGetID", &EXIGetID}, {"EXIInit", &EXIInit},
 };

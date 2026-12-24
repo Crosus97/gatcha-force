@@ -81,6 +81,10 @@ private:
   // Estado que hace falta seguir (registros de CP y BP).
   std::array<uint32_t, 256> bp_{};
   uint32_t bp_mask_ = 0xFFFFFF;
+  // Viewport de XF (0x101A-0x101F) tal como lo escribe el juego, para volver a mandarlo a aurora
+  // con el origen corregido cuando cambia el desplazamiento del scissor (BP 0x59).
+  std::array<uint32_t, 6> xf_viewport_{};
+  uint32_t xf_viewport_valid_ = 0;  // bit i: palabra 0x101A + i escrita
   uint32_t vcd_lo_ = 0, vcd_hi_ = 0;
   std::array<uint32_t, 8> vat_a_{}, vat_b_{}, vat_c_{};
   std::array<uint32_t, 16> array_base_{}, array_stride_{};
@@ -96,6 +100,9 @@ private:
   std::vector<TlutLoad> tlut_loads_;
   uint32_t copy_dest_ = 0, copy_src_size_ = 0, copy_stride_ = 0;
   std::vector<CopyDest> copy_dests_;
+
+  void emit_xf_viewport();
+  uint32_t viewport_origin_fix(unsigned word, uint32_t bits) const;
 
   // Una orden: devuelve los bytes que ocupa, o 0 si aún no está entera. `dl` = dentro de una
   // display list (no se anidan).

@@ -60,3 +60,6 @@
 802180DC __AXOutInitDSP
 80214EBC ARRegisterDMACallback
 802150CC ARInit                  C
+8020562C __OSReadROM             3
+80202B44 ReadFont                3
+8020352C OSInitFont              3

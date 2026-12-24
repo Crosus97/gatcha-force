@@ -220,6 +220,62 @@ def font_encode(text, f, size):
         bad.append('no guarda 0 y 1 en r13%+d (guarda %s)' % (cache, stores))
     return bad
 
+# Lectura de la ROM del IPL (aprobado el 24-12-2026 para __OSReadROM): la función usa solo las
+# funciones de EXI confirmadas, sobre el canal 0 y el dispositivo 1 (ROM/RTC/SRAM): EXILock(0,1),
+# EXISelect(0,1), EXIImm de 4 bytes de escritura con la orden = desplazamiento (r5) << 6 (dirección
+# de la ROM = (orden >> 6) & 0x1FFFFFF, ROM_BASE 0 y ROM_SIZE 0x200000 en HW/EXI/EXI_DeviceIPL.h de
+# Dolphin) y EXIDma de lectura de r4 bytes en r3. Cuenta como prueba de hardware.
+ROMREAD = {'__OSReadROM'}
+EXI_FN = {0x80208914: 'EXILock', 0x80208154: 'EXISelect', 0x802075EC: 'EXIImm', 0x802078E8: 'EXIDma',
+          0x802079D4: 'EXISync', 0x80208280: 'EXIDeselect', 0x80208A08: 'EXIUnlock',
+          0x80200604: 'DCInvalidateRange'}
+
+def reads_rom(text, f, size):
+    """Lista de lo que no cuadra (vacía si lee la ROM como se describe arriba)."""
+    def simm(w):
+        d = w & 0xFFFF
+        return d - 0x10000 if d & 0x8000 else d
+    reg = {3: 'buf', 4: 'len', 5: 'off'}  # qué hay en cada registro
+    regs = {}; stack = {}; calls = []; bad = []
+    for a in range(f, f + size, 4):
+        w = text.get(a, 0); op = w >> 26; rd = (w >> 21) & 31; ra = (w >> 16) & 31
+        if op == 14 and ra == 0:   regs[rd] = ('li', simm(w))                     # li
+        elif op == 14:             regs[rd] = ('sp', simm(w)) if ra == 1 else regs.get(ra) if simm(w) == 0 else None
+        elif op == 21:             # rlwinm
+            sh = (w >> 11) & 31; mb = (w >> 6) & 31; me = (w >> 1) & 31
+            regs[ra] = ('off<<6',) if regs.get(rd) == ('arg', 'off') and sh == 6 and mb == 0 and me == 25 else None
+        elif op == 36 and ra == 1: stack[simm(w)] = regs.get(rd)                  # stw r, d(r1)
+        elif op == 31 and ((w >> 1) & 0x3FF) == 444 and rd == ((w >> 11) & 31):  # mr
+            regs[ra] = regs.get(rd)
+        elif op == 31 and ((w >> 1) & 0x3FF) in (26, 444):  # cntlzw, or: otro valor
+            regs[ra] = None
+        elif op == 32:             regs[rd] = None                                # lwz
+        elif op == 18 and w & 3 == 1:
+            t = (a + ((w & 0x3FFFFFC) ^ 0x2000000) - 0x2000000) & 0xFFFFFFFF
+            calls.append((EXI_FN.get(t, '%08X' % t), [regs.get(r) for r in range(3, 8)]))
+            regs = {k: v for k, v in regs.items() if k >= 14}
+        # los argumentos se guardan en registros no volátiles al entrar
+        if op == 14 and ra in reg and simm(w) == 0 and a < f + 40:
+            regs[rd] = ('arg', reg[ra])
+    names = [c[0] for c in calls]
+    for n in names:
+        if n not in EXI_FN.values():
+            bad.append('llama a %s' % n)
+    def find(n):
+        return next((args for c, args in calls if c == n), None)
+    lk, sel, imm, dma = find('EXILock'), find('EXISelect'), find('EXIImm'), find('EXIDma')
+    if not lk or lk[:2] != [('li', 0), ('li', 1)]: bad.append('EXILock no es (0, 1)')
+    if not sel or sel[:2] != [('li', 0), ('li', 1)]: bad.append('EXISelect no es (0, 1)')
+    if not imm or imm[0] != ('li', 0) or imm[2] != ('li', 4) or imm[3] != ('li', 1) or imm[1] is None \
+            or imm[1][0] != 'sp' or stack.get(imm[1][1]) != ('off<<6',):
+        bad.append('EXIImm no escribe 4 bytes con desplazamiento << 6 en el canal 0')
+    if not dma or dma[0] != ('li', 0) or dma[1] != ('arg', 'buf') or dma[2] != ('arg', 'len') or dma[3] != ('li', 0):
+        bad.append('EXIDma no lee r4 bytes en r3 por el canal 0')
+    if names and [n for n in names if n in ('EXILock', 'EXISelect', 'EXIImm', 'EXIDma')] != \
+            ['EXILock', 'EXISelect', 'EXIImm', 'EXIDma']:
+        bad.append('orden de llamadas %s' % ' '.join(names))
+    return bad
+
 def instructions(text, f, size):
     out = set()
     for a in range(f, f + size, 4):
@@ -372,6 +428,15 @@ def main():
                                            'XER, SRR0 y SRR1 cargados de r3 en las posiciones de OSContext')
                 else:
                     print('AVISO: %s %08X no restaura un OSContext: %s' % (name, a, '; '.join(bad)), file=sys.stderr)
+        if name in ROMREAD:
+            for a in list(proofs[name]):
+                bad = reads_rom(text, a, size[a])
+                if not bad:
+                    proofs[name][a].add(3)
+                    detail[name][a].append('lee la ROM del IPL: EXILock y EXISelect (0, 1), EXIImm de 4 bytes '
+                                           'con desplazamiento << 6 y EXIDma de r4 bytes en r3')
+                else:
+                    print('AVISO: %s %08X: %s' % (name, a, '; '.join(bad)), file=sys.stderr)
         if name in FONT:
             for a in list(proofs[name]):
                 bad = font_encode(text, a, size[a])

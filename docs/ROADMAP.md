@@ -168,9 +168,13 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           manejadores; VI mínimo adelantado (`VIInit` nativa y retrazado a 59,94 Hz). El arranque
           cierra el primer fotograma. `OSGetFontEncode` confirmada con la prueba de codificación
           de fuente y nativa (ANSI). Retrazado en rejilla fija con medida de deriva. Audio mudo y
-          ARAM adelantados del paso 8 (AI, tareas del DSP sin correos, ARAM en el host). El
-          arranque se para en `__OSReadROM` (8020562C, EXI): el juego lee la fuente ANSI de la ROM
-          del IPL, que no está en la ISO. Detalle en `docs/RUNTIME-NATIVO.md`, 17.13 a 17.15.
+          ARAM adelantados del paso 8 (AI, tareas del DSP sin correos, ARAM en el host;
+          **provisional**: el mezclador irá a nivel de AX y para entonces hay que confirmar
+          `AXInit`, `__AXOutInit` y `AXRegisterCallback`). Fuente del sistema libre (Droid Sans)
+          generada al compilar y `__OSReadROM` nativa y confirmada. **Primer fotograma con
+          dibujos** (24-12-2026): el juego llega a «No Memory Card found in Slot A», igual que
+          ModernGekko sin tarjetas, y espera al mando. Detalle en `docs/RUNTIME-NATIVO.md`,
+          17.13 a 17.17.
     - [ ] Pasos 6 y 8: el resto de VI (medida del ritmo de fotogramas) y AX.
   - [ ] M1: intro con sonido (AX nativo a nivel de API).
   - [ ] M2: mandos y tarjeta.
