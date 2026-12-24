@@ -27,7 +27,9 @@ prueba en la misma dirección. Método completo y reglas de descarte: `docs/RUNT
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
 para otro nombre). Las candidatas descartadas salen entre paréntesis, con el motivo.
 
-**Resultado: 161 funciones. C 137, 1 20, N 4, X 0** (24-12-2026: `GXSetGPMetric` y
+**Resultado: 161 funciones. C 138, 1 19, N 4, X 0** (24-12-2026: `OSGetFontEncode` con la prueba
+de codificación de fuente, aprobada ese día: lee solo `ntsc_j` de VI en NTSC, guarda y devuelve 0 o 1;
+`GXSetGPMetric` y
 `GXClearGPMetric`, que llama `GXInit` y no estaban en la lista, con un bloque de orden nuevo y la
 prueba de registro exacto de `GXClearGPMetric`; `GXDrawDone`,
 `GXSetDrawDoneCallback` y `VISetPreRetraceCallback` con traza, en una tercera ejecución que traza
@@ -76,7 +78,7 @@ firma (cabeceras del SDK de aurora) y solo da la prueba si todas las llamadas lo
 **Límites de la traza.** Que una función no aparezca no prueba que no se use: el JIT de Dolphin
 puede seguir un `bl` y no pasar por el gancho (`SISetSamplingRate` no aparece, y `SIInit` la
 llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`,
-`OSGetFontEncode`, `EXIGetState`, `VISetPreRetraceCallback`, `GXDrawDone`,
+`EXIGetState`, `VISetPreRetraceCallback`, `GXDrawDone`,
 `GXSetDrawDoneCallback`, `AIRegisterDMACallback`, `DSPCheckInit`, `AXRegisterCallback`,
 `ARRegisterDMACallback`): la traza no les da prueba.
 
@@ -115,7 +117,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 3 | `__OSSyncSram` | 8020561C | 1 | orden (align.py) |
 | 3 | `OSGetResetButtonState` | 80204C94 | C | orden (align.py ¹), firma de Dolphin, registros CC003000 |
 | 3 | `OSGetResetCode` | 80204B70 | C | orden (bloque OSRegisterResetFunction…OSGetResetButtonState), registros CC003024 |
-| 3 | `OSGetFontEncode` | 80202A60 | 1 | firma de Dolphin |
+| 3 | `OSGetFontEncode` | 80202A60 | C | firma de Dolphin, lee solo el bit 1 (ntsc_j) de CC00206E si 0x800000CC es NTSC, guarda 0 o 1 en r13 y lo devuelve |
 | 3 | `DCEnable` | 802005F0 | C | orden (align.py), registros SPR1008 |
 | 3 | `DCInvalidateRange` | 80200604 | C | orden (bloque OSGetArenaHi…__OSCacheInit ¹), firma de Dolphin, instrucciones dcbi sin sc |
 | 3 | `DCFlushRange` | 80200630 | C | orden (bloque OSGetArenaHi…__OSCacheInit ¹), firma de Dolphin, instrucciones dcbf sc |

@@ -159,6 +159,67 @@ def sets_exception(text, f, size, n):
             if setter(t): return True
     return False
 
+# Codificación de la fuente (aprobado el 24-12-2026 para OSGetFontEncode): la función lee solo el
+# bit 1 de CC00206E (UVIDTVStatus.ntsc_j, HW/VideoInterface.h de Dolphin), y solo en la rama en que
+# el modo de TV de 0x800000CC es 0 (NTSC); guarda 0 o 1 en una media palabra relativa a r13 y
+# devuelve ese valor (0 y 1 = OS_FONT_ENCODE_ANSI y OS_FONT_ENCODE_SJIS, os/OSFont.h de aurora).
+# Cuenta como prueba de hardware.
+FONT = {'OSGetFontEncode'}
+
+def font_encode(text, f, size):
+    """Lista de lo que no cuadra (vacía si cumple las cuatro condiciones)."""
+    ins = [(a, text.get(a, 0)) for a in range(f, f + size, 4)]
+    def simm(w):
+        d = w & 0xFFFF
+        return d - 0x10000 if d & 0x8000 else d
+    lis = {}; bad = []
+    tv_reg = None; tv_cmp = None; tv_beq = None; vi_lis = None; vi_read = None; bit = False
+    stores = {}; li = {}; cache = None; ret = False
+    for i, (a, w) in enumerate(ins):
+        op = w >> 26; rd = (w >> 21) & 31; ra = (w >> 16) & 31
+        if op == 15 and ra == 0:                                   # lis
+            lis[rd] = (w & 0xFFFF) << 16
+            if lis[rd] == 0xCC000000: vi_lis = a
+            continue
+        if op == 32 and ra in lis and lis[ra] + simm(w) == 0x800000CC:
+            tv_reg = rd                                            # lwz rd, 0x800000CC
+        elif op == 11 and ra == tv_reg and simm(w) == 0:           # cmpwi tv, 0
+            tv_cmp = a
+        elif op == 16 and tv_cmp is not None and tv_beq is None and ((w >> 21) & 31) == 12 \
+                and ((w >> 16) & 31) == 2:                         # beq
+            tv_beq = (a, a + (simm(w) & ~3))
+        elif op == 40 and ra in lis:                               # lhz
+            ea = (lis[ra] + simm(w)) & 0xFFFFFFFF
+            if ea >> 24 == 0xCC:
+                if ea != 0xCC00206E: bad.append('lee %08X' % ea)
+                vi_read = (a, rd)
+        elif op == 21 and vi_read and ((w >> 21) & 31) == vi_read[1] and w & 1:
+            mb = (w >> 6) & 31; me = (w >> 1) & 31; sh = (w >> 11) & 31
+            bit = sh == 0 and mb == 30 and me == 30                # rlwinm. r, r, 0, 30, 30 (bit 1)
+        elif op == 14 and ra == 0:                                 # li
+            li.setdefault(rd, set()).add(simm(w))                  # una por camino, hasta el sth
+        elif op == 44 and ra == 13:                                # sth rd, D(r13)
+            stores.setdefault(simm(w), set()).update(li.pop(rd, {None}))
+        elif op == 40 and ra == 13 and rd == 3 and i + 1 < len(ins) and ins[i + 1][1] == 0x4E800020:
+            cache = simm(w); ret = True                            # lhz r3, D(r13); blr
+    if not vi_read: bad.append('no lee CC00206E')
+    elif not bit: bad.append('no se queda solo con el bit 1')
+    if tv_beq is None: bad.append('no compara 0x800000CC con 0')
+    elif vi_read and not (tv_beq[1] <= vi_read[0] and tv_beq[1] == vi_lis):
+        bad.append('la lectura de VI no depende de NTSC')
+    elif vi_read:
+        # entre el beq y la lectura solo puede haber saltos más allá de la lectura
+        for a, w in ins:
+            if tv_beq[0] < a < tv_beq[1]:
+                op = w >> 26
+                tgt = a + ((w & 0x3FFFFFC) ^ 0x2000000) - 0x2000000 if op == 18 else a + (simm(w) & ~3)
+                if op not in (16, 18) or tgt <= vi_read[0]:
+                    bad.append('rama no NTSC llega a la lectura de VI')
+    if not ret: bad.append('no devuelve una media palabra de r13')
+    elif stores.get(cache) != {0, 1}:
+        bad.append('no guarda 0 y 1 en r13%+d (guarda %s)' % (cache, stores))
+    return bad
+
 def instructions(text, f, size):
     out = set()
     for a in range(f, f + size, 4):
@@ -311,6 +372,15 @@ def main():
                                            'XER, SRR0 y SRR1 cargados de r3 en las posiciones de OSContext')
                 else:
                     print('AVISO: %s %08X no restaura un OSContext: %s' % (name, a, '; '.join(bad)), file=sys.stderr)
+        if name in FONT:
+            for a in list(proofs[name]):
+                bad = font_encode(text, a, size[a])
+                if not bad:
+                    proofs[name][a].add(3)
+                    detail[name][a].append('lee solo el bit 1 (ntsc_j) de CC00206E si 0x800000CC es NTSC, '
+                                           'guarda 0 o 1 en r13 y lo devuelve')
+                else:
+                    print('AVISO: %s %08X: %s' % (name, a, '; '.join(bad)), file=sys.stderr)
         if name in EXC:
             for a in list(proofs[name]):
                 if sets_exception(text, a, size[a], EXC[name]):

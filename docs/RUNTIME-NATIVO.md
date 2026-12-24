@@ -1447,10 +1447,38 @@ hace falta lo que el juego ve en la RAM. `VIConfigure`, `VIFlush`, `VISetNextFra
   seguro, como `__VIRetraceHandler` en la RAM: cuenta, callback previo, cambios pendientes de
   `VIFlush` (marcas y modo nuevo, sin escribir en VI), `SIRefreshSamplingRate`, callback posterior y
   `OSWakeupThread` de la cola de `VIWaitForRetrace`. La espera del SDK duerme hasta el siguiente.
-  Si el host se retrasa más de un campo, no se juntan.
+  Si el host se retrasa más de un campo, no se juntan. Cada retrazado va en una rejilla fija desde
+  el arranque (inicio + n × campo), no "última entrega + campo": los retrasos de cada espera no se
+  acumulan. Si el juego reescribe la base de tiempo (`mttb`), la rejilla se mueve con ella. El
+  informe da el retraso de entrega sobre la rejilla y la deriva (tiempo real entre la primera y la
+  última entrega menos los campos por 1001/60 ms), y repite la deriva cada 600 campos.
 - `SIRefreshSamplingRate` nativa (con la misma parte de `SISetSamplingRate` que ya hacía `SIInit`).
   Reloj de VI de 27 MHz (sin barrido progresivo). Dolphin hace de IPL con 54 MHz en NTSC: solo cambia
   el valor de sondeo de mandos de SI (`SISetXY`), que todavía no se usa.
+
+### 17.15 Audio mudo y ARAM (paso 8, adelantado; 24-12-2026)
+
+El arranque pasa por `DSPInit`, `AIInit`, `ARInit`, `ARQInit` y el inicio de AX antes del primer
+fotograma con dibujos. AX no se sustituye todavía: `AXInit` está sin localizar y `__AXOutInit`,
+`__AXOutInitDSP` y `AXRegisterCallback` tienen una sola prueba. Se sustituye por debajo, con
+funciones confirmadas de AI, DSP y ARAM (`runtime/src/sdk/audio.cpp`):
+- **AI:** `AIInit` copia del original sin los registros (los cinco tiempos que calcula con el reloj
+  del bus, los manejadores de DMA y de flujo); el estado que el original guarda en AICR y AIVR
+  (frecuencias, flujo, volúmenes) va en variables nativas. `AIStartDMA` pone en marcha la
+  interrupción de fin de bloque: cada 5 ms (640 bytes a 32 kHz, estéreo de 16 bits) con el reloj del
+  host, en rejilla fija como VI, el runtime hace lo de `__AIDHandler` (callback de
+  `AIRegisterDMACallback`, en la pila de AI si la hay). Ahí irá el mezclador nativo.
+- **DSP, sin correos:** el buzón hacia el DSP está siempre libre, nunca hay correo del DSP y lo que
+  se envía se descarta. `DSPAddTask` mete la tarea en la lista (con `__DSP_insert_task` traducida) y,
+  en vez de cargarla en el DSP, deja en el punto seguro lo que haría `__DSPHandler` con el correo de
+  tarea iniciada: estado 1 e `init_cb`. `DSPAssertTask` sobre la tarea actual la marca como
+  afirmada y, en el punto seguro, lo de `__DSPHandler` con el correo de cesión: afirmación a 0 y
+  `res_cb`. Con eso AX hace su ciclo de 5 ms (callback de AI → `DSPAssertTask` → `res_cb` → trama
+  nueva y callback del juego) sin DSP ni mezcla. Otra tarea con más prioridad para el runtime.
+- **ARAM:** 16 MiB en el host. `ARInit` deja lo mismo que el original con `__ARChecksize` sin
+  expansión (16 MiB en r13-20272, r13-20276 y 0x800000D0, expansión 0). `ARStartDMA` copia en el
+  momento y el fin llega en el punto seguro, como `__ARHandler` (callback de
+  `ARRegisterDMACallback`).
 
 ### 17.6 Hitos rehechos
 

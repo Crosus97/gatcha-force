@@ -154,7 +154,23 @@ void OSGetResetCode(Guest& g) {
   g.cpu().gpr[3] = g.read8(0x800030E2u) != 0 ? 0x80000000u : 0u;
 }
 
+// u16 OSGetFontEncode(void) — 80202A60. Con la caché (r13-22816) a 0 o 1 la devuelve
+// (80202A60-80202A68). Si no, con el modo de TV de 0x800000CC en NTSC lee el bit ntsc_j de
+// CC00206E (80202A84-80202A9C) y si no pone 0 (80202AA8); lo guarda en la caché y lo devuelve.
+// Aquí no se lee VI: ntsc_j es 0 fuera de Japón (Dolphin) y esta ISO es USA, así que 0 = ANSI
+// (OS_FONT_ENCODE_ANSI, os/OSFont.h de aurora).
+void OSGetFontEncode(Guest& g) {
+  const uint32_t cache = g.cpu().gpr[13] + uint32_t(-22816);
+  uint16_t v = g.read16(cache);
+  if (v > 1) {
+    v = 0;
+    g.write16(cache, v);
+  }
+  g.cpu().gpr[3] = v;
+}
+
 constexpr Native kNatives[] = {
+    {"OSGetFontEncode", &OSGetFontEncode},
     {"OSGetResetCode", &OSGetResetCode},
     {"__OSInitMemoryProtection", &OSInitMemoryProtection},
     {"DCEnable", &Nothing},

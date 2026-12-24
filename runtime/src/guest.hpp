@@ -108,9 +108,26 @@ public:
   bool dvd_busy() const { return !dvd_queue_.empty(); }
   bool dvd_log = true;  // una línea por lectura (para comparar con ModernGekko)
 
+  // ---- ARAM (paso 8) ----
+  // 16 MiB de ARAM en el host. ARStartDMA copia en el momento y el fin del DMA llega en el
+  // siguiente punto seguro, donde se llama al callback de ARRegisterDMACallback (r13-20280) como
+  // haría __ARHandler (80215190).
+  static constexpr uint32_t kAramSize = 16u << 20;
+  void ar_dma(uint32_t type, uint32_t main, uint32_t aram, uint32_t length);
+
+  // ---- Audio mudo (paso 8) ----
+  // AIStartDMA: desde el primero, la interrupción de DMA de AI llega cada 5 ms (640 bytes a
+  // 32 kHz en estéreo de 16 bits) con el reloj del host. Aquí irá el mezclador nativo.
+  void ai_dma_started();
+  // Tarea del DSP sin DSP: lo que haría __DSPHandler (8021C8CC) al llegar el correo de la tarea
+  // iniciada (0xDCD10000: init_cb) o el de cesión con la tarea afirmada (0xDCD10002: res_cb).
+  enum class DspEvent { kInit, kYield };
+  void dsp_event(DspEvent event, uint32_t task);
+
   // ---- VI (docs/RUNTIME-NATIVO.md 17.14) ----
   // VIInit nativa: desde aquí el runtime entrega el retrazado vertical a 59,94 Hz.
   void vi_start();
+  void report_vi_drift();
 
   // ---- Puente GX (paso 7, docs/RUNTIME-NATIVO.md 17.13) ----
   GxBridge& gx() { return gx_; }
@@ -149,6 +166,16 @@ private:
   // `handler` 0: sin llamada. `wake_queue`: OSWakeupThread de esa cola al final del manejador.
   void deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a1_is_context, uint32_t wake_queue = 0);
   void deliver_pe();
+  void deliver_ar();
+  void deliver_ai();
+  void deliver_dsp();
+  bool ai_active_ = false;
+  uint64_t ai_base_ = 0, ai_n_ = 0, ai_next_ = 0, ai_ticks_ = 0, ai_skipped_ = 0;
+  std::deque<std::pair<DspEvent, uint32_t>> dsp_events_;
+  uint64_t dsp_delivered_ = 0;
+  std::vector<uint8_t> aram_;
+  uint32_t ar_pending_ = 0;
+  uint64_t ar_dmas_ = 0, ar_bytes_ = 0;
   void deliver_retrace();
   void report_vi();
   // Ejecuta `body` como manejador de interrupción: estado interrumpido en su contexto, contexto
@@ -180,7 +207,10 @@ private:
   // Retrazado: próximo en base de tiempo; medidas con el reloj del host.
   bool vi_active_ = false;
   uint64_t vi_next_ = 0, vi_retraces_ = 0, vi_skipped_ = 0;
-  std::chrono::steady_clock::time_point vi_last_;
+  uint64_t vi_base_ = 0, vi_field_ = 0;  // retrazado n = vi_base_ + n * campo
+  std::chrono::steady_clock::time_point vi_last_, vi_first_;
+  uint64_t vi_first_field_ = 0, vi_last_field_ = 0;
+  double vi_late_sum_ = 0, vi_late_max_ = 0;
   double vi_interval_sum_ = 0, vi_interval_max_ = 0, vi_interval_min_ = 1e9;
   uint32_t spr_[1024]{};
   std::chrono::steady_clock::time_point tb_origin_;

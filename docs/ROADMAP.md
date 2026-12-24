@@ -166,9 +166,12 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [ ] Paso 7: puente GX (en curso). Captura de la FIFO, traducción de las órdenes con
           direcciones y paso a aurora con su API pública; fin de dibujo y tokens como sus
           manejadores; VI mínimo adelantado (`VIInit` nativa y retrazado a 59,94 Hz). El arranque
-          cierra el primer fotograma y se para en `OSGetFontEncode` (lee VI), llamada por
-          `CARDInit`, que tiene una sola prueba. Detalle en `docs/RUNTIME-NATIVO.md`, 17.13 y 17.14.
-    - [ ] Pasos 6 y 8: el resto de VI (medida del ritmo de fotogramas), audio mudo y ARAM.
+          cierra el primer fotograma. `OSGetFontEncode` confirmada con la prueba de codificación
+          de fuente y nativa (ANSI). Retrazado en rejilla fija con medida de deriva. Audio mudo y
+          ARAM adelantados del paso 8 (AI, tareas del DSP sin correos, ARAM en el host). El
+          arranque se para en `__OSReadROM` (8020562C, EXI): el juego lee la fuente ANSI de la ROM
+          del IPL, que no está en la ISO. Detalle en `docs/RUNTIME-NATIVO.md`, 17.13 a 17.15.
+    - [ ] Pasos 6 y 8: el resto de VI (medida del ritmo de fotogramas) y AX.
   - [ ] M1: intro con sonido (AX nativo a nivel de API).
   - [ ] M2: mandos y tarjeta.
   - [ ] M3: combate jugable.

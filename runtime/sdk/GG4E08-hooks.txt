@@ -22,6 +22,7 @@
 80200D64 OSLoadContext 4
 802013F4 OSReport 3
 80201474 OSPanic 3
+80202A60 OSGetFontEncode 3
 80203800 __OSSetInterruptHandler 3
 80203830 __OSInterruptInit 3
 80203B7C __OSMaskInterrupts 3

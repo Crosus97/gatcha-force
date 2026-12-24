@@ -382,8 +382,14 @@ uint64_t Guest::timebase_now() const {
 }
 
 void Guest::set_timebase(uint64_t value) {
+  const uint64_t before = timebase_now();
   tb_origin_ = std::chrono::steady_clock::now();
   tb_at_origin_ = value;
+  // La rejilla de VI va en ticks de la base de tiempo: se mueve con ella para no saltar campos.
+  vi_base_ += value - before;
+  vi_next_ += value - before;
+  ai_base_ += value - before;
+  ai_next_ += value - before;
 }
 
 void Guest::run() {
@@ -491,6 +497,18 @@ void Guest::service_events() {
   }
   if (!gx_.pe_events.empty()) {
     deliver_pe();
+    return;
+  }
+  if (ar_pending_) {
+    deliver_ar();
+    return;
+  }
+  if (!dsp_events_.empty()) {
+    deliver_dsp();
+    return;
+  }
+  if (ai_active_ && int64_t(timebase_now() - ai_next_) >= 0) {
+    deliver_ai();
     return;
   }
   if (vi_active_ && int64_t(timebase_now() - vi_next_) >= 0) {
@@ -640,13 +658,117 @@ void Guest::deliver_pe() {
   }
 }
 
+// ---- ARAM (paso 8) ----
+// ARStartDMA (80214F00): tipo 0 = de la RAM a ARAM, 1 = de ARAM a la RAM (r3; bit 15 del registro
+// CC005028 en 80214FA4), dirección de la RAM (r4), de ARAM (r5) y longitud (r6).
+void Guest::ar_dma(uint32_t type, uint32_t main, uint32_t aram, uint32_t length) {
+  if (aram_.empty())
+    aram_.assign(kAramSize, 0);
+  if (aram >= kAramSize || length > kAramSize - aram) {
+    char text[96];
+    std::snprintf(text, sizeof text, "ARStartDMA fuera de ARAM: %08X + %u bytes", aram, length);
+    stop(text);
+  }
+  uint8_t* mem = ptr(main, length);
+  if (type == 0)
+    std::memcpy(aram_.data() + aram, mem, length);
+  else
+    std::memcpy(mem, aram_.data() + aram, length);
+  ++ar_pending_;
+  ++ar_dmas_;
+  ar_bytes_ += length;
+}
+
+// Fin de un DMA de ARAM, como __ARHandler (80215190): quita la interrupción en el registro de
+// control del DSP (802151B0-802151BC, se quita) y llama al callback (r13-20280) en el contexto de
+// excepción (802151C0-802151F0).
+void Guest::deliver_ar() {
+  --ar_pending_;
+  deliver_interrupt(read32(ctx_.gpr[13] + uint32_t(-20280)), 0, 0, false);
+}
+
+// ---- Audio mudo (paso 8) ----
+constexpr uint64_t kAiDmaTicks = 40500000ull * 5 / 1000;  // 5 ms en ticks de la base de tiempo
+
+void Guest::ai_dma_started() {
+  if (ai_active_)
+    return;
+  ai_active_ = true;
+  ai_base_ = timebase_now();
+  ai_n_ = 1;
+  ai_next_ = ai_base_ + kAiDmaTicks;
+}
+
+// Fin de un bloque de DMA de AI, como __AIDHandler (80214BD4): quita la interrupción en el registro
+// de control del DSP (80214BD8-80214C00, se quita) y, en el contexto de excepción y si no está ya
+// dentro (r13-20324), llama al callback de AIRegisterDMACallback (r13-20340): en la pila de AI
+// (80214C80) si AIInit recibió una (r13-20336), si no directamente (80214C14-80214C58).
+// Aquí, sin salida de audio, no se mezcla nada: es donde irá el mezclador nativo.
+void Guest::deliver_ai() {
+  ++ai_ticks_;
+  ++ai_n_;
+  const uint64_t tb = timebase_now();
+  if (int64_t(tb - (ai_base_ + ai_n_ * kAiDmaTicks)) > 0) {  // el host se ha retrasado: no se juntan
+    const uint64_t n = (tb - ai_base_) / kAiDmaTicks + 1;
+    ai_skipped_ += n - ai_n_;
+    ai_n_ = n;
+  }
+  ai_next_ = ai_base_ + ai_n_ * kAiDmaTicks;
+  const uint32_t r13 = ctx_.gpr[13];
+  run_as_interrupt(
+      [&](uint32_t) {
+        const uint32_t cb = read32(r13 + uint32_t(-20340));
+        if (cb == 0 || read32(r13 + uint32_t(-20324)) != 0)
+          return;
+        write32(r13 + uint32_t(-20324), 1);
+        if (read32(r13 + uint32_t(-20336)) != 0)
+          call(0x80214C80u, {cb});
+        else
+          call(cb);
+        write32(r13 + uint32_t(-20324), 0);
+      },
+      0);
+}
+
+void Guest::dsp_event(DspEvent event, uint32_t task) { dsp_events_.emplace_back(event, task); }
+
+// Lo que hace __DSPHandler (8021C8CC) con cada correo, sin el DSP: la tarea actual es r13-19916.
+// - 0xDCD10000 (8021C978-8021C998): estado = 1 (en marcha) e init_cb (tarea+40);
+// - 0xDCD10002 con la tarea actual afirmada (r13-19936 y r13-19932 == actual, 8021C9C0-8021CA14):
+//   el correo de continuar (0xCDD10003) se quita; afirmación a 0 y res_cb (tarea+44) con la tarea.
+void Guest::deliver_dsp() {
+  const auto [event, task] = dsp_events_.front();
+  dsp_events_.pop_front();
+  ++dsp_delivered_;
+  const uint32_t r13 = ctx_.gpr[13];
+  run_as_interrupt(
+      [&](uint32_t) {
+        const uint32_t cur = read32(r13 + uint32_t(-19916));
+        if (cur != task)
+          stop("DSP: el suceso no es de la tarea actual");
+        if (event == DspEvent::kInit) {
+          write32(cur, 1);
+          if (const uint32_t cb = read32(cur + 40))
+            call(cb, {cur});
+        } else {
+          write32(r13 + uint32_t(-19932), 0);
+          write32(r13 + uint32_t(-19936), 0);
+          if (const uint32_t cb = read32(cur + 44))
+            call(cb, {cur});
+        }
+      },
+      0);
+}
+
 // ---- VI: retrazado vertical (docs/RUNTIME-NATIVO.md 17.14) ----
 // NTSC entrelazado: 59,94 campos por segundo (60/1,001), en ticks de la base de tiempo (40,5 MHz).
 constexpr uint64_t kFieldTicks = 40500000ull * 1001ull / 60000ull;  // 675675
 
 void Guest::vi_start() {
   vi_active_ = true;
-  vi_next_ = timebase_now() + kFieldTicks;
+  vi_base_ = timebase_now();
+  vi_field_ = 1;
+  vi_next_ = vi_base_ + kFieldTicks;
 }
 
 // Un retrazado, como __VIRetraceHandler (80210684) en la RAM y sin el hardware:
@@ -662,21 +784,34 @@ void Guest::vi_start() {
 // - 802108CC-802108D0: OSWakeupThread de la cola de VIWaitForRetrace (r13-20468).
 void Guest::deliver_retrace() {
   const auto host_now = std::chrono::steady_clock::now();
+  const uint64_t tb = timebase_now();
+  const double late = double(tb - vi_next_) * 1000.0 / double(kTimebaseHz);
+  vi_late_sum_ += late;
+  vi_late_max_ = std::max(vi_late_max_, late);
   if (vi_retraces_ > 0) {
     const double ms = std::chrono::duration<double, std::milli>(host_now - vi_last_).count();
     vi_interval_sum_ += ms;
     vi_interval_max_ = std::max(vi_interval_max_, ms);
     vi_interval_min_ = std::min(vi_interval_min_, ms);
+  } else {
+    vi_first_ = host_now;
+    vi_first_field_ = vi_field_;
   }
   vi_last_ = host_now;
+  vi_last_field_ = vi_field_;
   ++vi_retraces_;
-  // El siguiente, un campo después; si el host se ha retrasado más de un campo, no se juntan.
-  vi_next_ += kFieldTicks;
-  const uint64_t tb = timebase_now();
-  if (int64_t(tb - vi_next_) > 0) {
-    vi_skipped_ += (tb - vi_next_) / kFieldTicks + 1;
-    vi_next_ = tb + kFieldTicks;
+  if (vi_retraces_ % 600 == 0)
+    report_vi_drift();
+  // El siguiente se calcula desde el arranque (base + n campos), no desde esta entrega: los retrasos
+  // de cada espera no se acumulan. Si el host se ha retrasado más de un campo, los campos perdidos se
+  // saltan (no se entregan juntos) y se sigue en la misma rejilla.
+  ++vi_field_;
+  if (int64_t(tb - (vi_base_ + vi_field_ * kFieldTicks)) > 0) {
+    const uint64_t n = (tb - vi_base_) / kFieldTicks + 1;
+    vi_skipped_ += n - vi_field_;
+    vi_field_ = n;
   }
+  vi_next_ = vi_base_ + vi_field_ * kFieldTicks;
   const uint32_t r13 = ctx_.gpr[13];
   const uint32_t count = read32(r13 + uint32_t(-20476)) + 1;
   write32(r13 + uint32_t(-20476), count);
@@ -706,6 +841,10 @@ void Guest::deliver_retrace() {
 }
 
 void Guest::report_vi() {
+  if (ai_active_ || ar_dmas_ || dsp_delivered_)
+    std::printf("[audio] bloques de AI (5 ms): %" PRIu64 " (saltados por retraso del host: %" PRIu64
+                "); sucesos de la tarea del DSP: %" PRIu64 "; DMA de ARAM: %" PRIu64 " (%.1f MiB)\n",
+                ai_ticks_, ai_skipped_, dsp_delivered_, ar_dmas_, double(ar_bytes_) / (1024.0 * 1024.0));
   if (!vi_retraces_)
     return;
   const double n = double(vi_retraces_ > 1 ? vi_retraces_ - 1 : 1);
@@ -713,6 +852,21 @@ void Guest::report_vi() {
               "); intervalo medio %.3f ms (esperado %.3f), mínimo %.3f, máximo %.3f\n",
               vi_retraces_, vi_skipped_, vi_interval_sum_ / n, 1000.0 * 1.001 / 60.0, vi_interval_min_,
               vi_interval_max_);
+  std::printf("[vi] retraso de entrega sobre la rejilla: medio %.3f ms, máximo %.3f ms\n",
+              vi_late_sum_ / double(vi_retraces_), vi_late_max_);
+  report_vi_drift();
+}
+
+// Deriva: tiempo real entre la primera y la última entrega menos los campos que hay entre ellas
+// por el periodo exacto (1001/60 ms). Con la rejilla fija no debe crecer con el tiempo.
+void Guest::report_vi_drift() {
+  const double real = std::chrono::duration<double, std::milli>(vi_last_ - vi_first_).count();
+  const double fields = double(vi_last_field_ - vi_first_field_);
+  const double expected = fields * 1000.0 * 1.001 / 60.0;
+  std::printf("[vi] a los %.1f s: %.0f campos, deriva %+.3f ms (%+.4f %%), periodo medio %.4f ms\n",
+              real / 1000.0, fields, real - expected, expected > 0 ? 100.0 * (real - expected) / expected : 0.0,
+              fields > 0 ? real / fields : 0.0);
+  std::fflush(stdout);
 }
 
 void Guest::check_copy_read(uint32_t addr, uint32_t size) {
@@ -831,6 +985,11 @@ void Guest::idle_wait(uint64_t now) {
   if (vi_active_) {
     const uint64_t tb = timebase_now();
     const int64_t left = int64_t(vi_next_ - tb);
+    const auto until = std::chrono::nanoseconds(left > 0 ? int64_t(ticks_to_ms(uint64_t(left)) * 1e6) : 0);
+    wait = std::min(wait, std::chrono::duration_cast<std::chrono::steady_clock::duration>(until));
+  }
+  if (ai_active_) {
+    const int64_t left = int64_t(ai_next_ - timebase_now());
     const auto until = std::chrono::nanoseconds(left > 0 ? int64_t(ticks_to_ms(uint64_t(left)) * 1e6) : 0);
     wait = std::min(wait, std::chrono::duration_cast<std::chrono::steady_clock::duration>(until));
   }
