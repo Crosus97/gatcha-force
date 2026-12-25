@@ -787,7 +787,8 @@ mensaje de `98f77b6`).
 
 ## 17. M0 con sustitución de funciones (21-12-2026)
 
-Estado: **plan aprobado el 21-12-2026; pasos 0, 1, 2 y 3 hechos (17.5, 17.5.1, 17.7, 17.8); prueba dinámica hecha (17.9)**. Rama `runtime/m0`, que sale de `main`.
+Estado: **M0 cerrado el 25-12-2026: el juego llega al título, al menú principal y a la demo de
+combate sin ModernGekko (17.18, con los pendientes).** Rama `runtime/m0`, que sale de `main`.
 
 ### 17.1 Enfoque
 
@@ -1119,7 +1120,8 @@ En GG4E08 el FST mide 0x59 bytes (3 ficheros: `afs_data.afs`, `opening.bnr`,
 
 El mapa pasa a 156 funciones: C 115, 1 29, N 4, X 8.
 
-**Tipo de consola configurable:** `--console devkit|retail|0xVALOR` (por defecto `devkit`,
+**Tipo de consola configurable:** `--console devkit|retail|0xVALOR` (por defecto `retail`
+desde el 25-12-2026, 17.18; hasta entonces `devkit`,
 `0x10000006`). Con `retail` (3) el arranque llega a la misma parada. Al terminar el M0 se
 compara otra vez para decidir el valor por defecto.
 
@@ -1551,6 +1553,71 @@ Lo que hizo falta, en el orden en que apareció:
   15,7 ms. VI en un minuto: periodo medio 16,6833 ms (teórico 1001/60 = 16,6833), deriva entre
   −0,06 y +0,42 ms (como mucho 0,0017 %), retraso de entrega medio 0,28 ms y máximo 0,71 ms.
   Audio: 13017 bloques de 5 ms sin saltos.
+
+### 17.18 Mando mínimo y pantalla de título (25-12-2026)
+
+La pantalla «No Memory Card found in Slot A» espera al mando, así que se adelanta de M2 lo mínimo:
+`PADRead`. El resto de PAD sigue traducido y ve SI sin dispositivos.
+
+**`PADRead` (8021379C), confirmada con dos pruebas.** Orden: bloque nuevo `PADClamp`…
+`PADSetSamplingCallback` (80212A14-80214574), tamaño idéntico (940 bytes). Traza (quinta ejecución de
+ModernGekko): 400 llamadas desde 8010D4CC; deja un `PADStatus` de 12 bytes por canal con su error y
+devuelve la máscara de canales con motor. Criterio en `tools/trazasdk/analiza.py`.
+
+**Nativa** (`runtime/src/sdk/pad.cpp`). El hilo principal lee los mandos con aurora (SDL3) en cada
+vuelta de la ventana y deja una copia; `PADRead` escribe esa copia en la RAM como el original.
+Devuelve 0 (sin motor) hasta que haya vibración. No hay teclas por defecto. Pendiente de M2:
+vibración, teclado, remapeo y tarjeta.
+
+**Guion de pruebas:** `--guion N:BOTONES[:DURACIÓN],...`, contado en llamadas a `PADRead` (una por
+fotograma). `--guion 600:UP,660:A` elige «START WITHOUT SAVING» y llega al título y, sin más
+pulsaciones, al menú principal.
+
+**Caída con el hilo principal parado: arreglada.** El puente juntaba los fotogramas atrasados en uno.
+aurora copia los arrays de vértices de cada fotograma a un búfer de 8 MiB
+(`lib/gfx/resources.hpp`) y aborta si no caben; el menú gasta hasta 2,71 MiB por fotograma. Ahora, con 3
+fotogramas en cola, el hilo del juego espera al principal, y esa espera se descuenta como parada del
+host (17.10). `--prueba-parada N MS` para el hilo principal: con 2 s en el fotograma 2700 (menú), antes
+abortaba; ahora sigue. Con la entrega del fin de dibujo de más abajo, el juego espera dormido en
+`GXDrawDone` y los retrazados siguen llegando, como en la consola con la GPU ocupada. Si la
+pantalla refresca a menos de 60 Hz, el juego va a ese ritmo.
+
+**Objetos que aparecían de golpe en la demo de combate: arreglado.** Tres cambios:
+- aurora omite los dibujos cuyo shader aún se está compilando. Ahora se le pide que espere
+  (`AuroraSetDrawsBlocking`). A cambio, la primera vez que sale un efecto puede haber una pausa (hasta
+  1,27 s, medida al entrar por primera vez en la demo); los shaders quedan en caché y después el máximo
+  medido por fotograma es de 3,5 ms, salvo uno suelto de 97 ms con un shader nuevo. El registro avisa de
+  cada fotograma en que aurora pasa de 25 ms. Pendiente: evitar la pausa de la primera vez (#12).
+- El fin de dibujo se entrega al juego cuando aurora ya ha leído la RAM de ese fotograma
+  (`GxBridge::pe_ready`), no al traducirlo: antes el juego podía cambiar vértices o texturas sin copiar.
+- Si no hay fotograma nuevo no se reenvía el último (17.17 lo hacía, y volvía a leer la RAM): la ventana
+  conserva lo presentado.
+
+**`--avance N`** (solo pruebas): hasta el fotograma N, sin vsync y sin dormir; cuando el juego no tiene
+nada que hacer, su reloj salta al siguiente suceso. El fotograma 3900, poco antes de la demo de combate,
+llega a los 15,8 s en vez de a los 65 s. La demo se dibuja y corre; no se ha comparado con ModernGekko.
+
+**Comparación con ModernGekko:**
+- Imagen: la animación del logo (también el destello amarillo), el título con el copyright y el menú
+  principal se ven igual, comparando a ojo capturas de la ventana con su volcado de fotogramas.
+- Lecturas de disco: las 69 primeras son iguales (fichero, desplazamiento, tamaño y orden), hasta el
+  primer flujo ADX. Después el runtime pide los dos primeros bloques de cada flujo ADX de `poq_adx_usa.afs`, pero
+  no las continuaciones, y el resto de lecturas coincide. Causa probable, sin comprobar: con el audio
+  mudo nadie consume el flujo (M1).
+- Hilos: el informe de parada lista la cola de hilos activos (0x800000DC). Están el principal y los 4
+  de CRI (804006A0, 804009B8, 80400CD0 y 80400FE8).
+- `--console retail`: misma salida de `OSReport` que `devkit`, salvo la línea «Console Type», y las
+  mismas funciones del SDK en 900 fotogramas (sin captura). **Decisión del 25-12-2026: `retail` por
+  defecto.** Para comparar con ModernGekko, `--console devkit`.
+
+**M0 cerrado (25-12-2026). Pendientes:**
+- pausas por compilación de shaders la primera vez que sale un efecto (hasta 1,27 s medidos):
+  [#12](https://github.com/Crosus97/gatcha-force/issues/12), caché de shaders;
+- posibles fallos gráficos en la demo de combate (en una captura, un polígono azul y unas letras
+  gigantes): falta compararla con ModernGekko;
+- la música no sigue con el audio mudo: se piden los dos primeros bloques de cada flujo ADX y no las
+  continuaciones (M1; causa sin comprobar);
+- el mando solo se ha probado con guion (`--guion`), no con uno físico (M2).
 
 ### 17.6 Hitos rehechos
 

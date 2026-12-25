@@ -7,7 +7,7 @@
 //
 // Uso: gatcha-runtime [--iso <imagen>] [--console devkit|retail|0xVALOR] [--frames N]
 //   --iso     imagen del disco (por defecto, la que se usó para generar el módulo)
-//   --console tipo de consola que ve el juego (por defecto devkit, como Dolphin; retail = venta)
+//   --console tipo de consola que ve el juego (por defecto retail, la de venta; devkit, como Dolphin)
 //   --prueba-alarmas  en DVDInit, prueba de alarmas, espera y paradas del host (paso 4)
 //   --prueba-disco    en GXInit, prueba de lecturas de disco con nod (paso 5)
 //   --prueba-fpu      en GXInit, dos hilos que usan la FPU (cambio de FPU nativo, 17.12)
@@ -15,10 +15,19 @@
 //   --frames  cierra la ventana tras N fotogramas (para las pruebas)
 //   --volcado-gx DIR N  guarda en DIR la FIFO capturada y la traducida de los N primeros fotogramas
 //   --congelar N      tras presentar el fotograma N del juego deja de pedir más (para capturarlo)
+//   --guion TEXTO     pulsaciones para las pruebas: N:BOTONES[:DURACIÓN],... (N y duración en
+//                     llamadas a PADRead, una por fotograma; por ejemplo 600:A,900:START:10)
+//   --prueba-parada N MS  para el hilo principal MS milisegundos en el fotograma N del juego (como
+//                     al arrastrar la ventana)
+//   --avance N        sin esperas ni vsync hasta el fotograma N (el reloj del juego salta al
+//                     siguiente suceso); después, normal
 #include <aurora/aurora.h>
 #include <aurora/event.h>
+#include <aurora/gfx.h>
 #include <aurora/main.h>
 #include <dolphin/gx.h>
+#include <dolphin/gx/GXAurora.h>
+#include <dolphin/pad.h>
 
 #if GATCHA_HAVE_MODULE
 #include "disc.hpp"
@@ -73,17 +82,35 @@ const char* backend_name(AuroraBackend backend) {
   }
 }
 
+#if GATCHA_HAVE_MODULE
+// Mandos de aurora (SDL3) → copia que lee PADRead nativa. Solo desde el hilo principal.
+void update_pads(gatcha::Guest& guest) {
+  PADStatus status[PAD_CHANMAX];
+  PADRead(status);
+  gatcha::Guest::Pads pads;
+  for (size_t i = 0; i < pads.size(); ++i) {
+    const PADStatus& s = status[i];
+    pads[i] = {.button = s.button, .stick_x = s.stickX, .stick_y = s.stickY, .substick_x = s.substickX,
+               .substick_y = s.substickY, .trigger_l = s.triggerLeft, .trigger_r = s.triggerRight,
+               .analog_a = s.analogA, .analog_b = s.analogB, .err = s.err};
+  }
+  guest.set_pads(pads);
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
   long max_frames = -1;
 #if GATCHA_HAVE_MODULE
   std::string iso = GATCHA_DEFAULT_ISO;
-  uint32_t console_type = gatcha::Guest::kConsoleDevkit;
+  uint32_t console_type = gatcha::Guest::kConsoleRetail;
   bool alarm_test = false, idle_sleep = true, dvd_test = false, fpu_test = false;
   std::string gx_dump_dir;
   int gx_dump_frames = 0;
   long freeze_at = -1;
+  std::string pad_script;
+  long stall_at = -1, stall_ms = 0, fast_until = 0;
 #endif
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
@@ -102,6 +129,13 @@ int main(int argc, char* argv[]) {
       gx_dump_frames = std::atoi(argv[++i]);
     } else if (std::strcmp(argv[i], "--congelar") == 0 && i + 1 < argc) {
       freeze_at = std::strtol(argv[++i], nullptr, 10);
+    } else if (std::strcmp(argv[i], "--prueba-parada") == 0 && i + 2 < argc) {
+      stall_at = std::strtol(argv[++i], nullptr, 10);
+      stall_ms = std::strtol(argv[++i], nullptr, 10);
+    } else if (std::strcmp(argv[i], "--avance") == 0 && i + 1 < argc) {
+      fast_until = std::strtol(argv[++i], nullptr, 10);
+    } else if (std::strcmp(argv[i], "--guion") == 0 && i + 1 < argc) {
+      pad_script = argv[++i];
     } else if (std::strcmp(argv[i], "--sin-espera") == 0) {
       idle_sleep = false;
     } else if (std::strcmp(argv[i], "--console") == 0 && i + 1 < argc) {
@@ -132,6 +166,11 @@ int main(int argc, char* argv[]) {
     std::fprintf(stderr, "gatcha-runtime: %s\n", error.c_str());
     return 1;
   }
+  if (!guest.set_pad_script(pad_script, error)) {
+    std::fprintf(stderr, "gatcha-runtime: %s\n", error.c_str());
+    return 2;
+  }
+  guest.fast_until = fast_until > 0 ? uint64_t(fast_until) : 0;
   guest.alarm_test = alarm_test;
   guest.idle_sleep = idle_sleep;
   guest.dvd_test = dvd_test;
@@ -144,6 +183,9 @@ int main(int argc, char* argv[]) {
   config.appName = "Gatcha Force";
   config.logCallback = &log_callback;
   config.vsync = true;
+#if GATCHA_HAVE_MODULE
+  config.vsync = fast_until <= 0;
+#endif
   config.emulateXfb = true;  // el juego presenta con su copia a la XFB (GXCopyDisp)
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
   std::printf("gatcha-runtime: backend %s, ventana %ux%u\n", backend_name(info.backend), info.windowSize.width,
@@ -165,6 +207,7 @@ int main(int argc, char* argv[]) {
     }
     guest.set_rom_font_ansi(std::move(font));
   }
+  PADInit();
   std::thread cpu([] { guest.run(); });
   cpu.detach();  // Guest::run no vuelve: la parada imprime el informe y termina el proceso
 #endif
@@ -174,6 +217,8 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
   std::vector<uint8_t> game_frame;
   long game_frames = 0;
+  bool have_frame = false;
+  uint32_t pipelines_seen = 0;
 #endif
   while (!exiting) {
     const AuroraEvent* event = aurora_update();
@@ -181,27 +226,62 @@ int main(int argc, char* argv[]) {
       if (event->type == AURORA_EXIT) exiting = true;
       ++event;
     }
-    if (exiting || !aurora_begin_frame()) continue;
 #if GATCHA_HAVE_MODULE
-    // Puente GX (17.13): el siguiente fotograma del juego, ya traducido, va a la FIFO de aurora
-    // con su API pública; aurora_end_frame lo procesa y presenta su copia a la XFB. aurora empieza
-    // cada fotograma de la ventana desde cero: si el juego no ha cerrado uno nuevo (o con
-    // --congelar), se vuelve a enviar el último, como la XFB que sigue en pantalla en la consola.
-    if ((freeze_at < 0 || game_frames < freeze_at) && guest.gx().take_frame(game_frame)) {
-      if (++game_frames == freeze_at) {
-        std::printf("[gx] fotograma %ld del juego presentado: congelado\n", game_frames);
+    update_pads(guest);
+#endif
+#if GATCHA_HAVE_MODULE
+    if (exiting) continue;
+    // Puente GX (17.13): el siguiente fotograma del juego, ya traducido. Si no hay ninguno nuevo (o
+    // con --congelar) la ventana conserva el último presentado, como la XFB en la consola. No se
+    // reenvía: aurora volvería a leer de la RAM vértices y texturas que el juego ya ha cambiado.
+    constexpr auto kFrameWait = std::chrono::milliseconds(16);
+    if (!have_frame) {
+      if (freeze_at >= 0 && game_frames >= freeze_at)
+        std::this_thread::sleep_for(kFrameWait);
+      else
+        have_frame = guest.gx().take_frame(game_frame, kFrameWait);
+      if (!have_frame) {
+        if (max_frames >= 0 && ++frames >= max_frames) exiting = true;
+        continue;
+      }
+      if (game_frames + 1 == stall_at) {
+        std::printf("[prueba] hilo principal parado %ld ms en el fotograma %ld\n", stall_ms, stall_at);
         std::fflush(stdout);
+        std::this_thread::sleep_for(std::chrono::milliseconds(stall_ms));
       }
     }
+    if (!aurora_begin_frame()) continue;
+    have_frame = false;
+    if (game_frames + 1 == fast_until)
+      aurora_enable_vsync(true);
+    if (++game_frames == freeze_at) {
+      std::printf("[gx] fotograma %ld del juego presentado: congelado\n", game_frames);
+      std::fflush(stdout);
+    }
     {
+      const auto t0 = std::chrono::steady_clock::now();
+      // Sin esto, aurora omite los dibujos cuyo shader aún se está compilando y los objetos
+      // aparecen de golpe más tarde.
+      AuroraSetDrawsBlocking(true);
       const uint8_t* p = game_frame.data();
       size_t n = game_frame.size();
       for (; n >= 4; p += 4, n -= 4)
         GXCmd1u32(uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]);
       for (; n > 0; ++p, --n)
         GXCmd1u8(*p);
+      GXDrawDone();  // aurora procesa todo ya: a partir de aquí no lee la RAM del juego
+      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      guest.gx().frame_consumed(ms);
+      if (ms > 25.0) {
+        const uint32_t created = aurora_get_stats()->createdPipelines;
+        std::printf("[gx] fotograma %ld: aurora tarda %.1f ms (%u shaders nuevos desde el aviso anterior)\n",
+                    game_frames, ms, created - pipelines_seen);
+        std::fflush(stdout);
+        pipelines_seen = created;
+      }
     }
 #else
+    if (exiting || !aurora_begin_frame()) continue;
     // Fondo liso: sin módulo no hay juego que dibuje.
     GXSetCopyClear(GXColor{24, 24, 40, 255}, GX_MAX_Z24);
 #endif

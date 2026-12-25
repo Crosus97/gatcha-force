@@ -124,7 +124,7 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
       candidata a 0.0.4").
 - [ ] Hitos del runtime nativo, rehechos el 21-12-2026 (`docs/RUNTIME-NATIVO.md`, sección 17):
       sustitución de funciones del SDK, sin emular registros ni CoreTiming. Rama `runtime/m0`.
-  - [ ] **M0: título.** El juego arranca sin ModernGekko y llega a la pantalla de título dibujada
+  - [x] **M0: título (cerrado el 25-12-2026).** El juego arranca sin ModernGekko y llega a la pantalla de título dibujada
         con aurora. Sin sonido ni mandos; vale lento o con fallos gráficos. Plan aprobado el
         21-12-2026 (17.4):
     - [x] Paso 0: mapa del SDK (`docs/SDK-GG4E08.md`, generado con `tools/sdkmap/confirma.py`):
@@ -150,7 +150,7 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           `OSReport`/`OSPanic`; `OSGetResetCode` añadida al mapa (156 funciones, C 115). Tipo de
           consola configurable (`--console`). El OS imprime su cabecera y se para en `DVDInit`
           (escritura a DI `CC006000`), del paso 5. Detalle en `docs/RUNTIME-NATIVO.md`, 17.8.
-    - [ ] Al terminar el M0: probar `--console retail` y decidir el valor por defecto.
+    - [x] Tipo de consola: `retail` por defecto (25-12-2026).
     - [x] Paso 4: tiempo y alarmas nativos con el reloj del host, disparo en el punto seguro del
           bucle, espera sin CPU en el bucle de `SelectThread` (0,9 % de un núcleo frente a 100 %)
           y límite de 50 ms para paradas del host. El arranque sigue parándose en `DVDInit`.
@@ -163,7 +163,7 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [x] Cambio de FPU nativo en `OSSaveContext`/`OSLoadContext`, con `__OSFPUContext`
           coherente; `--prueba-fpu` (dos hilos, 200 vueltas) sin fallos. Espera de alta
           resolución en Windows. Detalle en `docs/RUNTIME-NATIVO.md`, 17.12 y 17.10.
-    - [ ] Paso 7: puente GX (en curso). Captura de la FIFO, traducción de las órdenes con
+    - [x] Paso 7: puente GX. Captura de la FIFO, traducción de las órdenes con
           direcciones y paso a aurora con su API pública; fin de dibujo y tokens como sus
           manejadores; VI mínimo adelantado (`VIInit` nativa y retrazado a 59,94 Hz). El arranque
           cierra el primer fotograma. `OSGetFontEncode` confirmada con la prueba de codificación
@@ -175,7 +175,19 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           dibujos** (24-12-2026): el juego llega a «No Memory Card found in Slot A», igual que
           ModernGekko sin tarjetas, y espera al mando. Detalle en `docs/RUNTIME-NATIVO.md`,
           17.13 a 17.17.
+    - [x] Mando mínimo adelantado de M2: `PADRead` confirmada y nativa sobre aurora, con guion de
+          pulsaciones. **El juego llega a la pantalla de título y al menú principal** (25-12-2026).
+          El hilo del juego espera si el principal se retrasa (antes abortaba aurora). Detalle en
+          `docs/RUNTIME-NATIVO.md`, 17.18.
     - [ ] Pasos 6 y 8: el resto de VI (medida del ritmo de fotogramas) y AX.
+  - Pendientes que deja el M0:
+    - [ ] pausas por compilación de shaders la primera vez que sale un efecto (hasta 1,27 s medidos):
+          [#12](https://github.com/Crosus97/gatcha-force/issues/12), caché de shaders;
+    - [ ] posibles fallos gráficos en la demo de combate (en una captura, un polígono azul y unas letras
+          gigantes): falta compararla con ModernGekko;
+    - [ ] la música no sigue con el audio mudo: se piden los dos primeros bloques de cada flujo ADX y no las
+          continuaciones (M1; causa sin comprobar);
+    - [ ] el mando solo se ha probado con guion (`--guion`), no con uno físico (M2).
   - [ ] M1: intro con sonido (AX nativo a nivel de API).
   - [ ] M2: mandos y tarjeta.
   - [ ] M3: combate jugable.
@@ -243,7 +255,7 @@ límite 1,219 y 1,227 (`h0`).
 3. M0 del runtime nativo (la 0.0.4 ya está publicada).
 
 **Actualización del 21-12-2026:** los puntos 1 y 2 de arriba quedan descartados (no se trabaja
-más sobre ModernGekko). El siguiente paso es el M0 de la sección 17 de
+más sobre ModernGekko). El M0 se cerró el 25-12-2026; el siguiente paso es el M1 de la sección 17 de
 `docs/RUNTIME-NATIVO.md`, en la rama `runtime/m0`.
 
 ## Fase 4: Windows

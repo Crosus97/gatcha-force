@@ -396,6 +396,7 @@ void Guest::run() {
   started_ = std::chrono::steady_clock::now();
   last_service_ = started_;
   set_timebase(0);
+  fast_ = fast_until > 0;
   std::printf("[gatcha] arranque en %08X\n", ctx_.pc);
   std::fflush(stdout);
   for (;;) {
@@ -481,6 +482,12 @@ void Guest::service_events() {
   slept_since_service_ = {};
   // Las órdenes de GX capturadas: se procesan aquí (órdenes enteras) y dejan los sucesos de PE.
   gx_.process();
+  if (fast_ && gx_.frames_closed() >= fast_until) {
+    fast_ = false;
+    std::printf("[prueba] fin del avance rápido en el fotograma %" PRIu64 ", a los %.1f s\n", gx_.frames_closed(),
+                std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count());
+    std::fflush(stdout);
+  }
 
   // Las alarmas solo saltan con las interrupciones del juego activadas (MSR[EE]):
   // OSDisableInterrupts las quita con mtmsr, así que se respetan las secciones críticas.
@@ -495,7 +502,7 @@ void Guest::service_events() {
     deliver_dvd();
     return;
   }
-  if (!gx_.pe_events.empty()) {
+  if (gx_.pe_ready()) {
     deliver_pe();
     return;
   }
@@ -884,6 +891,18 @@ void Guest::check_copy_read(uint32_t addr, uint32_t size) {
   }
 }
 
+// Hilos del SDK vivos: cola de hilos activos (0x800000DC), con los desplazamientos de OSThread.h.
+void Guest::report_threads() {
+  std::printf("  hilos del SDK activos:\n");
+  uint32_t t = read32(0x800000DCu);
+  for (int n = 0; n < 32 && ptr(t, 0x310) != nullptr; ++n) {
+    std::printf("    %08X  estado %u  suspendido %d  prioridad %d (base %d)  pila %08X  srr0 %08X\n", t,
+                read16(t + 0x2C8), int(read32(t + 0x2CC)), int(read32(t + 0x2D0)), int(read32(t + 0x2D4)),
+                read32(t + 0x304), read32(t + 0x198));
+    t = read32(t + 0x2FC);
+  }
+}
+
 void Guest::report_gx() {
   const auto& st = gx_.stats;
   std::printf("[gx] fotogramas cerrados: %" PRIu64 ", fin de dibujo: %" PRIu64 ", tokens: %" PRIu64
@@ -908,6 +927,17 @@ void Guest::report_gx() {
   std::printf("[gx] por fotograma (media de %.0f): %.0f escrituras en la FIFO, %.0f bytes, %.0f dibujos, %.0f bytes "
               "para aurora; captura %.3f ms (máx. %.3f), traducción %.3f ms (máx. %.3f)\n",
               n, w / n, b / n, d / n, ob / n, wm / n, wmax, pm / n, pmax);
+  double ab = 0, abmax = 0;
+  for (size_t i = from; i < st.size(); ++i) {
+    ab += double(st[i].array_bytes);
+    abmax = std::max(abmax, double(st[i].array_bytes));
+  }
+  std::printf("[gx] arrays de vértices por fotograma: media %.2f MiB, máximo %.2f MiB (búfer de aurora: 8 MiB); espera al hilo "
+              "principal %.1f ms en total\n",
+              ab / n / 1048576.0, abmax / 1048576.0, gx_.total_wait_ms);
+  std::printf("[gx] aurora por fotograma: media %.3f ms, máximo %.3f ms; fines de dibujo con el fotograma a medias: "
+              "%" PRIu64 "\n",
+              gx_.aurora_ms_sum / n, gx_.aurora_ms_max.load(), gx_.early_done);
 }
 
 // ---- Contextos y FPU ----
@@ -992,6 +1022,12 @@ void Guest::idle_wait(uint64_t now) {
     const int64_t left = int64_t(ai_next_ - timebase_now());
     const auto until = std::chrono::nanoseconds(left > 0 ? int64_t(ticks_to_ms(uint64_t(left)) * 1e6) : 0);
     wait = std::min(wait, std::chrono::duration_cast<std::chrono::steady_clock::duration>(until));
+  }
+  // --avance: en vez de dormir, el reloj del juego salta al siguiente suceso. Si espera a aurora
+  // (fin de dibujo pendiente), se duerme de verdad hasta su aviso.
+  if (fast_ && gx_.pe_events.empty()) {
+    tb_origin_ -= wait;
+    return;
   }
   const auto t0 = std::chrono::steady_clock::now();
 #if defined(_WIN32)
@@ -1463,6 +1499,7 @@ void Guest::stop(const std::string& reason) {
   std::printf("  %" PRIu64 " despachos en %.1f ms\n", dispatches_, ms);
   report_alarms();
   report_vi();
+  report_threads();
   report_gx();
   std::printf("  funciones del SDK enganchadas que se han llamado:\n");
   for (size_t i = 0; i < std::size(kHooks); ++i)

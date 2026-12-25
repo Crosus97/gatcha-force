@@ -1,0 +1,123 @@
+// Mandos (docs/RUNTIME-NATIVO.md, 17.18): PADRead nativa. El resto de PAD se queda traducido; ve
+// SI sin dispositivos (si.cpp) y no toca hardware.
+#include "sdk.hpp"
+
+#include "../guest.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+
+namespace gatcha {
+
+void Guest::set_pads(const Pads& pads) {
+  std::lock_guard lock(pad_mutex_);
+  pads_ = pads;
+}
+
+Guest::Pads Guest::next_pads() {
+  Pads pads;
+  {
+    std::lock_guard lock(pad_mutex_);
+    pads = pads_;
+  }
+  const uint64_t n = ++pad_reads_;
+  if (!pad_script_.empty() && pads[0].err != 0)
+    pads[0] = Pad{.err = 0};  // con guion, el puerto 0 siempre tiene mando
+  for (const PadPress& p : pad_script_) {
+    if (n == p.first) {
+      std::printf("[pad] guion: botones %04X en la lectura %llu\n", p.button, static_cast<unsigned long long>(n));
+      std::fflush(stdout);
+    }
+    if (n >= p.first && n <= p.last)
+      pads[0].button |= p.button;
+  }
+  return pads;
+}
+
+bool Guest::set_pad_script(const std::string& text, std::string& error) {
+  // Bits de PADStatus.button (pad.h).
+  static constexpr struct {
+    std::string_view name;
+    uint16_t bit;
+  } kButtons[] = {{"LEFT", 0x0001}, {"RIGHT", 0x0002}, {"DOWN", 0x0004}, {"UP", 0x0008},
+                  {"Z", 0x0010},    {"R", 0x0020},     {"L", 0x0040},    {"A", 0x0100},
+                  {"B", 0x0200},    {"X", 0x0400},     {"Y", 0x0800},    {"START", 0x1000}};
+  pad_script_.clear();
+  size_t pos = 0;
+  while (pos < text.size()) {
+    const size_t end = std::min(text.find(',', pos), text.size());
+    const std::string item = text.substr(pos, end - pos);
+    pos = end + 1;
+    const auto bad = [&] {
+      error = "--guion: se esperaba N:BOTONES[:DURACIÓN]: " + item;
+      return false;
+    };
+    char* p = nullptr;
+    const unsigned long long first = std::strtoull(item.c_str(), &p, 10);
+    if (first == 0 || *p != ':')
+      return bad();
+    const size_t names = size_t(p + 1 - item.c_str());
+    const size_t colon = std::min(item.find(':', names), item.size());
+    unsigned long long length = 6;
+    if (colon < item.size()) {
+      length = std::strtoull(item.c_str() + colon + 1, &p, 10);
+      if (length == 0 || *p != '\0')
+        return bad();
+    }
+    uint16_t button = 0;
+    for (size_t b = names; b <= colon;) {
+      const size_t e = std::min(item.find('+', b), colon);
+      const std::string_view name = std::string_view(item).substr(b, e - b);
+      const auto* found = std::find_if(std::begin(kButtons), std::end(kButtons),
+                                       [&](const auto& k) { return k.name == name; });
+      if (found == std::end(kButtons))
+        return bad();
+      button |= found->bit;
+      b = e + 1;
+    }
+    pad_script_.push_back({first, first + length - 1, button});
+  }
+  return true;
+}
+
+namespace sdk {
+namespace {
+
+// u32 PADRead(PADStatus* status) — 8021379C. Por canal, 12 bytes: botones (sin el bit 0x80,
+// 80213B08-80213B10), palancas, gatillos, analógicos y err (0x0A). Con error, los 10 primeros
+// bytes a 0 (802138B4-802138C8 y sus copias); el byte 0x0B no se toca. Devuelve la máscara de
+// canales con motor (80213A34-80213A40): 0 hasta que haya vibración (M2); el juego no la mira
+// (8010D4D0 pisa r3).
+void PADRead(Guest& g) {
+  auto& c = g.cpu();
+  const uint32_t status = c.gpr[3];
+  const Guest::Pads pads = g.next_pads();
+  for (uint32_t i = 0; i < 4; ++i) {
+    const Guest::Pad p = pads[i].err == 0 ? pads[i] : Guest::Pad{.err = pads[i].err};
+    const uint32_t a = status + i * 12u;
+    g.write16(a, uint16_t(p.button & ~0x0080u));
+    g.write8(a + 2, uint8_t(p.stick_x));
+    g.write8(a + 3, uint8_t(p.stick_y));
+    g.write8(a + 4, uint8_t(p.substick_x));
+    g.write8(a + 5, uint8_t(p.substick_y));
+    g.write8(a + 6, p.trigger_l);
+    g.write8(a + 7, p.trigger_r);
+    g.write8(a + 8, p.analog_a);
+    g.write8(a + 9, p.analog_b);
+    g.write8(a + 10, uint8_t(p.err));
+  }
+  c.gpr[3] = 0;
+}
+
+constexpr Native kNatives[] = {
+    {"PADRead", &PADRead},
+};
+
+}  // namespace
+
+std::span<const Native> pad_natives() { return kNatives; }
+
+}  // namespace sdk
+}  // namespace gatcha

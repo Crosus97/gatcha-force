@@ -11,6 +11,7 @@
 #include "core/cpu.h"
 #include "gxbridge.hpp"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -136,6 +137,23 @@ public:
   void vi_start();
   void report_vi_drift();
 
+  // ---- Mandos (docs/RUNTIME-NATIVO.md 17.18) ----
+  // Lo que lee PADRead (8021379C). El hilo principal lo deja con set_pads en cada vuelta de la
+  // ventana (SDL y aurora solo se tocan ahí) y PADRead nativa se lleva una copia.
+  struct Pad {
+    uint16_t button = 0;
+    int8_t stick_x = 0, stick_y = 0, substick_x = 0, substick_y = 0;
+    uint8_t trigger_l = 0, trigger_r = 0, analog_a = 0, analog_b = 0;
+    int8_t err = -1;  // PAD_ERR_NO_CONTROLLER
+  };
+  using Pads = std::array<Pad, 4>;
+  void set_pads(const Pads& pads);
+  // Estado para una llamada a PADRead: el del mando, más las pulsaciones del guion.
+  Pads next_pads();
+  // Guion de pruebas: "N:BOTONES[:DURACIÓN],..." con N = número de llamada a PADRead (una por
+  // fotograma del juego), botones unidos con + y duración en llamadas (6 por defecto).
+  bool set_pad_script(const std::string& text, std::string& error);
+
   // ---- Puente GX (paso 7, docs/RUNTIME-NATIVO.md 17.13) ----
   GxBridge& gx() { return gx_; }
   // DCInvalidateRange: si cae sobre el destino de una copia de EFB a textura, la CPU va a leer
@@ -144,6 +162,7 @@ public:
 
   // Opciones de prueba (main.cpp): sin dormir en la espera, y prueba de alarmas.
   bool idle_sleep = true;
+  uint64_t fast_until = 0;  // --avance: sin esperas hasta ese fotograma
   bool alarm_test = false;
   bool dvd_test = false;
   bool fpu_test = false;
@@ -194,6 +213,7 @@ private:
   template <typename F>
   void run_as_interrupt(F&& body, uint32_t wake_queue);
   void report_gx();
+  void report_threads();
   void idle_wait(uint64_t now);
   void run_alarm_test();
   void run_dvd_test();
@@ -226,6 +246,7 @@ private:
   uint32_t spr_[1024]{};
   std::chrono::steady_clock::time_point tb_origin_;
   uint64_t tb_at_origin_ = 0;
+  bool fast_ = false;  // solo pruebas (--avance)
 
   struct Alarm {
     uint32_t alarm, handler;
@@ -269,6 +290,15 @@ private:
   std::deque<DvdRequest> dvd_queue_;
   const Disc* disc_ = nullptr;
   uint64_t dvd_reads_ = 0, dvd_bytes_ = 0;
+
+  struct PadPress {
+    uint64_t first, last;
+    uint16_t button;
+  };
+  std::mutex pad_mutex_;
+  Pads pads_{};
+  std::vector<PadPress> pad_script_;
+  uint64_t pad_reads_ = 0;
 
   uint64_t dispatches_ = 0;
   std::chrono::steady_clock::time_point started_;

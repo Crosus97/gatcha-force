@@ -63,3 +63,5 @@
 8020562C __OSReadROM             3
 80202B44 ReadFont                3
 8020352C OSInitFont              3
+# Mando (M2, adelantado para pasar de la pantalla de la tarjeta)
+8021379C PADRead

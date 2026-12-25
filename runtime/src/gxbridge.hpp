@@ -16,6 +16,9 @@
 
 #include <array>
 #include <chrono>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <deque>
 #include <mutex>
@@ -39,11 +42,19 @@ public:
   struct PeEvent {
     bool draw_done;
     uint16_t token;
+    uint64_t frame;  // fotogramas cerrados antes del suceso
   };
   std::deque<PeEvent> pe_events;
+  // El primero se puede entregar: aurora ya ha leído de la RAM los fotogramas anteriores. Antes, el
+  // juego podría cambiar vértices o texturas que aún no se han copiado.
+  bool pe_ready() const { return !pe_events.empty() && consumed_.load(std::memory_order_acquire) >= pe_events.front().frame; }
+  uint64_t early_done = 0;  // fines de dibujo con dibujos del fotograma sin cerrar
 
   // Hilo principal: saca el siguiente fotograma completo (órdenes para aurora).
-  bool take_frame(std::vector<uint8_t>& out);
+  // Espera como mucho `wait`.
+  bool take_frame(std::vector<uint8_t>& out, std::chrono::milliseconds wait);
+  // Hilo principal: aurora ya ha leído la RAM del último fotograma sacado (`ms`, lo que ha tardado).
+  void frame_consumed(double ms);
   size_t frames_queued();
 
   // Destinos de copias de EFB a textura en la RAM (para avisar si la CPU los lee).
@@ -56,10 +67,13 @@ public:
   // Medidas por fotograma.
   struct FrameStats {
     uint64_t writes = 0, bytes = 0, out_bytes = 0, draws = 0;
+    uint64_t array_bytes = 0;  // arrays de vértices que aurora copia a su búfer de 8 MiB
     double write_ms = 0, process_ms = 0;
   };
   std::vector<FrameStats> stats;  // un elemento por fotograma cerrado
   uint64_t frames_closed() const { return closed_; }
+  std::atomic<double> aurora_ms_sum{0}, aurora_ms_max{0};  // proceso de aurora por fotograma
+  double total_wait_ms = 0;  // espera del juego al hilo principal con la cola llena
 
   // Volcado de las primeras FIFO (capturada y traducida) a un directorio, para revisarlas.
   std::string dump_dir;
@@ -73,7 +87,11 @@ private:
   size_t in_pos_ = 0;
   // Fotograma en curso (traducido) y fotogramas completos.
   std::vector<uint8_t> out_, raw_frame_;
+  static constexpr size_t kMaxQueued = 3;
   std::mutex frames_mutex_;
+  std::condition_variable frames_cv_, ready_cv_;
+  std::atomic<uint64_t> consumed_{0};
+  double waited_ms_ = 0;
   std::deque<std::vector<uint8_t>> frames_;
   uint64_t closed_ = 0;
   FrameStats cur_;
@@ -90,6 +108,7 @@ private:
   std::array<uint32_t, 16> array_base_{}, array_stride_{};
   std::array<uint32_t, 16> array_sent_size_{};  // tamaño ya enviado a aurora para esa base
   std::array<bool, 16> array_sent_{};
+  std::array<uint64_t, 16> array_counted_{};  // último fotograma (+1) que lo cuenta en array_bytes
   std::array<uint32_t, 8> tex_image0_{}, tex_image3_{}, tex_tlut_{}, tex_mode0_{}, tex_mode1_{};
   std::array<bool, 8> tex_dirty_{};
   uint32_t tlut_load_addr_ = 0;

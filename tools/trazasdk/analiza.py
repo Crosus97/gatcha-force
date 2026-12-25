@@ -284,6 +284,26 @@ def main():
         ok('SISetCommand', A, 'traza: %d llamadas con canal 0-3 y orden 0x%06X (0x40 = CMD_DIRECT '
            'del mando de GameCube en Dolphin)' % (len(calls), calls[0].a[1]))
 
+    # u32 PADRead(PADStatus status[4]) (pad.h: PADStatus de 12 bytes, err en 0x0A): cada canal
+    # queda con un error de PAD (0, -1, -2 o -3) y, si no es 0, con sus 10 primeros bytes a 0. El
+    # resultado es una máscara de canales con motor (PAD_CHAN0_BIT >> canal), solo de canales con
+    # mando. ModernGekko tiene un mando estándar en el puerto 0 y nada en los otros tres.
+    A = 0x8021379C; calls = [e for e in by[A] if e.rms is not None]; good = 0; leidas = 0
+    for e in calls:
+        st = e.mem.get('Re3')
+        if not st or e.ret & 0x0FFFFFFF:
+            continue
+        errs = [struct.unpack('b', st[c * 12 + 10:c * 12 + 11])[0] for c in range(4)]
+        good += (all(x in (0, -1, -2, -3) for x in errs)
+                 and all(x == 0 or st[c * 12:c * 12 + 10] == bytes(10) for c, x in enumerate(errs))
+                 and all(errs[c] in (0, -3) for c in range(4) if e.ret & (0x80000000 >> c)))
+        leidas += errs == [0, -1, -1, -1] and e.ret == 0x80000000
+    if calls and good == len(calls) and leidas > len(calls) // 2:
+        ok('PADRead', A, 'traza: %d llamadas desde %s; deja un PADStatus por canal con su error de PAD y '
+           'devuelve la máscara de canales con motor; en %d, mando en el puerto 0 (err 0, máscara '
+           '80000000) y ninguno en los demás (err -1)' % (
+               len(calls), ', '.join(sorted({'%08X' % (e.lr - 4) for e in calls})), leidas))
+
     print('\n'.join(out))
     if '--resumen' in sys.argv:
         for a in sorted(counts):

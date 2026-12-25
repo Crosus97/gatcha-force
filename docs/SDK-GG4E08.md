@@ -27,7 +27,8 @@ prueba en la misma dirección. Método completo y reglas de descarte: `docs/RUNT
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
 para otro nombre). Las candidatas descartadas salen entre paréntesis, con el motivo.
 
-**Resultado: 162 funciones. C 139, 1 19, N 4, X 0** (24-12-2026: `__OSReadROM`, nueva en el paso 7
+**Resultado: 163 funciones. C 140, 1 19, N 4, X 0** (25-12-2026: `PADRead`, nueva, con un bloque de orden nuevo
+y traza; 24-12-2026: `__OSReadROM`, nueva en el paso 7
 porque la llama `ReadFont` al iniciar la fuente, con la prueba de lectura de la ROM del IPL, aprobada
 ese día, y traza (ver «Lectura de la ROM del IPL» más abajo); antes, `OSGetFontEncode` con la prueba
 de codificación de fuente, aprobada ese día: lee solo `ntsc_j` de VI en NTSC, guarda y devuelve 0 o 1;
@@ -285,3 +286,4 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 8 | `ARQInit` | 80216BCC | C | orden (bloque ARRegisterDMACallback…ARQPostRequest ¹), firma de Dolphin |
 | 8 | `ARQPostRequest` | 80216C3C | C | orden (bloque ARRegisterDMACallback…ARQPostRequest), firma de Dolphin |
 | 3 | `__OSReadROM` | 8020562C | C | traza: 48 llamadas desde 80202B08; trozos de hasta 256 bytes seguidos de 1FCF00 a 1FFEFF (fuente ANSI de la ROM del IPL) y todas devuelven TRUE, lee la ROM del IPL: EXILock y EXISelect (0, 1), EXIImm de 4 bytes con desplazamiento << 6 y EXIDma de r4 bytes en r3 |
+| 6 | `PADRead` | 8021379C | C | orden (bloque PADClamp…PADSetSamplingCallback), traza: 400 llamadas desde 8010D4CC; deja un PADStatus por canal con su error de PAD y devuelve la máscara de canales con motor; en 399, mando en el puerto 0 (err 0, máscara 80000000) y ninguno en los demás (err -1) |

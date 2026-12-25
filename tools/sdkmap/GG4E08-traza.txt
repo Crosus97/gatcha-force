@@ -13,3 +13,4 @@ __OSSetInterruptHandler 80203800 traza: 19 llamadas; cada una devuelve el maneja
 __OSUnlockSramEx 802055F8 traza: 12 llamadas, cada una tras un __OSLockSramEx que devolvió la SRAM, con commit 0/1, y devuelve TRUE
 OSCreateAlarm 801FF628 traza: 202 llamadas dejan handler y tag a 0; 200 de esas alarmas llegan después a OSSetAlarm
 SISetCommand 8020A0D8 traza: 1 llamadas con canal 0-3 y orden 0x400300 (0x40 = CMD_DIRECT del mando de GameCube en Dolphin)
+PADRead 8021379C traza: 400 llamadas desde 8010D4CC; deja un PADStatus por canal con su error de PAD y devuelve la máscara de canales con motor; en 399, mando en el puerto 0 (err 0, máscara 80000000) y ninguno en los demás (err -1)

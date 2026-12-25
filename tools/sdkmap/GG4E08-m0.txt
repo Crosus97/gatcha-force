@@ -164,3 +164,4 @@
 8 ARQInit
 8 ARQPostRequest
 3 __OSReadROM
+6 PADRead

@@ -15,6 +15,7 @@
 #include <dolphin/gx/GXCommandList.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cinttypes>
 #include <cstdio>
 #include <cstring>
@@ -115,7 +116,10 @@ void GxBridge::process() {
     in_.erase(in_.begin(), in_.begin() + ptrdiff_t(in_pos_));
     in_pos_ = 0;
   }
-  cur_.process_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  // Sin la espera al hilo principal (close_frame), que se mide aparte.
+  cur_.process_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() - waited_ms_;
+  total_wait_ms += waited_ms_;
+  waited_ms_ = 0;
 }
 
 void GxBridge::fail(const std::string& why, const uint8_t* p, size_t avail) {
@@ -231,8 +235,14 @@ void GxBridge::before_draw(const uint8_t* p, unsigned vat, unsigned count) {
 }
 
 void GxBridge::send_array(unsigned idx, uint32_t size) {
-  if (array_sent_[idx] && array_sent_size_[idx] >= size)
+  if (array_sent_[idx] && array_sent_size_[idx] >= size) {
+    // aurora lo vuelve a copiar la primera vez que se usa en cada fotograma.
+    if (array_counted_[idx] != closed_ + 1) {
+      array_counted_[idx] = closed_ + 1;
+      cur_.array_bytes += array_sent_size_[idx];
+    }
     return;
+  }
   const uint32_t phys = array_base_[idx] & 0x03FFFFFFu;
   if (phys >= kMem1Size)
     g_.stop("puente GX: array " + std::to_string(idx) + " fuera de MEM1");
@@ -244,6 +254,8 @@ void GxBridge::send_array(unsigned idx, uint32_t size) {
   emit_u8(0);  // big-endian
   array_sent_[idx] = true;
   array_sent_size_[idx] = size;
+  array_counted_[idx] = closed_ + 1;
+  cur_.array_bytes += size;
 }
 
 void GxBridge::send_textures() {
@@ -435,13 +447,15 @@ size_t GxBridge::command(const uint8_t* p, size_t avail, bool dl) {
     bp_mask_ = 0xFFFFFF;
     bp_[reg] = v;
     if (reg == 0x45) {  // fin de dibujo (BPMEM_SETDRAWDONE)
-      pe_events.push_back({true, 0});
+      pe_events.push_back({true, 0, closed_});
+      if (cur_.draws != 0)
+        ++early_done;
       return 5;
     }
     if (reg == 0x47)  // token sin interrupción (BPMEM_PE_TOKEN_ID)
       return 5;
     if (reg == 0x48) {  // token con interrupción (BPMEM_PE_TOKEN_INT_ID)
-      pe_events.push_back({false, uint16_t(v)});
+      pe_events.push_back({false, uint16_t(v), closed_});
       return 5;
     }
     if (reg == 0x59) {
@@ -558,22 +572,34 @@ void GxBridge::close_frame() {
   }
   raw_frame_.clear();
   ++closed_;
-  std::lock_guard lock{frames_mutex_};
-  // Si el hilo principal se retrasa, el fotograma se junta con el último en cola: no se puede
-  // tirar ninguno, porque cambian registros que valen para los siguientes.
-  if (frames_.size() >= 3)
-    frames_.back().insert(frames_.back().end(), out_.begin(), out_.end());
-  else
-    frames_.push_back(std::move(out_));
+  // Si el hilo principal se retrasa, el juego espera, como con una GPU ocupada. No se puede tirar
+  // ningún fotograma (cambian registros que valen para los siguientes) ni juntar varios en uno:
+  // sus arrays de vértices desbordan el búfer de 8 MiB de aurora, que aborta. Guest::service_events
+  // descuenta la espera como parada del host (17.10).
+  const auto wait_start = std::chrono::steady_clock::now();
+  std::unique_lock lock{frames_mutex_};
+  while (frames_.size() >= kMaxQueued && !g_.stop_requested.load(std::memory_order_relaxed))
+    frames_cv_.wait_for(lock, std::chrono::milliseconds(20));
+  waited_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wait_start).count();
+  frames_.push_back(std::move(out_));
   out_.clear();
+  ready_cv_.notify_one();
 }
 
-bool GxBridge::take_frame(std::vector<uint8_t>& out) {
-  std::lock_guard lock{frames_mutex_};
-  if (frames_.empty())
+void GxBridge::frame_consumed(double ms) {
+  aurora_ms_sum = aurora_ms_sum + ms;
+  aurora_ms_max = std::max(aurora_ms_max.load(), ms);
+  consumed_.fetch_add(1, std::memory_order_release);
+  g_.wake();
+}
+
+bool GxBridge::take_frame(std::vector<uint8_t>& out, std::chrono::milliseconds wait) {
+  std::unique_lock lock{frames_mutex_};
+  if (!ready_cv_.wait_for(lock, wait, [this] { return !frames_.empty(); }))
     return false;
   out = std::move(frames_.front());
   frames_.pop_front();
+  frames_cv_.notify_one();
   return true;
 }
 
