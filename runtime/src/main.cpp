@@ -18,6 +18,7 @@
 //   --guion TEXTO     pulsaciones para las pruebas: N:BOTONES[:DURACIÓN],... (N y duración en
 //                     llamadas a PADRead, una por fotograma; por ejemplo 600:A,900:START:10)
 //   --semilla N       fija el azar del juego, para repetir la misma demo
+//   --tiempos FICHERO guarda en CSV el reparto del tiempo de cada fotograma del juego
 //   --sin-sonido      no abre la tarjeta de sonido
 //   --volcado-audio FICHERO  guarda lo que se envía a la tarjeta (s16 estéreo, 32 kHz)
 //   --prueba-parada N MS  para el hilo principal MS milisegundos en el fotograma N del juego (como
@@ -115,7 +116,7 @@ int main(int argc, char* argv[]) {
   std::string pad_script;
   uint16_t seed = 0;
   bool sound = true;
-  std::string sound_dump;
+  std::string sound_dump, times_path;
   long stall_at = -1, stall_ms = 0, fast_until = 0;
 #endif
   for (int i = 1; i < argc; ++i) {
@@ -146,6 +147,8 @@ int main(int argc, char* argv[]) {
       sound = false;
     } else if (std::strcmp(argv[i], "--volcado-audio") == 0 && i + 1 < argc) {
       sound_dump = argv[++i];
+    } else if (std::strcmp(argv[i], "--tiempos") == 0 && i + 1 < argc) {
+      times_path = argv[++i];
     } else if (std::strcmp(argv[i], "--semilla") == 0 && i + 1 < argc) {
       seed = uint16_t(std::strtoul(argv[++i], nullptr, 0));
     } else if (std::strcmp(argv[i], "--sin-espera") == 0) {
@@ -185,6 +188,8 @@ int main(int argc, char* argv[]) {
   guest.fast_until = fast_until > 0 ? uint64_t(fast_until) : 0;
   guest.alarm_test = alarm_test;
   guest.test_seed = seed;
+  if (!times_path.empty() && !guest.time_frames_to(times_path))
+    std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", times_path.c_str());
   guest.idle_sleep = idle_sleep;
   guest.dvd_test = dvd_test;
   guest.fpu_test = fpu_test;

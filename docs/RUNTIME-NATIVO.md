@@ -1702,10 +1702,24 @@ tirados, 0 ciclos saltados; colchón de 38,0 a 48,6 ms (media 40,9); ajuste máx
 
 **Sonido enviado frente a ModernGekko** (`tools/axprueba/sonido.cpp`, trozos de 2 s): parecido 1,0000 en
 la música del menú y en el vídeo. En el título y la demo baja a 0,4-1,0, porque los efectos no caen en el
-mismo punto de la música: las cargas duran distinto y nuestra demo pierde fotogramas (abajo).
+mismo punto de la música: las cargas duran distinto y esa ejecución perdió fotogramas (abajo).
 
-**Pendiente (rendimiento, no sonido):** en la demo el juego pierde fotogramas, unos 50 en los primeros
-bloques de música medidos sin nada más corriendo; la música sigue a su ritmo. Sin analizar.
+**Fotogramas perdidos en la demo, medidos (`--tiempos`, 26-12-2026).** Las pérdidas de unos 50
+fotogramas que se vieron al comparar el sonido se midieron con otros procesos cargando el PC. Con la
+máquina libre casi no hay:
+
+| Ejecución | Fotogramas | Perdidos | Tiempo ocupado por fotograma (media, p95) |
+|---|---|---|---|
+| Demo, semilla 0x1234 | 2.250 | 7 | 10,1 y 11,4 ms |
+| Demo, semilla 0x5A71 | 1.566 | 4 | 10,2 y 11,7 ms |
+| Demo 0x1234 con una carga de fondo de CPU | 1.495 | 24 | 10,3 y 12,0 ms |
+
+- Sin carga, el desfase entre música y juego se queda fijo durante la demo; con carga, crece.
+- De los 16,7 ms de un fotograma, el hilo del juego usa unos 10: 2,0 en el puente GX, 0,25 en AX y el
+  resto, en código traducido y el resto del runtime. No espera nunca a la ventana.
+- Los perdidos sin carga son picos sueltos, casi todos de 15 a 35 ms de ocupado y uno de 53 ms. Causa
+  sin identificar.
+- El margen en este PC es de unos 6 ms. Falta medirlo en la Deck (M4).
 
 ### 17.6 Hitos rehechos
 

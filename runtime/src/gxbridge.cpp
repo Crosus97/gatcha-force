@@ -94,7 +94,9 @@ void GxBridge::write(uint64_t value, unsigned size) {
     in_.push_back(uint8_t(value >> s));
   ++cur_.writes;
   cur_.bytes += size;
-  cur_.write_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+  cur_.write_ms += ms;
+  busy_ms += ms;
 }
 
 void GxBridge::process() {
@@ -117,7 +119,9 @@ void GxBridge::process() {
     in_pos_ = 0;
   }
   // Sin la espera al hilo principal (close_frame), que se mide aparte.
-  cur_.process_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() - waited_ms_;
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() - waited_ms_;
+  cur_.process_ms += ms;
+  busy_ms += ms;
   total_wait_ms += waited_ms_;
   waited_ms_ = 0;
 }

@@ -197,7 +197,9 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
           introducción, sin entrar en el bucle de 80279D20 (17.20).
     - [x] Salida con SDL3: colchón de 40 ms, ajuste de ±0,2 % y recuperación de ciclos (17.21).
     - [x] Prueba de oído en el PC, por el usuario: suena bien (26-12-2026).
-    - [ ] La demo de combate pierde fotogramas (el sonido no): medir y buscar la causa.
+    - [x] Fotogramas perdidos en la demo, medidos (17.21): era sobre todo carga de fondo en el PC. Sin
+          ella, 7 de 2.250 y 4 de 1.566.
+    - [ ] Picos sueltos de 15 a 53 ms en la demo (causa sin identificar) y medida en la Deck (M4).
     - [ ] **Antes de la primera release del runtime nativo:** canales auxiliares, Dolby y retardo entre
           oídos hacen hoy que el runtime se pare (vale para desarrollo). Tiene que pasar a ser un aviso en
           el registro, y el juego sigue sonando sin ese efecto.

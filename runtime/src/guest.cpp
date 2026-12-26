@@ -511,7 +511,9 @@ void Guest::service_events() {
     return;
   }
   if (!dsp_events_.empty()) {
-    deliver_dsp();
+    const auto t0 = std::chrono::steady_clock::now();
+    deliver_dsp();  // aquí corre el ciclo de AX entero
+    ax_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     return;
   }
   if (ai_active_ && int64_t(timebase_now() - ai_next_) >= 0) {

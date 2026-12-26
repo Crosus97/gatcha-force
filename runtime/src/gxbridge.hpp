@@ -73,6 +73,7 @@ public:
   std::vector<FrameStats> stats;  // un elemento por fotograma cerrado
   uint64_t frames_closed() const { return closed_; }
   std::atomic<double> aurora_ms_sum{0}, aurora_ms_max{0};  // proceso de aurora por fotograma
+  double busy_ms = 0;  // captura y traducción, acumulado (--tiempos)
   double total_wait_ms = 0;  // espera del juego al hilo principal con la cola llena
 
   // Volcado de las primeras FIFO (capturada y traducida) a un directorio, para revisarlas.

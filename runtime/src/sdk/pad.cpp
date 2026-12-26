@@ -16,6 +16,28 @@ void Guest::set_pads(const Pads& pads) {
   pads_ = pads;
 }
 
+bool Guest::time_frames_to(const std::string& path) {
+  times_.open(path);
+  times_ << "lectura,ms,campos,ocupado,dormido,gx,espera_ventana,ax,ciclos_ax,lecturas_disco\n";
+  return times_.is_open();
+}
+
+void Guest::frame_mark() {
+  if (!times_.is_open())
+    return;
+  using Ms = std::chrono::duration<double, std::milli>;
+  const FrameTimes now{std::chrono::steady_clock::now(), slept_total_, vi_retraces_, dsp_delivered_, dvd_reads_,
+                       gx_.busy_ms, gx_.total_wait_ms, ax_ms_};
+  if (mark_.at.time_since_epoch().count() != 0) {
+    const double total = Ms(now.at - mark_.at).count(), slept = Ms(now.slept - mark_.slept).count();
+    const double wait = now.wait_ms - mark_.wait_ms;
+    times_ << pad_reads_ << ',' << total << ',' << now.field - mark_.field << ',' << total - slept - wait << ','
+           << slept << ',' << now.gx_ms - mark_.gx_ms << ',' << wait << ',' << now.ax_ms - mark_.ax_ms << ','
+           << now.ax - mark_.ax << ',' << now.dvd - mark_.dvd << '\n';
+  }
+  mark_ = now;
+}
+
 Guest::Pads Guest::next_pads() {
   Pads pads;
   {
@@ -23,6 +45,7 @@ Guest::Pads Guest::next_pads() {
     pads = pads_;
   }
   const uint64_t n = ++pad_reads_;
+  frame_mark();
   if (test_seed != 0)
     write16(0x804360C6u, test_seed);
   if (!pad_script_.empty() && pads[0].err != 0)

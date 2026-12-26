@@ -19,6 +19,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <fstream>
 #include <initializer_list>
 #include <mutex>
 #include <string>
@@ -166,6 +167,9 @@ public:
   // Semilla del azar del juego (u16 en 804360C6), escrita en cada lectura del mando: con el mismo
   // guion sale la misma demo que en la referencia (tools/axprueba). 0 = sin tocar.
   uint16_t test_seed = 0;
+  // --tiempos: una línea por fotograma del juego (de un PADRead al siguiente).
+  bool time_frames_to(const std::string& path);
+  void frame_mark();
 
   // ---- Puente GX (paso 7, docs/RUNTIME-NATIVO.md 17.13) ----
   GxBridge& gx() { return gx_; }
@@ -313,6 +317,14 @@ private:
   std::mutex pad_mutex_;
   Pads pads_{};
   std::vector<PadPress> pad_script_;
+  std::ofstream times_;
+  struct FrameTimes {
+    std::chrono::steady_clock::time_point at;
+    std::chrono::steady_clock::duration slept{};
+    uint64_t field = 0, ax = 0, dvd = 0;
+    double gx_ms = 0, wait_ms = 0, ax_ms = 0;
+  } mark_;
+  double ax_ms_ = 0;
   uint64_t pad_reads_ = 0;
 
   uint64_t dispatches_ = 0;
