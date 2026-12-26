@@ -206,6 +206,9 @@ int main(int argc, char* argv[]) {
 #endif
   config.emulateXfb = true;  // el juego presenta con su copia a la XFB (GXCopyDisp)
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
+  // Imagen 4:3 con bandas en pantallas de otra proporción. Hay que pedirlo: aurora declara FIT por
+  // defecto, pero el ajuste que lo aplica arranca apagado y la imagen se estira.
+  AuroraSetViewportPolicy(AURORA_VIEWPORT_FIT);
   std::printf("gatcha-runtime: backend %s, ventana %ux%u\n", backend_name(info.backend), info.windowSize.width,
               info.windowSize.height);
   std::fflush(stdout);
@@ -293,6 +296,7 @@ int main(int argc, char* argv[]) {
         GXCmd1u8(*p);
       GXDrawDone();  // aurora procesa todo ya: a partir de aquí no lee la RAM del juego
       const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      guest.gx().pipelines = aurora_get_stats()->createdPipelines;
       guest.gx().frame_consumed(ms);
       if (ms > 25.0) {
         const uint32_t created = aurora_get_stats()->createdPipelines;

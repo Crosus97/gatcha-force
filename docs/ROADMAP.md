@@ -199,7 +199,10 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [x] Prueba de oído en el PC, por el usuario: suena bien (26-12-2026).
     - [x] Fotogramas perdidos en la demo, medidos (17.21): era sobre todo carga de fondo en el PC. Sin
           ella, 7 de 2.250 y 4 de 1.566.
-    - [ ] Picos sueltos de 15 a 53 ms en la demo (causa sin identificar) y medida en la Deck (M4).
+    - [x] Primera medida en la Deck (17.22): menú a 60, combate a 30.
+    - [ ] Combate a 60 en la Deck: no esperar a aurora (unos 2,9 ms) y bajar el código del juego.
+    - [ ] Picos fijos de la demo (lecturas 4161, 4374 y 5313): son CPU del juego, no disco ni shaders.
+    - [ ] Primera aparición de cada shader: paradas de hasta 1,7 s en la Deck (#12).
     - [ ] **Antes de la primera release del runtime nativo:** canales auxiliares, Dolby y retardo entre
           oídos hacen hoy que el runtime se pare (vale para desarrollo). Tiene que pasar a ser un aviso en
           el registro, y el juego sigue sonando sin ese efecto.

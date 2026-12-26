@@ -88,15 +88,13 @@ void GxBridge::emit_aurora(uint16_t sub) {
   emit_u16(sub);
 }
 
+// Sin medir el tiempo: son decenas de miles de escrituras por fotograma y mirar el reloj en cada una
+// costaba unos 4 ms por fotograma en la Deck (docs/RUNTIME-NATIVO.md, 17.22).
 void GxBridge::write(uint64_t value, unsigned size) {
-  const auto t0 = std::chrono::steady_clock::now();
   for (int s = int(size) * 8 - 8; s >= 0; s -= 8)
     in_.push_back(uint8_t(value >> s));
   ++cur_.writes;
   cur_.bytes += size;
-  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
-  cur_.write_ms += ms;
-  busy_ms += ms;
 }
 
 void GxBridge::process() {

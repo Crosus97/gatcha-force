@@ -553,9 +553,11 @@ void Guest::deliver_dvd() {
   const bool from_disc = data.empty();
   std::string error;
   if (from_disc) {
+    const auto t0 = std::chrono::steady_clock::now();
     data.resize(r.length);
     if (!disc_ || !disc_->read(r.offset, data, error))
       stop("lectura de disco fallida: " + error);
+    dvd_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   }
   uint8_t* dst = ptr(r.addr, r.length);
   if (!dst) {
@@ -935,21 +937,19 @@ void Guest::report_gx() {
     return;
   // Sin el primero (arranque: carga de estado y display lists) si hay más.
   const size_t from = st.size() > 1 ? 1 : 0;
-  double w = 0, b = 0, ob = 0, wm = 0, pm = 0, d = 0, wmax = 0, pmax = 0;
+  double w = 0, b = 0, ob = 0, pm = 0, d = 0, pmax = 0;
   for (size_t i = from; i < st.size(); ++i) {
     w += double(st[i].writes);
     b += double(st[i].bytes);
     ob += double(st[i].out_bytes);
     d += double(st[i].draws);
-    wm += st[i].write_ms;
     pm += st[i].process_ms;
-    wmax = std::max(wmax, st[i].write_ms);
     pmax = std::max(pmax, st[i].process_ms);
   }
   const double n = double(st.size() - from);
   std::printf("[gx] por fotograma (media de %.0f): %.0f escrituras en la FIFO, %.0f bytes, %.0f dibujos, %.0f bytes "
-              "para aurora; captura %.3f ms (máx. %.3f), traducción %.3f ms (máx. %.3f)\n",
-              n, w / n, b / n, d / n, ob / n, wm / n, wmax, pm / n, pmax);
+              "para aurora; traducción %.3f ms (máx. %.3f)\n",
+              n, w / n, b / n, d / n, ob / n, pm / n, pmax);
   double ab = 0, abmax = 0;
   for (size_t i = from; i < st.size(); ++i) {
     ab += double(st[i].array_bytes);

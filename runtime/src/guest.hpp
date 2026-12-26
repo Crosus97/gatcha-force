@@ -322,9 +322,10 @@ private:
     std::chrono::steady_clock::time_point at;
     std::chrono::steady_clock::duration slept{};
     uint64_t field = 0, ax = 0, dvd = 0;
-    double gx_ms = 0, wait_ms = 0, ax_ms = 0;
+    double gx_ms = 0, wait_ms = 0, ax_ms = 0, dvd_ms = 0, cpu_ms = 0, aurora_ms = 0;
+    uint32_t pipelines = 0;
   } mark_;
-  double ax_ms_ = 0;
+  double ax_ms_ = 0, dvd_ms_ = 0;
   uint64_t pad_reads_ = 0;
 
   uint64_t dispatches_ = 0;

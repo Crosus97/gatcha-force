@@ -9,7 +9,32 @@
 #include <cstdlib>
 #include <string_view>
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#else
+#include <time.h>
+#endif
+
 namespace gatcha {
+
+// CPU gastada por este hilo. Si en un fotograma es mucho menor que el tiempo ocupado, el sistema
+// tenía el hilo parado (otro programa, una espera) y no era trabajo del juego. En Windows solo
+// avanza a saltos de unos 15,6 ms.
+static double thread_cpu_ms() {
+#ifdef _WIN32
+  FILETIME created, exited, kernel, user;
+  if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user))
+    return 0;
+  const auto ticks = [](const FILETIME& t) { return double(uint64_t(t.dwHighDateTime) << 32 | t.dwLowDateTime); };
+  return (ticks(kernel) + ticks(user)) / 1e4;
+#else
+  timespec t{};
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+  return double(t.tv_sec) * 1e3 + double(t.tv_nsec) / 1e6;
+#endif
+}
 
 void Guest::set_pads(const Pads& pads) {
   std::lock_guard lock(pad_mutex_);
@@ -18,7 +43,7 @@ void Guest::set_pads(const Pads& pads) {
 
 bool Guest::time_frames_to(const std::string& path) {
   times_.open(path);
-  times_ << "lectura,ms,campos,ocupado,dormido,gx,espera_ventana,ax,ciclos_ax,lecturas_disco\n";
+  times_ << "lectura,ms,campos,ocupado,dormido,gx,espera_ventana,ax,ciclos_ax,lecturas_disco,ms_disco,cpu_hilo,aurora,shaders\n";
   return times_.is_open();
 }
 
@@ -27,13 +52,16 @@ void Guest::frame_mark() {
     return;
   using Ms = std::chrono::duration<double, std::milli>;
   const FrameTimes now{std::chrono::steady_clock::now(), slept_total_, vi_retraces_, dsp_delivered_, dvd_reads_,
-                       gx_.busy_ms, gx_.total_wait_ms, ax_ms_};
+                       gx_.busy_ms, gx_.total_wait_ms, ax_ms_, dvd_ms_, thread_cpu_ms(),
+                       gx_.aurora_ms_sum, gx_.pipelines};
   if (mark_.at.time_since_epoch().count() != 0) {
     const double total = Ms(now.at - mark_.at).count(), slept = Ms(now.slept - mark_.slept).count();
     const double wait = now.wait_ms - mark_.wait_ms;
     times_ << pad_reads_ << ',' << total << ',' << now.field - mark_.field << ',' << total - slept - wait << ','
            << slept << ',' << now.gx_ms - mark_.gx_ms << ',' << wait << ',' << now.ax_ms - mark_.ax_ms << ','
-           << now.ax - mark_.ax << ',' << now.dvd - mark_.dvd << '\n';
+           << now.ax - mark_.ax << ',' << now.dvd - mark_.dvd << ',' << now.dvd_ms - mark_.dvd_ms << ','
+           << now.cpu_ms - mark_.cpu_ms << ',' << now.aurora_ms - mark_.aurora_ms << ','
+           << now.pipelines - mark_.pipelines << '\n';
   }
   mark_ = now;
 }

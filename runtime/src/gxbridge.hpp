@@ -68,12 +68,13 @@ public:
   struct FrameStats {
     uint64_t writes = 0, bytes = 0, out_bytes = 0, draws = 0;
     uint64_t array_bytes = 0;  // arrays de vértices que aurora copia a su búfer de 8 MiB
-    double write_ms = 0, process_ms = 0;
+    double process_ms = 0;
   };
   std::vector<FrameStats> stats;  // un elemento por fotograma cerrado
   uint64_t frames_closed() const { return closed_; }
   std::atomic<double> aurora_ms_sum{0}, aurora_ms_max{0};  // proceso de aurora por fotograma
-  double busy_ms = 0;  // captura y traducción, acumulado (--tiempos)
+  std::atomic<uint32_t> pipelines{0};  // shaders creados por aurora, acumulado (--tiempos)
+  double busy_ms = 0;  // traducción de las órdenes, acumulado (--tiempos)
   double total_wait_ms = 0;  // espera del juego al hilo principal con la cola llena
 
   // Volcado de las primeras FIFO (capturada y traducida) a un directorio, para revisarlas.

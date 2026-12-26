@@ -1721,6 +1721,31 @@ máquina libre casi no hay:
   sin identificar.
 - El margen en este PC es de unos 6 ms. Falta medirlo en la Deck (M4).
 
+### 17.22 Primera prueba en la Steam Deck (26-12-2026)
+
+El binario de WSL (Ubuntu 24.04, gcc) corre tal cual en SteamOS 3.9.10. Deck LCD, enchufada, modo
+escritorio, Vulkan. Demo con semilla 0x1234 y `--tiempos`; mismas 990 lecturas del mando (4400-5389):
+
+| Ejecución | Trabajo del hilo del juego (media, p95) | De ello GX / AX | FPS |
+|---|---|---|---|
+| gcc, como en `b1a8c26` | 20,8 y 23,1 ms | 3,5 / 0,75 | 29,9 |
+| Módulo con clang 23 `-O2` | 21,8 y 24,3 ms | — | ~30 |
+| clang y 3 hilos de relleno (la CPU sube a 3,3 GHz) | 19,2 y 24,8 ms | — | ~31 |
+| gcc, sin mirar el reloj en `GxBridge::write` | 17,2 y 19,4 ms | 1,25 / 0,77 | 29,9 |
+
+- **El menú va a 60; el combate, a 30.** El límite no es 16,7 ms de trabajo, sino unos 13,7: el fin de
+  dibujo se entrega cuando aurora ha terminado de leer el fotograma (unos 2,9 ms) y el juego lo espera.
+  Si la suma pasa de un campo, el fotograma dura dos. Por eso bajar 3,6 ms no cambia los FPS.
+- **Reloj:** `GxBridge::write` lo miraba dos veces por escritura en la FIFO, solo para una estadística.
+  Quitado.
+- **Frecuencia:** con uno o dos hilos cargados la CPU se queda en 2,42 GHz (3 W, 38 °C); con tres sube a
+  3,5. ModernGekko (`h0`, doble núcleo, sin límite) da ese mismo día 1,185, a 3,07 GHz de media.
+- **Picos.** Shaders: solo la primera vez (hasta 1,7 s); con la caché hecha, ninguno. Disco: 2 ms como
+  mucho por fotograma. Quedan tres fijos, todo CPU del hilo del juego: lecturas 4161 (35 ms) y 4374
+  (47 ms), al cambiar de escena, y 5313 (107 ms; 53 en el PC). Sin investigar qué código es.
+- **Proporción:** la imagen se estiraba a 16:10 porque aurora arranca con el ajuste FIT apagado; se pide
+  con `AuroraSetViewportPolicy`.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |
