@@ -23,6 +23,8 @@ Guest::Pads Guest::next_pads() {
     pads = pads_;
   }
   const uint64_t n = ++pad_reads_;
+  if (test_seed != 0)
+    write16(0x804360C6u, test_seed);
   if (!pad_script_.empty() && pads[0].err != 0)
     pads[0] = Pad{.err = 0};  // con guion, el puerto 0 siempre tiene mando
   for (const PadPress& p : pad_script_) {

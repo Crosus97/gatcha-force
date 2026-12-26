@@ -568,8 +568,9 @@ void Guest::deliver_dvd() {
   if (dvd_log && !from_disc)
     std::printf("[dvd] orden %u, %u bytes a %08X\n", read32(r.block + kDvdCommand), r.length, r.addr);
   else if (dvd_log)
-    std::printf("[dvd] %s +0x%" PRIX64 ", %u bytes a %08X\n", disc_->name_at(r.offset).c_str(),
-                r.offset - disc_->file_start(r.offset), r.length, r.addr);
+    std::printf("[dvd] %s +0x%" PRIX64 ", %u bytes a %08X (lectura %" PRIu64 " del mando)\n",
+                disc_->name_at(r.offset).c_str(), r.offset - disc_->file_start(r.offset), r.length, r.addr,
+                pad_reads_);
   write32(r.block + kDvdTransferredSize, r.length);
   write32(r.block + kDvdState, kDvdStateEnd);
   if (r.callback)
@@ -717,16 +718,26 @@ void Guest::ai_dma_started() {
 // dentro (r13-20324), llama al callback de AIRegisterDMACallback (r13-20340): en la pila de AI
 // (80214C80) si AIInit recibió una (r13-20336), si no directamente (80214C14-80214C58).
 // Aquí, sin salida de audio, no se mezcla nada: es donde irá el mezclador nativo.
+//
+// Si el host se retrasa, los ciclos atrasados se entregan seguidos: cada uno son 5 ms de sonido que la
+// tarjeta va a pedir igual. Más allá de kAiMaxLate se dan por perdidos.
 void Guest::deliver_ai() {
+  constexpr uint64_t kAiMaxLate = 10;  // ciclos: 50 ms, algo más que el colchón de salida
   ++ai_ticks_;
   ++ai_n_;
-  const uint64_t tb = timebase_now();
-  if (int64_t(tb - (ai_base_ + ai_n_ * kAiDmaTicks)) > 0) {  // el host se ha retrasado: no se juntan
-    const uint64_t n = (tb - ai_base_) / kAiDmaTicks + 1;
-    ai_skipped_ += n - ai_n_;
-    ai_n_ = n;
+  const uint64_t due = (timebase_now() - ai_base_) / kAiDmaTicks;  // último ciclo ya vencido
+  if (due >= ai_n_) {
+    ++ai_late_;
+    if (due - ai_n_ >= kAiMaxLate) {
+      ai_skipped_ += due + 1 - ai_n_;
+      ai_n_ = due + 1;
+    }
   }
   ai_next_ = ai_base_ + ai_n_ * kAiDmaTicks;
+  // El DMA empieza ahora con el bloque que dejó programado AIInitDMA.
+  if (ai_dma_len_ == AudioOut::kBlockFrames * 4 && !fast_)
+    if (const uint8_t* block = ptr(ai_dma_addr_, ai_dma_len_))
+      audio_out_.push(block);
   const uint32_t r13 = ctx_.gpr[13];
   run_as_interrupt(
       [&](uint32_t) {
@@ -855,11 +866,13 @@ void Guest::deliver_retrace() {
 
 void Guest::report_vi() {
   if (ai_active_ || ar_dmas_ || dsp_delivered_)
-    std::printf("[audio] bloques de AI (5 ms): %" PRIu64 " (saltados por retraso del host: %" PRIu64
-                "); sucesos de la tarea del DSP: %" PRIu64 "; DMA de ARAM: %" PRIu64 " (%.1f MiB)\n",
-                ai_ticks_, ai_skipped_, dsp_delivered_, ar_dmas_, double(ar_bytes_) / (1024.0 * 1024.0));
-  if (ai_active_)
+    std::printf("[audio] bloques de AI (5 ms): %" PRIu64 " (entregados con retraso: %" PRIu64
+                ", saltados: %" PRIu64 "); sucesos de la tarea del DSP: %" PRIu64 "; DMA de ARAM: %" PRIu64 " (%.1f MiB)\n",
+                ai_ticks_, ai_late_, ai_skipped_, dsp_delivered_, ar_dmas_, double(ar_bytes_) / (1024.0 * 1024.0));
+  if (ai_active_) {
     sdk::report_audio();
+    audio_out_.report();
+  }
   if (!vi_retraces_)
     return;
   const double n = double(vi_retraces_ > 1 ? vi_retraces_ - 1 : 1);
@@ -1417,6 +1430,8 @@ void Guest::dispatch_once() {
   }
   if (!gatcha_module_call(&ctx_, ctx_.pc))
     stop("no hay código traducido en pc");
+  if (ctx_.pc == 0x80279D20u)  // CRI se queda aquí para siempre (80279D20: b 80279D20)
+    stop("ADX: la posición de una voz se ha salido de su búfer (bucle de 80279D20)");
   if (ctx_.exception == PPC_EXC_FP_UNAVAILABLE) {
     fpu_unavailable();
     return;

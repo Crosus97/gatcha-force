@@ -1618,7 +1618,7 @@ llega a los 15,8 s en vez de a los 65 s. La demo se dibuja y corre; no se ha com
   error medio de 1/255 o menos). ModernGekko dibuja esos dos efectos igual: son del juego;
 - la música no sigue con el audio mudo: se piden los dos primeros bloques de cada flujo ADX y no las
   continuaciones. Causa: CRI lee la posición de su voz (80279CE4) y solo repone lo consumido; sin
-  mezcla no avanzaba. Con el mezclador vuelve a pedirlas (17.19); falta comparar las lecturas (M1);
+  mezcla no avanzaba. Con el mezclador, resuelto (17.20);
 - el mando solo se ha probado con guion (`--guion`), no con uno físico (M2).
 
 ### 17.19 Mezclador de AX (M1; 26-12-2026)
@@ -1666,6 +1666,46 @@ cada mezcla; las mismas entradas pasan por `mixer.cpp` y se compara todo.
 usan AX en modo 0 con las mismas órdenes; cambia el reparto de volumen que calcula MIX. El código
 acepta además Dolby Surround (AX 1) y Pro Logic II (AX 2) en 800ED4C4, pero sus dos únicos llamantes
 (8008BD90 y 800FF848) solo pasan 0 o 1. Dolby no hace falta.
+
+### 17.20 Música ADX (M1; 26-12-2026)
+
+Con el mezclador, CRI vuelve a pedir las continuaciones sin código propio. Lecturas de disco comparadas
+con ModernGekko (`tools/axprueba/lecturas.py`: fichero, desplazamiento, bytes y dirección), con el mismo
+guion y la misma semilla:
+
+| Recorrido | Lecturas | Resultado |
+|---|---|---|
+| Título, menú y demo entera | música 89, datos 97 | iguales, en el mismo orden dentro de cada fichero |
+| Menú y STORY hasta el vídeo | música 18 | iguales |
+| Vídeo de introducción (`op.sfd`) | 85 nuestras | mismos bytes seguidos, sin huecos ni repeticiones, al mismo ritmo; el tamaño de cada lectura cambia porque rellena el hueco libre del búfer |
+
+- Entre ficheros, 9 o 10 lecturas del título se intercalan en otro orden: aquí el disco es más rápido.
+- El juego pregunta por la tarjeta (`No Memory Card found in Slot A`) y ModernGekko tiene una, así que
+  las pantallas van unas 371 lecturas del mando más tarde. Se quitará con la tarjeta (M2).
+- **Bucle de 80279D20:** no ha entrado en ninguna ejecución. Si entrase, el runtime para y lo dice.
+- `op.sfd` va dentro de `poq_adx_usa.afs` y sale al empezar STORY. En reposo (200 s) el juego solo
+  repite título, menú y demo.
+
+### 17.21 Salida de sonido con SDL3 (M1; 26-12-2026)
+
+`runtime/src/audio_out.cpp`. En cada interrupción de AI, el hilo del juego deja en un `SDL_AudioStream`
+el bloque que programó `AIInitDMA`; el hilo de audio de SDL lo consume y convierte de 32 kHz a la tarjeta.
+- **Colchón:** 40 ms. Si la cola se vacía se cuenta un corte y se rehace; por encima de 160 ms se tiran
+  bloques.
+- **Reloj de la tarjeta:** la velocidad se ajusta según la media del colchón, como mucho ±0,2 %.
+- **Retrasos del PC:** los ciclos de 5 ms atrasados se entregan seguidos, hasta 10 (50 ms); antes se
+  saltaban.
+- Sin tarjeta de sonido, el juego sigue mudo. Para pruebas: `--sin-sonido` y `--volcado-audio FICHERO`.
+
+**Medido** en Windows (WASAPI, 44,1 kHz, 97 s hasta el final de la demo): 19.431 bloques, 0 cortes, 0
+tirados, 0 ciclos saltados; colchón de 38,0 a 48,6 ms (media 40,9); ajuste máximo +0,011 %.
+
+**Sonido enviado frente a ModernGekko** (`tools/axprueba/sonido.cpp`, trozos de 2 s): parecido 1,0000 en
+la música del menú y en el vídeo. En el título y la demo baja a 0,4-1,0, porque los efectos no caen en el
+mismo punto de la música: las cargas duran distinto y nuestra demo pierde fotogramas (abajo).
+
+**Pendiente (rendimiento, no sonido):** en la demo el juego pierde fotogramas, unos 50 en los primeros
+bloques de música medidos sin nada más corriendo; la música sigue a su ritmo. Sin analizar.
 
 ### 17.6 Hitos rehechos
 

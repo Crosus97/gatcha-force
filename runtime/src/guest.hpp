@@ -8,6 +8,7 @@
 //   acceso a hardware (17.1).
 #pragma once
 
+#include "audio_out.hpp"
 #include "ax/mixer.hpp"
 #include "core/cpu.h"
 #include "gxbridge.hpp"
@@ -130,6 +131,12 @@ public:
   void ai_dma_started();
   // Tarea del DSP sin DSP: lo que haría __DSPHandler (8021C8CC) al llegar el correo de la tarea
   // iniciada (0xDCD10000: init_cb) o el de cesión con la tarea afirmada (0xDCD10002: res_cb).
+  // AIInitDMA: bloque que el DMA empieza a reproducir en la siguiente interrupción.
+  void ai_set_dma(uint32_t addr, uint32_t length) {
+    ai_dma_addr_ = addr;
+    ai_dma_len_ = length;
+  }
+  AudioOut& audio_out() { return audio_out_; }
   // Memoria que lee y escribe el mezclador de AX.
   ax::Memory ax_memory();
   enum class DspEvent { kInit, kYield };
@@ -156,6 +163,9 @@ public:
   // Guion de pruebas: "N:BOTONES[:DURACIÓN],..." con N = número de llamada a PADRead (una por
   // fotograma del juego), botones unidos con + y duración en llamadas (6 por defecto).
   bool set_pad_script(const std::string& text, std::string& error);
+  // Semilla del azar del juego (u16 en 804360C6), escrita en cada lectura del mando: con el mismo
+  // guion sale la misma demo que en la referencia (tools/axprueba). 0 = sin tocar.
+  uint16_t test_seed = 0;
 
   // ---- Puente GX (paso 7, docs/RUNTIME-NATIVO.md 17.13) ----
   GxBridge& gx() { return gx_; }
@@ -202,7 +212,9 @@ private:
   void deliver_ai();
   void deliver_dsp();
   bool ai_active_ = false;
-  uint64_t ai_base_ = 0, ai_n_ = 0, ai_next_ = 0, ai_ticks_ = 0, ai_skipped_ = 0;
+  uint64_t ai_base_ = 0, ai_n_ = 0, ai_next_ = 0, ai_ticks_ = 0, ai_skipped_ = 0, ai_late_ = 0;
+  uint32_t ai_dma_addr_ = 0, ai_dma_len_ = 0;
+  AudioOut audio_out_;
   std::deque<std::pair<DspEvent, uint32_t>> dsp_events_;
   uint64_t dsp_delivered_ = 0;
   std::vector<uint8_t> aram_;

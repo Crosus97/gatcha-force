@@ -11,7 +11,7 @@
 //   C dir len bytes    memoria del juego después de mezclar
 //   X orden            orden de la lista que la prueba no reproduce
 // Variables: AXP_SALIDA (orden de shell que recibe la grabación), SEMILLA (rand del juego),
-// AXP_FORZAR=1 (activa en las voces lo que el juego no usa: filtro, rampas, envolvente y cambios).
+// AXP_GUION (pulsaciones, abajo), AXP_FORZAR=1 (activa en las voces lo que el juego no usa: filtro, rampas, envolvente y cambios).
 #include "moderngekko/mod_abi.h"
 
 #include <stdio.h>
@@ -37,14 +37,28 @@ static void bloque(char t, uint32_t a, uint32_t n, uint32_t desde) {
   fputc(t, o); fwrite(&a, 4, 1, o); fwrite(&n, 4, 1, o); fwrite(P(desde), 1, n, o);
 }
 
-// Mando con guion: arriba y A en el menú para entrar en la demo, con la semilla fijada.
+// Mando con guion, "lectura:botones" (botones de PADStatus en hexadecimal, seis lecturas cada uno), y
+// la semilla fijada. Por defecto, arriba y A, como en las pruebas del runtime.
+static const char* guion = "600:8,660:100";
+static unsigned botones(unsigned n) {
+  unsigned b = 0;
+  for (const char* p = guion; p && *p;) {
+    char* q;
+    const unsigned long l = strtoul(p, &q, 10);
+    if (*q != ':') break;
+    const unsigned long v = strtoul(q + 1, &q, 16);
+    if (n >= l && n < l + 6) b |= (unsigned)v;
+    p = *q == ',' ? q + 1 : 0;
+  }
+  return b;
+}
 static void pad_entra(CPUState* s) { padp = s->gpr[3]; }
 static void pad_sale(CPUState* s) {
   if (!padp) return;
   S = s; ++npad;
   uint8_t* q = P(padp);
   memset(q, 0, 11);
-  const unsigned b = npad >= 600 && npad < 606 ? 8u : npad >= 660 && npad < 666 ? 0x100u : 0u;
+  const unsigned b = botones(npad);
   q[0] = (uint8_t)(b >> 8); q[1] = (uint8_t)b;
   if (semilla) w16(0x804360C6u, semilla);
   s->gpr[3] = 0; padp = 0;
@@ -54,6 +68,25 @@ static void pad_sale(CPUState* s) {
 static void aram(CPUState* s) {  // ARStartDMA(tipo, dirección RAM, dirección ARAM, bytes); 0 = a ARAM
   S = s;
   if (s->gpr[3] == 0) bloque('A', s->gpr[5], s->gpr[6], s->gpr[4]);
+}
+
+// Lecturas de disco, a stderr: DVDReadAsyncPrio(DVDFileInfo, dirección, bytes, desplazamiento). El
+// fichero sale de la FST en RAM con DVDFileInfo.startAddr (0x30). Se anota a la vuelta: el gancho de
+// entrada puede saltar más de una vez por llamada.
+static uint32_t dvd[4];
+static void dvd_entra(CPUState* s) { memcpy(dvd, &s->gpr[3], sizeof dvd); }
+static void dvd_sale(CPUState* s) {
+  if (!dvd[0]) return;
+  S = s;
+  const uint32_t ini = r32(dvd[0] + 0x30), fst = r32(0x80000038u), n = r32(fst + 8);
+  const char* nombre = "?";
+  for (uint32_t i = 1; i < n; ++i) {
+    const uint32_t e = fst + i * 12;
+    if (P(e)[0] == 0 && r32(e + 4) == ini) nombre = (const char*)P(fst + n * 12 + (r32(e) & 0xFFFFFFu));
+  }
+  fprintf(stderr, "[dvd] %s +0x%X, %u bytes a %08X (lectura %u del mando)\n", nombre, dvd[3], dvd[2], dvd[1], npad);
+  fflush(stderr);
+  dvd[0] = 0;
 }
 
 static void fuerza(uint32_t v, unsigned n) {
@@ -128,23 +161,26 @@ static void correo_sale(CPUState* s) {
   bloque('C', PB_BASE, PB_SIZE * PB_NUM, PB_BASE);
 }
 
-static ModernGekkoModHook h[5];
+static ModernGekkoModHook h[7];
 static void carga(const ModernGekkoModHostApi* a) {
   (void)a;
   const char *c = getenv("AXP_SALIDA"), *e = getenv("SEMILLA");
   o = popen(c ? c : "cat > axprueba.bin", "w");
   semilla = e ? (unsigned)strtoul(e, 0, 0) : 0;
   forzar = getenv("AXP_FORZAR") != 0;
+  if (getenv("AXP_GUION")) guion = getenv("AXP_GUION");
 }
 static void descarga(void) { if (o) pclose(o); }
 static ModernGekkoModDesc d = {MODERNGEKKO_MOD_ABI_VERSION, MODERNGEKKO_CPU_ABI_VERSION, sizeof(CPUState),
                                "GG4E08", "gatcha_axprueba", "1.0.0", "Gatcha Force: prueba del mezclador",
-                               0, 0, 0, 0, h, 5, 0, 0, 0, 0, 0, 0, 0, 0, carga, descarga};
+                               0, 0, 0, 0, h, 7, 0, 0, 0, 0, 0, 0, 0, 0, carga, descarga};
 MODERNGEKKO_MOD_EXPORT const ModernGekkoModDesc* moderngekko_get_mod(void) {
   h[0] = (ModernGekkoModHook)RECOMP_HOOK(0x8021379Cu, pad_entra);
   h[1] = (ModernGekkoModHook)RECOMP_HOOK_RETURN(0x8021379Cu, pad_sale);
   h[2] = (ModernGekkoModHook)RECOMP_HOOK(0x8021C664u, correo);
   h[3] = (ModernGekkoModHook)RECOMP_HOOK_RETURN(0x8021C664u, correo_sale);
   h[4] = (ModernGekkoModHook)RECOMP_HOOK(0x80214F00u, aram);
+  h[5] = (ModernGekkoModHook)RECOMP_HOOK(0x8020D4FCu, dvd_entra);
+  h[6] = (ModernGekkoModHook)RECOMP_HOOK_RETURN(0x8020D4FCu, dvd_sale);
   return &d;
 }

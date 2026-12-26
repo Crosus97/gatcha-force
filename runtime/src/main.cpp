@@ -17,6 +17,9 @@
 //   --congelar N      tras presentar el fotograma N del juego deja de pedir más (para capturarlo)
 //   --guion TEXTO     pulsaciones para las pruebas: N:BOTONES[:DURACIÓN],... (N y duración en
 //                     llamadas a PADRead, una por fotograma; por ejemplo 600:A,900:START:10)
+//   --semilla N       fija el azar del juego, para repetir la misma demo
+//   --sin-sonido      no abre la tarjeta de sonido
+//   --volcado-audio FICHERO  guarda lo que se envía a la tarjeta (s16 estéreo, 32 kHz)
 //   --prueba-parada N MS  para el hilo principal MS milisegundos en el fotograma N del juego (como
 //                     al arrastrar la ventana)
 //   --avance N        sin esperas ni vsync hasta el fotograma N (el reloj del juego salta al
@@ -110,6 +113,9 @@ int main(int argc, char* argv[]) {
   int gx_dump_frames = 0;
   long freeze_at = -1;
   std::string pad_script;
+  uint16_t seed = 0;
+  bool sound = true;
+  std::string sound_dump;
   long stall_at = -1, stall_ms = 0, fast_until = 0;
 #endif
   for (int i = 1; i < argc; ++i) {
@@ -136,6 +142,12 @@ int main(int argc, char* argv[]) {
       fast_until = std::strtol(argv[++i], nullptr, 10);
     } else if (std::strcmp(argv[i], "--guion") == 0 && i + 1 < argc) {
       pad_script = argv[++i];
+    } else if (std::strcmp(argv[i], "--sin-sonido") == 0) {
+      sound = false;
+    } else if (std::strcmp(argv[i], "--volcado-audio") == 0 && i + 1 < argc) {
+      sound_dump = argv[++i];
+    } else if (std::strcmp(argv[i], "--semilla") == 0 && i + 1 < argc) {
+      seed = uint16_t(std::strtoul(argv[++i], nullptr, 0));
     } else if (std::strcmp(argv[i], "--sin-espera") == 0) {
       idle_sleep = false;
     } else if (std::strcmp(argv[i], "--console") == 0 && i + 1 < argc) {
@@ -172,6 +184,7 @@ int main(int argc, char* argv[]) {
   }
   guest.fast_until = fast_until > 0 ? uint64_t(fast_until) : 0;
   guest.alarm_test = alarm_test;
+  guest.test_seed = seed;
   guest.idle_sleep = idle_sleep;
   guest.dvd_test = dvd_test;
   guest.fpu_test = fpu_test;
@@ -207,6 +220,10 @@ int main(int argc, char* argv[]) {
     }
     guest.set_rom_font_ansi(std::move(font));
   }
+  if (!sound_dump.empty() && !guest.audio_out().dump_to(sound_dump))
+    std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", sound_dump.c_str());
+  if (std::string error; sound && !guest.audio_out().open(error))
+    std::fprintf(stderr, "gatcha-runtime: sin salida de sonido (%s); el juego sigue mudo\n", error.c_str());
   PADInit();
   std::thread cpu([] { guest.run(); });
   cpu.detach();  // Guest::run no vuelve: la parada imprime el informe y termina el proceso

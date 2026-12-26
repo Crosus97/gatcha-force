@@ -54,7 +54,6 @@ struct AiState {
   uint32_t stream_rate = 1;  // AIGetStreamSampleRate: bit 1 de AICR
   uint32_t play = 0;         // AIGetStreamPlayState: bit 0 de AICR
   uint32_t vol_left = 0, vol_right = 0;  // AIVR bits 0-7 y 8-15
-  uint32_t dma_addr = 0, dma_len = 0;    // AIInitDMA (CC005030-CC005036)
 } ai;
 
 // void AIInit(u8* stack) — 802149EC.
@@ -96,13 +95,10 @@ void AIInit(Guest& g) {
 }
 
 // void AIInitDMA(u32 addr, u32 length) — 80214634: dirección y longitud del bloque de DMA en DSP
-// (CC005030-CC005036). Sin salida de audio, solo se guardan.
-void AIInitDMA(Guest& g) {
-  ai.dma_addr = g.cpu().gpr[3];
-  ai.dma_len = g.cpu().gpr[4];
-}
+// (CC005030-CC005036). El bloque se envía a la salida en la siguiente interrupción (deliver_ai).
+void AIInitDMA(Guest& g) { g.ai_set_dma(g.cpu().gpr[3], g.cpu().gpr[4]); }
 
-// void AIStartDMA(void) — 802146BC: pone en marcha el DMA (bit 15 de CC005036). Mudo: desde aquí
+// void AIStartDMA(void) — 802146BC: pone en marcha el DMA (bit 15 de CC005036). Desde aquí
 // llega la interrupción de fin de bloque cada 5 ms (Guest::ai_dma_started).
 void AIStartDMA(Guest& g) { g.ai_dma_started(); }
 
