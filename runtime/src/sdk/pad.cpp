@@ -67,7 +67,7 @@ static uint64_t thread_counter([[maybe_unused]] int which) {
 
 bool Guest::time_frames_to(const std::string& path) {
   times_.open(path);
-  times_ << "lectura,ms,campos,ocupado,dormido,gx,espera_ventana,ax,ciclos_ax,lecturas_disco,ms_disco,cpu_hilo,aurora,shaders,ciclos,instrucciones\n";
+  times_ << "lectura,ms,campos,ocupado,dormido,gx,espera_ventana,ax,ciclos_ax,lecturas_disco,ms_disco,cpu_hilo,aurora,cierre_a_leido,shaders,ciclos,instrucciones\n";
   return times_.is_open();
 }
 
@@ -77,14 +77,14 @@ void Guest::frame_mark() {
   using Ms = std::chrono::duration<double, std::milli>;
   const FrameTimes now{std::chrono::steady_clock::now(), slept_total_, vi_retraces_, dsp_delivered_, dvd_reads_,
                        gx_.busy_ms, gx_.total_wait_ms, ax_ms_, dvd_ms_, thread_cpu_ms(),
-                       gx_.aurora_ms_sum, gx_.pipelines, thread_counter(0), thread_counter(1)};
+                       gx_.aurora_ms_sum, gx_.tail_ms_sum, gx_.pipelines, thread_counter(0), thread_counter(1)};
   if (mark_.at.time_since_epoch().count() != 0) {
     const double total = Ms(now.at - mark_.at).count(), slept = Ms(now.slept - mark_.slept).count();
     const double wait = now.wait_ms - mark_.wait_ms;
     times_ << pad_reads_ << ',' << total << ',' << now.field - mark_.field << ',' << total - slept - wait << ','
            << slept << ',' << now.gx_ms - mark_.gx_ms << ',' << wait << ',' << now.ax_ms - mark_.ax_ms << ','
            << now.ax - mark_.ax << ',' << now.dvd - mark_.dvd << ',' << now.dvd_ms - mark_.dvd_ms << ','
-           << now.cpu_ms - mark_.cpu_ms << ',' << now.aurora_ms - mark_.aurora_ms << ','
+           << now.cpu_ms - mark_.cpu_ms << ',' << now.aurora_ms - mark_.aurora_ms << ',' << now.tail_ms - mark_.tail_ms << ','
            << now.pipelines - mark_.pipelines << ',' << now.cycles - mark_.cycles << ','
            << now.instructions - mark_.instructions << '\n';
   }
@@ -98,6 +98,7 @@ Guest::Pads Guest::next_pads() {
     pads = pads_;
   }
   const uint64_t n = ++pad_reads_;
+  note_frame_work(std::chrono::steady_clock::now());
   frame_mark();
   if (test_seed != 0)
     write16(0x804360C6u, test_seed);

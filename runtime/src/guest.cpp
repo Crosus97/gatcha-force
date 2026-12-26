@@ -4,6 +4,9 @@
 #include "gg4e08_module.h"
 #include "sdk/sdk.hpp"
 
+#if defined(__x86_64__) || defined(_M_X64)
+#include <immintrin.h>
+#endif
 #include <algorithm>
 #include <array>
 #include <cinttypes>
@@ -84,6 +87,12 @@ constexpr uint32_t kFpuContext = 0x800000D8u;  // __OSFPUContext: dueño de lo q
 constexpr auto kStallLimit = std::chrono::milliseconds(50);
 // Espera máxima de una vez en el bucle de espera (para atender el cierre de la ventana).
 constexpr auto kIdleMaxWait = std::chrono::milliseconds(20);
+
+inline void cpu_pause() {
+#if defined(__x86_64__) || defined(_M_X64)
+  _mm_pause();
+#endif
+}
 // Cada cuántos despachos se mira el reloj fuera del bucle de espera.
 constexpr uint64_t kServiceEvery = 64;
 
@@ -1046,6 +1055,36 @@ void Guest::idle_wait(uint64_t now) {
     const auto until = std::chrono::nanoseconds(left > 0 ? int64_t(ticks_to_ms(uint64_t(left)) * 1e6) : 0);
     wait = std::min(wait, std::chrono::duration_cast<std::chrono::steady_clock::duration>(until));
   }
+  // Espera activa (--espera-activa): el final de las esperas de cada fotograma (el retrazado o el fin
+  // de dibujo que da aurora) se pasa dando vueltas en vez de durmiendo. Las demás (AI, alarmas) duermen.
+  auto spin = std::chrono::steady_clock::duration::zero();
+  const bool busy = spin_wait_ms == kSpinAuto && busy_frames_ &&
+                    std::chrono::steady_clock::now() - work_mark_ < std::chrono::milliseconds(100);
+  if ((spin_wait_ms > 0 || busy) && !fast_) {
+    const auto limit = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+        std::chrono::duration<double, std::milli>(busy ? 100.0 : spin_wait_ms));
+    const bool all = busy || spin_wait_ms >= 100;
+    const bool retrace = vi_active_ && ticks_to_ms(uint64_t(std::max<int64_t>(0, int64_t(vi_next_ - timebase_now())))) * 1e6 <=
+                                           double(std::chrono::duration_cast<std::chrono::nanoseconds>(wait).count()) + 1e3;
+    if (all || retrace)
+      spin = std::min(wait, limit);
+    if (!all && !gx_.pe_events.empty() && pe_spun_ < limit) {  // aurora avisa cuando puede: se empieza dando vueltas
+      const auto t = std::chrono::steady_clock::now();
+      const auto until = t + std::min(wait, limit - pe_spun_);
+      auto n = t;
+      while (n < until && !gx_.pe_ready()) {
+        cpu_pause();
+        n = std::chrono::steady_clock::now();
+      }
+      pe_spun_ += n - t;
+      slept_total_ += n - t;
+      slept_since_service_ += n - t;
+      return;
+    }
+    if (gx_.pe_events.empty())
+      pe_spun_ = {};
+  }
+  wait -= spin;
   // --avance: en vez de dormir, el reloj del juego salta al siguiente suceso. Si espera a aurora
   // (fin de dibujo pendiente), se duerme de verdad hasta su aviso.
   if (fast_ && gx_.pe_events.empty()) {
@@ -1053,6 +1092,10 @@ void Guest::idle_wait(uint64_t now) {
     return;
   }
   const auto t0 = std::chrono::steady_clock::now();
+  if (spin > spin.zero() && wait <= wait.zero()) {
+    while (std::chrono::steady_clock::now() - t0 < spin && !gx_.pe_ready())
+      cpu_pause();
+  } else
 #if defined(_WIN32)
   if (wait_timer_ && wake_event_) {
     // Plazo relativo en unidades de 100 ns (negativo = relativo).
@@ -1071,6 +1114,20 @@ void Guest::idle_wait(uint64_t now) {
   const auto slept = std::chrono::steady_clock::now() - t0;
   slept_total_ += slept;
   slept_since_service_ += slept;
+}
+
+// Una vez por fotograma del juego (PADRead). La CPU de la Steam Deck no sube de unos 2,4 GHz si el hilo
+// del juego duerme en cada espera, y así un combate no cabe en 16,7 ms; sin dormir llega a 3,5
+// (docs/RUNTIME-NATIVO.md, 17.24). Solo hace falta con fotogramas cargados: los menús siguen durmiendo.
+void Guest::note_frame_work(std::chrono::steady_clock::time_point now) {
+  constexpr double kBusyOn = 9.0, kBusyOff = 7.0;  // ms de trabajo por fotograma
+  if (work_mark_.time_since_epoch().count() != 0) {
+    const double ms = std::chrono::duration<double, std::milli>(now - work_mark_ - (slept_total_ - work_slept_)).count();
+    work_ms_ += (std::min(ms, 50.0) - work_ms_) / 8;
+    busy_frames_ = work_ms_ > (busy_frames_ ? kBusyOff : kBusyOn);
+  }
+  work_mark_ = now;
+  work_slept_ = slept_total_;
 }
 
 void Guest::report_alarms() {

@@ -1772,6 +1772,30 @@ se compiló con el mismo DolRecomp y los mismos parches que el nuestro (doble n�
 - Con la CPU acelerada, el trabajo es de 13,0 ms de media y 16,0 en el percentil 99; lo que aún pierde
   fotogramas es la espera a aurora (2 ms).
 
+### 17.24 Combate a 60 en la Deck: espera activa y fotograma por trozos (26-12-2026)
+
+**Modo juego, lanzado desde Steam**, preferencia de energía de fábrica (`balance_performance`), con sonido.
+Demo con semilla 0x1234, lecturas 4400-5389 (990 fotogramas):
+
+| Ejecución | FPS | Perdidos | Frecuencia | Trabajo (media, p95) | De cerrar a leído | APU |
+|---|---|---|---|---|---|---|
+| Durmiendo, por trozos | 37,6 | 589 | 2,37 GHz | 17,6 y 20,3 ms | 0,13 ms | 4,3 W |
+| **Espera automática, por trozos** | **59,7** | **4** | 3,48 GHz | 12,5 y 14,1 ms | 0,10 ms | 10,1 W |
+| Espera automática, fotograma entero | 58,6 | 23 | 3,49 GHz | 12,3 y 13,8 ms | 2,46 ms | 9,6 W |
+
+El menú va a 59,9 en las tres y sigue durmiendo (2,3-2,4 GHz). Sonido: 0 cortes y 0 bloques tirados.
+
+- **Espera automática** (`--espera-activa auto`): las esperas no duermen mientras el trabajo por fotograma
+  (media móvil) pase de 9 ms, y vuelven a dormir por debajo de 7. Si el hilo duerme en cada espera, la Deck
+  no sube de 2,4 GHz. En escritorio, dormir hasta 2 ms antes no basta (30,3 FPS, 2,37 GHz); no dormir
+  nunca, sí (59,3 FPS, 3,49 GHz, 7,3 W).
+- **Fotograma por trozos:** aurora recibe las órdenes en trozos de 16 KiB mientras el juego dibuja, como la
+  GPU de la consola, y el fin de dibujo solo espera al último. No se copia nada. `--gx-entero` vuelve a lo
+  anterior. Falta comparar las imágenes de los dos modos.
+- **Gobernador `performance`**, solo como medida: 58,6 FPS. Al volver a `powersave`, la preferencia de
+  energía se queda en `performance` hasta reiniciar.
+- `--avance` no acelera en modo juego (SteamOS limita a 60) y no envía sonido: no sirve para medir allí.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

@@ -116,6 +116,8 @@ void GxBridge::process() {
     in_.erase(in_.begin(), in_.begin() + ptrdiff_t(in_pos_));
     in_pos_ = 0;
   }
+  if (stream && dump_frames == 0 && out_.size() >= kPieceBytes)
+    push_piece(false);
   // Sin la espera al hilo principal (close_frame), que se mide aparte.
   const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() - waited_ms_;
   cur_.process_ms += ms;
@@ -561,7 +563,8 @@ size_t GxBridge::command(const uint8_t* p, size_t avail, bool dl) {
 }
 
 void GxBridge::close_frame() {
-  cur_.out_bytes = out_.size();
+  cur_.out_bytes = sent_bytes_ + out_.size();
+  sent_bytes_ = 0;
   stats.push_back(cur_);
   cur_ = {};
   if (dump_frames > 0 && closed_ < uint64_t(dump_frames) && !dump_dir.empty()) {
@@ -579,35 +582,50 @@ void GxBridge::close_frame() {
   // sus arrays de vértices desbordan el búfer de 8 MiB de aurora, que aborta. Guest::service_events
   // descuenta la espera como parada del host (17.10).
   const auto wait_start = std::chrono::steady_clock::now();
-  std::unique_lock lock{frames_mutex_};
-  while (frames_.size() >= kMaxQueued && !g_.stop_requested.load(std::memory_order_relaxed))
-    frames_cv_.wait_for(lock, std::chrono::milliseconds(20));
+  {
+    std::unique_lock lock{frames_mutex_};
+    while (frames_waiting_ >= kMaxQueued && !g_.stop_requested.load(std::memory_order_relaxed))
+      frames_cv_.wait_for(lock, std::chrono::milliseconds(20));
+  }
   waited_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wait_start).count();
-  frames_.push_back(std::move(out_));
+  push_piece(true);
+}
+
+void GxBridge::push_piece(bool last) {
+  Piece piece;
+  piece.last = last;
+  piece.closed = std::chrono::steady_clock::now();
+  if (!last)
+    sent_bytes_ += out_.size();
+  piece.data = std::move(out_);
   out_.clear();
+  {
+    std::lock_guard lock{frames_mutex_};
+    pieces_.push_back(std::move(piece));
+    frames_waiting_ += last;
+  }
   ready_cv_.notify_one();
 }
 
-void GxBridge::frame_consumed(double ms) {
+void GxBridge::frame_consumed(double ms, std::chrono::steady_clock::time_point closed) {
+  tail_ms_sum = tail_ms_sum + std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - closed).count();
   aurora_ms_sum = aurora_ms_sum + ms;
   aurora_ms_max = std::max(aurora_ms_max.load(), ms);
   consumed_.fetch_add(1, std::memory_order_release);
   g_.wake();
 }
 
-bool GxBridge::take_frame(std::vector<uint8_t>& out, std::chrono::milliseconds wait) {
+bool GxBridge::take_piece(Piece& out, std::chrono::milliseconds wait) {
   std::unique_lock lock{frames_mutex_};
-  if (!ready_cv_.wait_for(lock, wait, [this] { return !frames_.empty(); }))
+  if (!ready_cv_.wait_for(lock, wait, [this] { return !pieces_.empty(); }))
     return false;
-  out = std::move(frames_.front());
-  frames_.pop_front();
-  frames_cv_.notify_one();
+  out = std::move(pieces_.front());
+  pieces_.pop_front();
+  if (out.last) {
+    --frames_waiting_;
+    frames_cv_.notify_one();
+  }
   return true;
-}
-
-size_t GxBridge::frames_queued() {
-  std::lock_guard lock{frames_mutex_};
-  return frames_.size();
 }
 
 }  // namespace gatcha

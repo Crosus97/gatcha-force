@@ -24,7 +24,9 @@ El objetivo es un port nativo, no recompilación más emulación:
    nativo sustituye al DSP.
 4. No se emula el hardware de la consola: ni GPU, ni DSP, ni reloj de ciclos (CoreTiming).
 
-El diseño está en `docs/RUNTIME-NATIVO.md`. El runtime nativo todavía no existe.
+El diseño está en `docs/RUNTIME-NATIVO.md`. Está en desarrollo, en `runtime/`.
+
+Para montar el entorno de desarrollo en otra máquina: `docs/ENTORNO.md`.
 
 **Estado actual (0.0.4).** El módulo corre sobre
 [ModernGekko](https://github.com/ExpansionPak/ModernGekko), que reutiliza el núcleo de Dolphin
@@ -74,6 +76,7 @@ pulsas.
   controles del juego.
 - `docs/PRUEBA-STEAMDECK.md`: cómo probar una release en la Deck.
 - `patches/README.md`: parches propios sobre los submódulos.
+- `docs/ENTORNO.md`: entorno de desarrollo, para montar el proyecto en otra máquina (Windows, WSL y Deck).
 - `docs/ROADMAP.md`: fases del proyecto y estado.
 - `docs/RUNTIME-NATIVO.md`: diseño del runtime nativo.
 - `CLAUDE.md`: contexto para trabajar en el repo con Claude Code.

@@ -1,0 +1,8 @@
+#!/bin/sh
+# muestra.sh FICHERO SEGUNDOS: cada segundo, frecuencia mayor de CPU (MHz), potencia (W), GPU % y MHz
+H=$(grep -l amdgpu /sys/class/hwmon/hwmon*/name | head -1 | xargs dirname)
+i=0; while [ $i -lt $2 ]; do
+F=$(cat /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq | sort -n | tail -1)
+P=$(cat $H/power1_average 2>/dev/null || cat $H/power1_input 2>/dev/null)
+echo "$i $((F/1000)) $((${P:-0}/1000000)) $(cat /sys/class/drm/card*/device/gpu_busy_percent | head -1) $(($(cat $H/freq1_input)/1000000)) $(($(cat $H/temp1_input)/1000))"
+sleep 1; i=$((i+1)); done > $1

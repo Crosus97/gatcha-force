@@ -200,7 +200,10 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [x] Fotogramas perdidos en la demo, medidos (17.21): era sobre todo carga de fondo en el PC. Sin
           ella, 7 de 2.250 y 4 de 1.566.
     - [x] Primera medida en la Deck (17.22): menú a 60, combate a 30.
-    - [ ] Combate a 60 en la Deck: no esperar a aurora (unos 2,9 ms) y bajar el código del juego.
+    - [x] Combate a 60 en la Deck, en modo juego: 59,7 FPS con `--espera-activa auto` y el fotograma por
+          trozos (17.24).
+    - [ ] Comparar las imágenes por trozos y con `--gx-entero` (el modo por trozos ya es el normal).
+    - [ ] Activar `--espera-activa auto` por defecto en Linux (ahora hay que pasarlo).
     - [ ] Picos fijos de la demo (lecturas 4161, 4374 y 5313): son CPU del juego, no disco ni shaders.
     - [ ] Primera aparición de cada shader: paradas de hasta 1,7 s en la Deck (#12).
     - [ ] **Antes de la primera release del runtime nativo:** canales auxiliares, Dolby y retardo entre
@@ -209,6 +212,29 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
   - [ ] M2: mandos y tarjeta.
   - [ ] M3: combate jugable.
   - [ ] M4: Deck y release.
+
+### Estado para retomar (26-12-2026, runtime nativo)
+
+**Rama `runtime/m0`.** Para montar otra máquina: `docs/ENTORNO.md`. Hecho: M0, M1 (sonido, probado de oído
+en Windows) y el combate a 60 en la Deck en modo juego.
+
+**Lo siguiente, en este orden:**
+1. En el PC, comparar imágenes del combate por trozos y con `--gx-entero` (mismo fotograma con
+   `--congelar N`, misma semilla). Si son iguales, `--espera-activa auto` por defecto en Linux.
+2. M2: mandos y tarjeta de memoria. No está empezado.
+
+**Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas de la primera
+aparición de cada shader (#12), y confirmar de oído la música del título en la Deck en modo juego (el
+registro dice que se envía entera, sin cortes).
+
+**Normas de trabajo acordadas:**
+- Lo que rompe el dibujo en general se arregla al momento; los fallos visuales sueltos, a una issue.
+- Capturas solo de la ventana del programa, nunca de la pantalla entera.
+- ModernGekko, de una en una: varias a la vez agotan la memoria de WSL.
+- Los ajustes de la Deck no se cambian: la solución no puede depender de ellos.
+
+**Medidas en la Deck:** `tools/deck/medida/`. En la Deck quedan `~/gatcha-force-dev/runtime` (con una copia
+de la ISO) y la entrada `gatcha-medida.sh` en la biblioteca de Steam.
 
 ### Estado exacto para retomar (15-12-2026, después del hito 0)
 
@@ -243,7 +269,7 @@ La referencia de la fase B (demo 0,679 y 0,678) no se reproduce: aquella sesión
 en la Deck (`docs/ANALISIS.md`, "hito 0"). **Nueva referencia para lo siguiente:** demo sin
 límite 1,219 y 1,227 (`h0`).
 
-**En la Deck** (`deck@10.210.10.107`, en `local.mk`):
+**En la Deck** (la dirección va en `local.mk`):
 - `~/gatcha-force-dev/` con `data-prueba` (candidata a 0.0.4) y `data-smc` (depuración con
   `smc_watch`); las variantes `data-base`, `data-mem` y `data-h0`, y las antiguas
   `data-o2g`, `data-o3`, `data-o3-znver2-lto` y `data-znver2`.

@@ -50,12 +50,19 @@ public:
   bool pe_ready() const { return !pe_events.empty() && consumed_.load(std::memory_order_acquire) >= pe_events.front().frame; }
   uint64_t early_done = 0;  // fines de dibujo con dibujos del fotograma sin cerrar
 
-  // Hilo principal: saca el siguiente fotograma completo (órdenes para aurora).
-  // Espera como mucho `wait`.
-  bool take_frame(std::vector<uint8_t>& out, std::chrono::milliseconds wait);
-  // Hilo principal: aurora ya ha leído la RAM del último fotograma sacado (`ms`, lo que ha tardado).
-  void frame_consumed(double ms);
-  size_t frames_queued();
+  // Órdenes para aurora. Un fotograma llega en trozos, mientras el juego aún lo dibuja, para que
+  // aurora vaya leyendo a la vez, como la GPU de la consola; el último lleva `last`.
+  struct Piece {
+    std::vector<uint8_t> data;
+    bool last = true;
+    std::chrono::steady_clock::time_point closed{};  // en el último, cuándo se cerró el fotograma
+  };
+  // Hilo principal: saca el siguiente trozo. Espera como mucho `wait`.
+  bool take_piece(Piece& out, std::chrono::milliseconds wait);
+  // Hilo principal: aurora ya ha leído la RAM del fotograma entero (`ms`, lo que ha trabajado el hilo
+  // principal en él; `closed`, cuándo lo cerró el juego).
+  void frame_consumed(double ms, std::chrono::steady_clock::time_point closed);
+  bool stream = true;  // false: el fotograma se envía entero al cerrarse (--gx-entero, para comparar)
 
   // Destinos de copias de EFB a textura en la RAM (para avisar si la CPU los lee).
   struct CopyDest {
@@ -73,6 +80,7 @@ public:
   std::vector<FrameStats> stats;  // un elemento por fotograma cerrado
   uint64_t frames_closed() const { return closed_; }
   std::atomic<double> aurora_ms_sum{0}, aurora_ms_max{0};  // proceso de aurora por fotograma
+  std::atomic<double> tail_ms_sum{0};  // del cierre del fotograma a que aurora lo ha leído
   std::atomic<uint32_t> pipelines{0};  // shaders creados por aurora, acumulado (--tiempos)
   double busy_ms = 0;  // traducción de las órdenes, acumulado (--tiempos)
   double total_wait_ms = 0;  // espera del juego al hilo principal con la cola llena
@@ -89,12 +97,16 @@ private:
   size_t in_pos_ = 0;
   // Fotograma en curso (traducido) y fotogramas completos.
   std::vector<uint8_t> out_, raw_frame_;
-  static constexpr size_t kMaxQueued = 3;
+  static constexpr size_t kMaxQueued = 3;  // fotogramas cerrados en cola
+  static constexpr size_t kPieceBytes = 16 * 1024;
+  size_t frames_waiting_ = 0;  // trozos `last` en la cola
+  size_t sent_bytes_ = 0;      // de este fotograma, en trozos ya enviados
   std::mutex frames_mutex_;
   std::condition_variable frames_cv_, ready_cv_;
   std::atomic<uint64_t> consumed_{0};
   double waited_ms_ = 0;
-  std::deque<std::vector<uint8_t>> frames_;
+  std::deque<Piece> pieces_;
+  void push_piece(bool last);
   uint64_t closed_ = 0;
   FrameStats cur_;
 

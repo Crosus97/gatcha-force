@@ -18,6 +18,9 @@
 //   --guion TEXTO     pulsaciones para las pruebas: N:BOTONES[:DURACIÓN],... (N y duración en
 //                     llamadas a PADRead, una por fotograma; por ejemplo 600:A,900:START:10)
 //   --semilla N       fija el azar del juego, para repetir la misma demo
+//   --gx-entero       envía cada fotograma a aurora entero al cerrarse, no por trozos (para comparar)
+//   --espera-activa MS  da vueltas, sin dormir, el final de cada espera de fotograma (100: siempre;
+//                     auto: siempre, pero solo con fotogramas cargados)
 //   --tiempos FICHERO guarda en CSV el reparto del tiempo de cada fotograma del juego
 //   --sin-sonido      no abre la tarjeta de sonido
 //   --volcado-audio FICHERO  guarda lo que se envía a la tarjeta (s16 estéreo, 32 kHz)
@@ -109,6 +112,8 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
   std::string iso = GATCHA_DEFAULT_ISO;
   uint32_t console_type = gatcha::Guest::kConsoleRetail;
+  double spin_wait_ms = 0;
+  bool gx_stream = true;
   bool alarm_test = false, idle_sleep = true, dvd_test = false, fpu_test = false;
   std::string gx_dump_dir;
   int gx_dump_frames = 0;
@@ -147,6 +152,11 @@ int main(int argc, char* argv[]) {
       sound = false;
     } else if (std::strcmp(argv[i], "--volcado-audio") == 0 && i + 1 < argc) {
       sound_dump = argv[++i];
+    } else if (std::strcmp(argv[i], "--gx-entero") == 0) {
+      gx_stream = false;
+    } else if (std::strcmp(argv[i], "--espera-activa") == 0 && i + 1 < argc) {
+      ++i;
+      spin_wait_ms = std::strcmp(argv[i], "auto") == 0 ? gatcha::Guest::kSpinAuto : std::strtod(argv[i], nullptr);
     } else if (std::strcmp(argv[i], "--tiempos") == 0 && i + 1 < argc) {
       times_path = argv[++i];
     } else if (std::strcmp(argv[i], "--semilla") == 0 && i + 1 < argc) {
@@ -191,8 +201,10 @@ int main(int argc, char* argv[]) {
   if (!times_path.empty() && !guest.time_frames_to(times_path))
     std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", times_path.c_str());
   guest.idle_sleep = idle_sleep;
+  guest.spin_wait_ms = spin_wait_ms;
   guest.dvd_test = dvd_test;
   guest.fpu_test = fpu_test;
+  guest.gx().stream = gx_stream;
   guest.gx().dump_dir = gx_dump_dir;
   guest.gx().dump_frames = gx_dump_frames;
 #endif
@@ -240,7 +252,7 @@ int main(int argc, char* argv[]) {
   long frames = 0;
   bool exiting = false;
 #if GATCHA_HAVE_MODULE
-  std::vector<uint8_t> game_frame;
+  gatcha::GxBridge::Piece piece;
   long game_frames = 0;
   bool have_frame = false;
   uint32_t pipelines_seen = 0;
@@ -264,7 +276,7 @@ int main(int argc, char* argv[]) {
       if (freeze_at >= 0 && game_frames >= freeze_at)
         std::this_thread::sleep_for(kFrameWait);
       else
-        have_frame = guest.gx().take_frame(game_frame, kFrameWait);
+        have_frame = guest.gx().take_piece(piece, kFrameWait);
       if (!have_frame) {
         if (max_frames >= 0 && ++frames >= max_frames) exiting = true;
         continue;
@@ -284,20 +296,31 @@ int main(int argc, char* argv[]) {
       std::fflush(stdout);
     }
     {
-      const auto t0 = std::chrono::steady_clock::now();
+      using Clock = std::chrono::steady_clock;
+      auto t0 = Clock::now();
+      double ms = 0;
       // Sin esto, aurora omite los dibujos cuyo shader aún se está compilando y los objetos
       // aparecen de golpe más tarde.
       AuroraSetDrawsBlocking(true);
-      const uint8_t* p = game_frame.data();
-      size_t n = game_frame.size();
-      for (; n >= 4; p += 4, n -= 4)
-        GXCmd1u32(uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]);
-      for (; n > 0; ++p, --n)
-        GXCmd1u8(*p);
-      GXDrawDone();  // aurora procesa todo ya: a partir de aquí no lee la RAM del juego
-      const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      for (;;) {
+        const uint8_t* p = piece.data.data();
+        size_t n = piece.data.size();
+        for (; n >= 4; p += 4, n -= 4)
+          GXCmd1u32(uint32_t(p[0]) << 24 | uint32_t(p[1]) << 16 | uint32_t(p[2]) << 8 | p[3]);
+        for (; n > 0; ++p, --n)
+          GXCmd1u8(*p);
+        if (piece.last)
+          break;
+        GXSetDrawDone();  // sin esperar: el hilo de aurora procesa este trozo mientras llega el siguiente
+        ms += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
+        while (!guest.gx().take_piece(piece, kFrameWait)) {
+        }
+        t0 = Clock::now();
+      }
+      GXDrawDone();  // aurora lo procesa todo ya: a partir de aquí no lee la RAM del juego
+      ms += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
       guest.gx().pipelines = aurora_get_stats()->createdPipelines;
-      guest.gx().frame_consumed(ms);
+      guest.gx().frame_consumed(ms, piece.closed);
       if (ms > 25.0) {
         const uint32_t created = aurora_get_stats()->createdPipelines;
         std::printf("[gx] fotograma %ld: aurora tarda %.1f ms (%u shaders nuevos desde el aviso anterior)\n",

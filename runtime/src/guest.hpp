@@ -179,6 +179,10 @@ public:
 
   // Opciones de prueba (main.cpp): sin dormir en la espera, y prueba de alarmas.
   bool idle_sleep = true;
+  // --espera-activa: ms finales de cada espera de fotograma sin dormir; 100, ninguna espera duerme;
+  // kSpinAuto, ninguna duerme mientras los fotogramas vengan cargados (busy_frames_).
+  static constexpr double kSpinAuto = -1;
+  double spin_wait_ms = 0;
   uint64_t fast_until = 0;  // --avance: sin esperas hasta ese fotograma
   bool alarm_test = false;
   bool dvd_test = false;
@@ -234,6 +238,13 @@ private:
   void report_gx();
   void report_threads();
   void idle_wait(uint64_t now);
+  // Trabajo por fotograma (media móvil) y si es bastante para no dormir en las esperas.
+  void note_frame_work(std::chrono::steady_clock::time_point now);
+  std::chrono::steady_clock::time_point work_mark_{};
+  std::chrono::steady_clock::duration work_slept_{};
+  double work_ms_ = 0;
+  bool busy_frames_ = false;
+  std::chrono::steady_clock::duration pe_spun_{};  // vueltas dadas esperando al fin de dibujo actual
   void run_alarm_test();
   void run_dvd_test();
   void run_fpu_test();
@@ -322,7 +333,7 @@ private:
     std::chrono::steady_clock::time_point at;
     std::chrono::steady_clock::duration slept{};
     uint64_t field = 0, ax = 0, dvd = 0;
-    double gx_ms = 0, wait_ms = 0, ax_ms = 0, dvd_ms = 0, cpu_ms = 0, aurora_ms = 0;
+    double gx_ms = 0, wait_ms = 0, ax_ms = 0, dvd_ms = 0, cpu_ms = 0, aurora_ms = 0, tail_ms = 0;
     uint32_t pipelines = 0;
     uint64_t cycles = 0, instructions = 0;
   } mark_;
