@@ -1,8 +1,12 @@
-// Audio mudo (paso 8 del M0, docs/RUNTIME-NATIVO.md 17.4): AI, DSP, AX y ARAM sustituidos a nivel de
-// función. No hay DSP ni ARAM: las funciones guardan en la RAM del juego lo mismo que el original y
-// no tocan el hardware.
+// Audio (docs/RUNTIME-NATIVO.md 17.4 y 17.15): AI, DSP, AX y ARAM sustituidos a nivel de función. No
+// hay DSP: las funciones guardan en la RAM del juego lo mismo que el original y no tocan el hardware.
+// AX sigue traducido salvo su ciclo de 5 ms (__AXOutNewFrame), que mezcla en nativo (src/ax/mixer).
 #include "sdk.hpp"
 
+#include <cinttypes>
+#include <cstdio>
+
+#include "../ax/mixer.hpp"
 #include "../guest.hpp"
 
 namespace gatcha::sdk {
@@ -209,7 +213,99 @@ void DSPAssertTask(Guest& g) {
   g.cpu().gpr[3] = task;
 }
 
+// ---- AX ----
+ax::Mixer mixer;
+struct AxStats {
+  uint64_t frames = 0, loud = 0;  // ciclos mezclados y ciclos con alguna muestra distinta de cero
+} ax_stats;
+
+// void __AXOutNewFrame(u32 lessDspCycles) — 80217DD8: el ciclo de 5 ms de AX. El original manda al
+// DSP la lista de órdenes que construyó al final del ciclo anterior; aquí no hay lista ni correos:
+// el mezclador lee las voces en el mismo punto. En orden:
+// - 80217DF8-80217E00: hora de inicio en el perfil (AXPROFILE, 803DB100 + 0x4A50);
+// - 80217E08-80217E0C: __AXSyncPBs(r3) pasa los cambios del juego a los bloques de voz, y
+//   __AXPrintStudio deja los valores iniciales de los canales. Traducidas;
+// - 80217E10-80217E40: __AXGetCommandListAddress y los dos correos: se quitan. En su lugar, la mezcla;
+// - 80217E44-80217E8C: __AXServiceCallbackStack (voces liberadas), __AXProcessAux (canales
+//   auxiliares, sin callbacks registrados) y el callback de AXRegisterCallback (r13-0x4E80), con
+//   sus horas. Traducidas;
+// - 80217E90-80217EA0: __AXNextFrame construye la lista siguiente: se quita. Lo único suyo que usa
+//   el resto de AX es el coste de la lista en ciclos del DSP (r13-0x4EA8), con el que __AXSyncPBs
+//   decide cuántas voces caben: se calcula igual;
+// - 80217EA4-80217EFC: siguiente búfer (r13-0x4E98, de 2 o de 3 según r13-0x4E68) y AIInitDMA;
+// - 80217F00-80217F74: hora final, número de voces y copia del perfil si el juego lo pidió.
+void AXOutNewFrame(Guest& g) {
+  constexpr uint32_t kOutput = 0x803DB100u;  // lis r4,-32706; addi r31,r4,-20224 (80217DDC-80217DEC)
+  constexpr uint32_t kSurround = kOutput + 0x780, kProfile = kOutput + 0x4A50;
+  constexpr uint32_t kBlock = 0x280;  // 640 bytes: 5 ms a 32 kHz en estéreo de 16 bits
+  auto now_to = [&](uint32_t offset) {
+    const uint32_t hi = g.call(0x80207040u);  // OSGetTime: r3 parte alta, r4 parte baja
+    g.write32(kProfile + offset, hi);
+    g.write32(kProfile + offset + 4, g.cpu().gpr[4]);
+  };
+  const uint32_t less_cycles = g.cpu().gpr[3];
+  now_to(0x00);
+  g.call(0x80219168u, {less_cycles});  // __AXSyncPBs
+  g.call(0x8021855Cu);                 // __AXPrintStudio
+
+  // Lo que el juego puede activar y el mezclador no hace: en desarrollo se para (docs/ROADMAP.md:
+  // antes de la primera release tiene que ser un aviso y seguir sonando sin ese efecto).
+  const uint32_t mode = g.read32(sda(g, -0x4EA0));  // AXSetMode (80217DC4)
+  if (mode != 0)
+    g.stop(mode == 1 ? "AX: modo Dolby Surround sin hacer" : "AX: modo Dolby Pro Logic II sin hacer");
+  if (g.read32(sda(g, -0x4EE8)) != 0 || g.read32(sda(g, -0x4EE4)) != 0)
+    g.stop("AX: canales auxiliares sin hacer");
+
+  // El búfer que nombraba la lista del ciclo anterior: el previo a r13-0x4E98 (80217E90-80217EDC;
+  // la primera, en __AXOutInit, 802184A8-802184CC).
+  const bool three = g.read32(sda(g, -0x4E68)) == 1;
+  const uint32_t buffers = three ? 3 : 2, index = g.read32(sda(g, -0x4E98));
+  const bool compressor = g.read32(sda(g, -0x4EA4)) != 0;
+  ax::Frame frame;
+  frame.studio = g.call(0x80218550u);  // __AXGetStudio
+  frame.voices = g.call(0x802193E0u);  // __AXGetPBs
+  frame.surround = kSurround;
+  frame.output = kOutput + (index + buffers - 1) % buffers * kBlock;
+  frame.compressor = compressor;       // 80217C40-80217CBC: umbral, pasos y tabla
+  frame.threshold = 0x8000;
+  frame.release = 10;
+  frame.ramps = 0x803A5C80u;
+  if (const ax::Missing missing = mixer.mix(g.ax_memory(), frame); missing != ax::Missing::kNone)
+    g.stop(std::string("AX: el mezclador no puede con ") + ax::missing_text(missing));
+  ++ax_stats.frames;
+  const uint8_t* out = g.ptr(frame.output, kBlock);
+  for (uint32_t i = 0; i < kBlock; ++i)
+    if (out[i] != 0) {
+      ++ax_stats.loud;
+      break;
+    }
+
+  g.call(0x80216E20u);  // __AXServiceCallbackStack
+  now_to(0x08);
+  g.call(0x80217458u);  // __AXProcessAux
+  now_to(0x10);
+  now_to(0x18);
+  if (const uint32_t callback = g.read32(sda(g, -0x4E80)))
+    g.call(callback);
+  now_to(0x20);
+
+  // Coste de la lista (__AXNextFrame): base 802176F8, canales 80217774, envolvente 802177E0,
+  // compresor 80217CCC, salida 80217D58 y fin 80217D74. Sin auxiliares ni Dolby.
+  g.write32(sda(g, -0x4EA8), 0x1A9 + 0x2E44 + 0x546 + (compressor ? 0xBB8 : 0) + 0x2710 + 2);
+
+  const uint32_t next = (index + 1) % buffers;
+  g.write32(sda(g, -0x4E98), next);
+  if (!three)
+    g.call(0x80214634u, {kOutput + next * kBlock, kBlock});  // AIInitDMA
+  now_to(0x28);
+  g.write32(kProfile + 0x30, g.call(0x80218A14u));    // __AXGetNumVoices
+  if (const uint32_t copy = g.call(0x80219DA4u))      // __AXGetCurrentProfile
+    for (uint32_t i = 0; i < 7 * 8; i += 4)
+      g.write32(copy + i, g.read32(kProfile + i));
+}
+
 constexpr Native kNatives[] = {
+    {"__AXOutNewFrame", &AXOutNewFrame},
     {"DSPCheckMailToDSP", &DSPCheckMailToDSP},
     {"DSPCheckMailFromDSP", &DSPCheckMailFromDSP},
     {"DSPReadMailFromDSP", &DSPReadMailFromDSP},
@@ -236,5 +332,9 @@ constexpr Native kNatives[] = {
 }  // namespace
 
 std::span<const Native> audio_natives() { return kNatives; }
+
+void report_audio() {
+  std::printf("  AX: %" PRIu64 " ciclos mezclados, %" PRIu64 " con sonido\n", ax_stats.frames, ax_stats.loud);
+}
 
 }  // namespace gatcha::sdk

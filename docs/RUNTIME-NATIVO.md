@@ -431,9 +431,9 @@ Todas son herramientas de terceros con licencia libre (regla de la ISO).
 
 ## 7. Audio: AX nativo
 
-> **Cambio del 21-12-2026 (sección 17).** No se interceptan correos del DSP. En el M0, AX, AI y
-> DSP se sustituyen a nivel de API por una versión muda. El mezclador AX nativo, cuando
-> llegue, también entrará a nivel de API.
+> **Corregido el 26-12-2026 (M1).** El mezclador va a nivel de AX: sustituye una sola función,
+> `__AXOutNewFrame`, y lee las voces del juego. No se interceptan correos del DSP ni se construye o
+> interpreta su lista de órdenes. Lo hecho y su prueba, en 17.19.
 
 - **Microcódigo de Gotcha Force:** 0x1EC0 bytes en 0x803A76C0 del DOL (lo carga
   `__AXOutInitDSP`, 0x802180DC). Con el hash de Dolphin (`HashEctor`) da **`0xE2136399`**, el
@@ -443,19 +443,19 @@ Todas son herramientas de terceros con licencia libre (regla de la ISO).
   - `0xE2136399` tiene filtro paso bajo en el bloque de parámetros de cada voz (`HasLpf`);
   - tiene la orden de compresor (`CMD_COMPRESSOR`);
   - el mapeo de `mixer_control` es otro (`ConvertMixerControl` solo trata aparte `0x4E8A8B21`).
-- **Melee Unlocked:** `port/runtime/hle/ax_ucode.cpp` (844 líneas, GPL-2.0-or-later) es un port
-  del AX HLE de Dolphin **solo para `0x4E8A8B21`**. Se adapta a `0xE2136399` con esas tres
-  diferencias, tomando `AX.cpp` de Dolphin (GPL-2.0-or-later, en
-  `lib/ModernGekko/vendor/dolphin`) como referencia.
+- **Referencia de cálculo:** Dolphin (`AX.cpp`, `AXVoice.h`, `AXStructs.h` y `DSPAccelerator.cpp`,
+  GPL-2.0-or-later, en `lib/ModernGekko/vendor/dolphin`), que es lo que ejecuta ModernGekko. Melee
+  Unlocked (`port/runtime/hle/ax_ucode.cpp`, GPL-2.0-or-later) hace el mismo papel solo para
+  `0x4E8A8B21` y sirvió para plantear el mezclador; no se ha copiado código suyo.
 - **Funcionamiento:**
-  - la biblioteca AX del juego se queda traducida y prepara listas de órdenes y bloques de
-    voces en RAM, como en la consola;
-  - el runtime intercepta el correo al DSP (`DSPSendMailToDSP` o el registro de buzón), ejecuta
-    la lista y escribe el bloque mezclado donde lo espera el DMA de AI;
+  - la biblioteca AX del juego se queda traducida, salvo su ciclo de 5 ms (`__AXOutNewFrame`,
+    80217DD8), que es nativo;
+  - en ese ciclo, el mezclador (`runtime/src/ax/mixer.cpp`) lee los bloques de voz de la RAM y las
+    muestras de ARAM, mezcla 160 muestras en estéreo a 32 kHz, actualiza cada voz y escribe el
+    bloque donde lo espera el DMA de AI; después se llama al callback del juego;
+  - el DSP no existe: sus funciones son mudas (17.15);
   - el fin de DMA de AI (cada 5 ms de audio) se entrega como interrupción;
-  - la salida va a SDL3.
-
-  Es el modelo de Melee Unlocked (`audio_core.cpp`) con el ritmo de la sección 4.
+  - la salida irá a SDL3.
 
 ## 8. CRI: ADX y Sofdec
 
@@ -1460,28 +1460,28 @@ hace falta lo que el juego ve en la RAM. `VIConfigure`, `VIFlush`, `VISetNextFra
 
 ### 17.15 Audio mudo y ARAM (paso 8, adelantado; 24-12-2026)
 
-> **Provisional** (aprobado así solo para el M0, 24-12-2026). La sustitución a nivel de DSP sirve
-> para que AX complete su ciclo sin DSP. El mezclador nativo irá a nivel de AX, como dice el plan
-> (hito M1), y para entonces habrá que confirmar con dos pruebas `AXInit` (sin localizar),
-> `__AXOutInit` y `AXRegisterCallback` (una prueba cada una).
+> **Corregido el 26-12-2026 (M1).** La mezcla ya es nativa, dentro de `__AXOutNewFrame` (17.19). Lo
+> de esta sección sigue igual y es definitivo: AI, ARAM y un DSP que no existe. De AX solo se
+> sustituye esa función, con dos pruebas (orden y traza). `__AXOutInit`, `__AXOutInitDSP` y
+> `AXRegisterCallback` también tienen ya dos, pero siguen traducidas. `AXInit` (80216D98) solo tiene
+> la traza, así que en el mapa sigue sin confirmar; tampoco se sustituye.
 
 El arranque pasa por `DSPInit`, `AIInit`, `ARInit`, `ARQInit` y el inicio de AX antes del primer
-fotograma con dibujos. AX no se sustituye todavía: `AXInit` está sin localizar y `__AXOutInit`,
-`__AXOutInitDSP` y `AXRegisterCallback` tienen una sola prueba. Se sustituye por debajo, con
+fotograma con dibujos. El inicio de AX se ejecuta traducido; por debajo se sustituyen las
 funciones confirmadas de AI, DSP y ARAM (`runtime/src/sdk/audio.cpp`):
 - **AI:** `AIInit` copia del original sin los registros (los cinco tiempos que calcula con el reloj
   del bus, los manejadores de DMA y de flujo); el estado que el original guarda en AICR y AIVR
   (frecuencias, flujo, volúmenes) va en variables nativas. `AIStartDMA` pone en marcha la
   interrupción de fin de bloque: cada 5 ms (640 bytes a 32 kHz, estéreo de 16 bits) con el reloj del
   host, en rejilla fija como VI, el runtime hace lo de `__AIDHandler` (callback de
-  `AIRegisterDMACallback`, en la pila de AI si la hay). Ahí irá el mezclador nativo.
+  `AIRegisterDMACallback`, en la pila de AI si la hay).
 - **DSP, sin correos:** el buzón hacia el DSP está siempre libre, nunca hay correo del DSP y lo que
   se envía se descarta. `DSPAddTask` mete la tarea en la lista (con `__DSP_insert_task` traducida) y,
   en vez de cargarla en el DSP, deja en el punto seguro lo que haría `__DSPHandler` con el correo de
   tarea iniciada: estado 1 e `init_cb`. `DSPAssertTask` sobre la tarea actual la marca como
   afirmada y, en el punto seguro, lo de `__DSPHandler` con el correo de cesión: afirmación a 0 y
   `res_cb`. Con eso AX hace su ciclo de 5 ms (callback de AI → `DSPAssertTask` → `res_cb` → trama
-  nueva y callback del juego) sin DSP ni mezcla. Otra tarea con más prioridad para el runtime.
+  nueva y callback del juego) sin DSP. Otra tarea con más prioridad para el runtime.
 - **ARAM:** 16 MiB en el host. `ARInit` deja lo mismo que el original con `__ARChecksize` sin
   expansión (16 MiB en r13-20272, r13-20276 y 0x800000D0, expansión 0). `ARStartDMA` copia en el
   momento y el fin llega en el punto seguro, como `__ARHandler` (callback de
@@ -1613,11 +1613,59 @@ llega a los 15,8 s en vez de a los 65 s. La demo se dibuja y corre; no se ha com
 **M0 cerrado (25-12-2026). Pendientes:**
 - pausas por compilación de shaders la primera vez que sale un efecto (hasta 1,27 s medidos):
   [#12](https://github.com/Crosus97/gatcha-force/issues/12), caché de shaders;
-- posibles fallos gráficos en la demo de combate (en una captura, un polígono azul y unas letras
-  gigantes): falta compararla con ModernGekko;
+- ~~posibles fallos gráficos en la demo de combate (en una captura, un polígono azul y unas letras
+  gigantes)~~: comparada con ModernGekko el 26-12-2026 con la misma semilla (82 capturas de 4 demos,
+  error medio de 1/255 o menos). ModernGekko dibuja esos dos efectos igual: son del juego;
 - la música no sigue con el audio mudo: se piden los dos primeros bloques de cada flujo ADX y no las
-  continuaciones (M1; causa sin comprobar);
+  continuaciones. Causa: CRI lee la posición de su voz (80279CE4) y solo repone lo consumido; sin
+  mezcla no avanzaba. Con el mezclador vuelve a pedirlas (17.19); falta comparar las lecturas (M1);
 - el mando solo se ha probado con guion (`--guion`), no con uno físico (M2).
+
+### 17.19 Mezclador de AX (M1; 26-12-2026)
+
+**Qué se sustituye:** solo `__AXOutNewFrame` (80217DD8), el ciclo de 5 ms. Pruebas: orden y traza
+(17.440 veces en una ejecución, 200,1 por segundo de juego, dos correos `BABE0180` + dirección). La
+versión nativa (`AXOutNewFrame` en `runtime/src/sdk/audio.cpp`) sigue el orden del original:
+
+1. `__AXSyncPBs` y `__AXPrintStudio`, traducidas;
+2. la mezcla, en el sitio de los dos correos al DSP;
+3. `__AXServiceCallbackStack`, `__AXProcessAux` y el callback del juego, traducidas;
+4. el coste de la lista en ciclos del DSP (r13-0x4EA8), siguiente búfer, `AIInitDMA` y perfil.
+
+Dos cosas que en el original dependían de la lista:
+- **Coste.** `__AXSyncPBs` decide con él cuántas voces caben. Lo calculaba `__AXNextFrame` al
+  construir la lista; aquí se suman las mismas constantes. Da `0x67FD`, lo mismo que se lee en la
+  memoria de ModernGekko (804366F8).
+- **Búfer.** El bloque de un ciclo se escribe en el búfer que nombraba la lista del ciclo anterior:
+  el previo al índice actual (r13-0x4E98).
+
+**Mezclador** (`runtime/src/ax/mixer.cpp`): los cálculos de Dolphin para `0xE2136399`, sin
+dependencias del runtime. Hace ADPCM y PCM, remuestreo lineal o ninguno, envolvente de volumen, filtro
+paso bajo, cambios programados por milisegundo, los nueve canales con rampa y el compresor (umbral
+0x8000, 10 pasos, tabla de 803A5C80 del DOL). No hace, y el runtime se para si aparecen: canales
+auxiliares, Dolby Surround, Dolby Pro Logic II, retardo entre oídos y remuestreo polifásico.
+
+**Prueba muestra a muestra** (`tools/axprueba`): un mod graba en ModernGekko lo que lee y lo que escribe
+cada mezcla; las mismas entradas pasan por `mixer.cpp` y se compara todo.
+
+| Grabación | Ciclos | Muestras | Distintas | Bloques de voz distintos |
+|---|---|---|---|---|
+| Título, menú y demo (semilla 0x1234) | 18.175 (90,9 s) | 5.816.000 | 0 | 0 |
+| Casos forzados (semilla 0x5A71) | 12.074 (60,4 s) | 3.863.680 | 0 | 0 |
+
+- La demo llega a 19 voces a la vez y el compresor actúa en 3.501 ciclos.
+- Los casos forzados activan en las voces lo que el juego no usa: filtro, rampas, envolvente, cambios
+  programados, todos los canales y voces sin remuestreo. Solo hay sonido en parte de la grabación
+  (659.236 muestras distintas de cero).
+- Control: con el redondeo de ADPCM cambiado en 1, la prueba da 75.633 muestras distintas; con la
+  fracción del remuestreo cambiada en 1, 17.480 (sobre los primeros 32 s de la grabación).
+- Límite: se compara con el HLE de Dolphin, no con una consola. Por ejemplo, en Dolphin el envolvente
+  del ciclo anterior sustituye a la rampa que suaviza el corte de voces en los canales principales.
+
+**Modo de sonido del juego:** el menú OPTION solo ofrece STEREO y MONO (visto en ModernGekko). Los dos
+usan AX en modo 0 con las mismas órdenes; cambia el reparto de volumen que calcula MIX. El código
+acepta además Dolby Surround (AX 1) y Pro Logic II (AX 2) en 800ED4C4, pero sus dos únicos llamantes
+(8008BD90 y 800FF848) solo pasan 0 o 1. Dolby no hace falta.
 
 ### 17.6 Hitos rehechos
 

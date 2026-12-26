@@ -58,6 +58,11 @@
 80218548 AXRegisterCallback
 802181A8 __AXOutInit
 802180DC __AXOutInitDSP
+80217DD8 __AXOutNewFrame
+80214634 AIInitDMA               C
+8021C744 DSPAddTask              C
+8021C664 DSPSendMailToDSP        C
+800EF390 cb_audio                (callback del juego, registrado con AXRegisterCallback)
 80214EBC ARRegisterDMACallback
 802150CC ARInit                  C
 8020562C __OSReadROM             3

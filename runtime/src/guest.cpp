@@ -686,6 +686,12 @@ void Guest::ar_dma(uint32_t type, uint32_t main, uint32_t aram, uint32_t length)
   ar_bytes_ += length;
 }
 
+ax::Memory Guest::ax_memory() {
+  if (aram_.empty())
+    aram_.assign(kAramSize, 0);
+  return {ram_.data(), uint32_t(ram_.size()), aram_.data(), uint32_t(aram_.size())};
+}
+
 // Fin de un DMA de ARAM, como __ARHandler (80215190): quita la interrupción en el registro de
 // control del DSP (802151B0-802151BC, se quita) y llama al callback (r13-20280) en el contexto de
 // excepción (802151C0-802151F0).
@@ -852,6 +858,8 @@ void Guest::report_vi() {
     std::printf("[audio] bloques de AI (5 ms): %" PRIu64 " (saltados por retraso del host: %" PRIu64
                 "); sucesos de la tarea del DSP: %" PRIu64 "; DMA de ARAM: %" PRIu64 " (%.1f MiB)\n",
                 ai_ticks_, ai_skipped_, dsp_delivered_, ar_dmas_, double(ar_bytes_) / (1024.0 * 1024.0));
+  if (ai_active_)
+    sdk::report_audio();
   if (!vi_retraces_)
     return;
   const double n = double(vi_retraces_ > 1 ? vi_retraces_ - 1 : 1);

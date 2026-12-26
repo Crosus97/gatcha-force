@@ -155,6 +155,7 @@
 8 AXRegisterCallback
 8 __AXOutInit
 8 __AXOutInitDSP
+8 __AXOutNewFrame
 8 ARInit
 8 ARAlloc
 8 ARFree

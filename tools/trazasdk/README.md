@@ -39,6 +39,8 @@ En 120 s el juego pasa la intro y llega al menú. Después se vuelve a generar
   llamada. El mod solo cuenta la primera vez (misma pila y misma vuelta).
 - El JIT puede seguir un `bl` sin pasar por el gancho: que una dirección no aparezca no prueba que
   no se llame.
+- Las internas de AX se reconocen por las llamadas que hacen a funciones confirmadas (la dirección de
+  vuelta cae dentro de ellas), y sus frecuencias se miden contra los retrazados, no con el reloj del PC.
 - ModernGekko monta el disco desde `extracted/` con su propia disposición: `DVDFileInfo.startAddr`
   no es el desplazamiento de la ISO. `analiza.py` compara los datos leídos con el fichero que se
   abrió con ese `startAddr`.

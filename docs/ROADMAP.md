@@ -183,12 +183,21 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
   - Pendientes que deja el M0:
     - [ ] pausas por compilación de shaders la primera vez que sale un efecto (hasta 1,27 s medidos):
           [#12](https://github.com/Crosus97/gatcha-force/issues/12), caché de shaders;
-    - [ ] posibles fallos gráficos en la demo de combate (en una captura, un polígono azul y unas letras
-          gigantes): falta compararla con ModernGekko;
+    - [x] posibles fallos gráficos en la demo de combate (un polígono azul y unas letras gigantes):
+          comparada con ModernGekko el 26-12-2026, son del juego;
     - [ ] la música no sigue con el audio mudo: se piden los dos primeros bloques de cada flujo ADX y no las
-          continuaciones (M1; causa sin comprobar);
+          continuaciones. Con el mezclador vuelve a pedirlas; falta comparar las lecturas (M1);
     - [ ] el mando solo se ha probado con guion (`--guion`), no con uno físico (M2).
-  - [ ] M1: intro con sonido (AX nativo a nivel de API).
+  - [ ] M1: intro con sonido (AX nativo a nivel de API). Detalle en `docs/RUNTIME-NATIVO.md`, 17.19.
+    - [x] `__AXOutNewFrame` confirmada (orden y traza) y sustituida por el mezclador nativo (26-12-2026).
+    - [x] Prueba muestra a muestra contra ModernGekko (`tools/axprueba`): 9,7 millones de muestras,
+          ninguna distinta.
+    - [x] Modo de sonido del menú: solo STEREO y MONO, sin Dolby.
+    - [ ] Música ADX: mismas lecturas de disco que ModernGekko, vigilando el bucle de 80279D20.
+    - [ ] Salida con SDL3 (colchón, ajuste de ±0,2 % y recuperar ciclos atrasados) e intro completa.
+    - [ ] **Antes de la primera release del runtime nativo:** canales auxiliares, Dolby y retardo entre
+          oídos hacen hoy que el runtime se pare (vale para desarrollo). Tiene que pasar a ser un aviso en
+          el registro, y el juego sigue sonando sin ese efecto.
   - [ ] M2: mandos y tarjeta.
   - [ ] M3: combate jugable.
   - [ ] M4: Deck y release.

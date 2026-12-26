@@ -26,6 +26,9 @@ struct Native {
 
 std::span<const Native> natives();
 
+// Resumen del mezclador de AX al salir.
+void report_audio();
+
 // printf con los argumentos de una función variádica del juego (EABI de PowerPC): los enteros
 // desde r[first_gpr], los double desde f1 si el llamante puso el bit 6 de CR, y lo que no cabe
 // en registros, de la zona de parámetros de la pila del llamante (r1 + 8).

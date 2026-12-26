@@ -61,9 +61,10 @@ misma versión, y van en `licenses/` (`Dawn-LICENSE.txt`, `nod-LICENSE-MIT.txt`,
 | JSON for Modern C++ | 3.12.0 | Dependencia de aurora | MIT | https://github.com/nlohmann/json |
 | Droid Sans (tipografía) | google/fonts `bfd28d00`, `apache/droidsans/DroidSans.ttf` (sha256 `90f0a053…ab4fa`) | `gatcha-fontgen` genera con ella `font_ansi.bin`, la fuente ANSI del sistema que el juego lee de la ROM del IPL (no está en la ISO); va junto al ejecutable | Apache-2.0 (`licenses/DroidSans-LICENSE.txt`, y `font_ansi-LICENSE.txt` junto a la fuente) | https://github.com/google/fonts |
 | stb_truetype | nothings/stb `21866938`, `stb_truetype.h` (sha256 `428cfe93…67ec5f`) | Rasteriza Droid Sans en `gatcha-fontgen` (herramienta de compilación; no va en el ejecutable) | MIT o dominio público, a elección (texto al final del fichero) | https://github.com/nothings/stb |
+| Dolphin (cálculos del mezclador AX, adaptados en `runtime/src/ax/mixer.cpp`) | la versión de `lib/ModernGekko/vendor/dolphin`: `AX.cpp`, `AXVoice.h`, `AXStructs.h`, `DSPAccelerator.cpp` | Audio: mezcla de las voces de AX | GPL-2.0-or-later (cabecera del fichero) | https://github.com/dolphin-emu/dolphin |
 
 Previstos para pasos posteriores:
 
 | Componente | Uso | Licencia | Código fuente |
 |---|---|---|---|
-| Melee Unlocked (mezclador AX, reloj de AI, sustituciones de E/S, adaptados) | Audio y funciones del SDK | GPL-3.0-or-later; esos ficheros, GPL-2.0-or-later (cabecera de cada uno) | https://github.com/Hero88go/melee-unlocked |
+| Melee Unlocked (reloj de AI, sustituciones de E/S, adaptados) | Audio y funciones del SDK | GPL-3.0-or-later; esos ficheros, GPL-2.0-or-later (cabecera de cada uno) | https://github.com/Hero88go/melee-unlocked |

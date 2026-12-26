@@ -91,6 +91,25 @@ def code(a):
     return 0x80003100 <= a < 0x80400000
 
 
+def hash_ector(data):
+    """HashEctor de Dolphin (Common/Hash.cpp): con él nombra los microcódigos del DSP."""
+    crc = 0
+    for b in data:
+        crc ^= b
+        crc = ((crc << 3) | (crc >> 29)) & 0xFFFFFFFF
+    return crc
+
+
+def dol_read(iso, addr, n):
+    off = be32(iso.read(0x420, 4), 0)  # posición de main.dol en el disco (boot.bin 0x420)
+    h = iso.read(off, 0xD8)
+    for i in range(18):
+        o, a, s = be32(h, i * 4), be32(h, 0x48 + i * 4), be32(h, 0x90 + i * 4)
+        if s and a <= addr and addr + n <= a + s:
+            return iso.read(off + o + addr - a, n)
+    return b''
+
+
 def main():
     trace, iso_path = sys.argv[1], sys.argv[2]
     evs, counts = parse(trace)
@@ -201,7 +220,9 @@ def main():
         good += code(e.a[0]) and e.ret == prev
         prev = e.a[0]
     if sets and good == len(sets) and sets[-1].a[0] == CB and len(cbs) > 100:
-        t = [c.ms for c in cbs]
+        # Con el reloj del PC: los últimos 200 intervalos, porque durante la carga la ejecución con
+        # ganchos va por debajo del tiempo real.
+        t = [c.ms for c in cbs][-201:]
         rate = (len(t) - 1) / (t[-1] - t[0]) * 1000.0
         if 59.0 <= rate <= 61.0:
             ok('VISetPreRetraceCallback', S, 'traza: %d llamada%s; devuelve el callback anterior y el que '
@@ -303,6 +324,71 @@ def main():
            'devuelve la máscara de canales con motor; en %d, mando en el puerto 0 (err 0, máscara '
            '80000000) y ninguno en los demás (err -1)' % (
                len(calls), ', '.join(sorted({'%08X' % (e.lr - 4) for e in calls})), leidas))
+
+    # ---- AX ----
+    # El gancho de una función a la que se llega con un bl que sigue el JIT no salta, así que las
+    # internas de AX se reconocen por las llamadas que hacen a funciones ya confirmadas (estado C):
+    # la dirección de vuelta (lr) cae dentro del cuerpo de la función.
+    def desde(dirs, ini, fin):
+        return sorted((e for d in dirs for e in by[d] if ini < e.lr <= fin), key=lambda e: e.seq)
+
+    REG, INITDMA, ADDTASK, MAIL = 0x802145F0, 0x80214634, 0x8021C744, 0x8021C664
+
+    # Veces por segundo en tiempo del juego: totales de toda la ejecución frente a los retrazados
+    # (80254320, uno por campo, 59,94 Hz en NTSC). No depende de lo rápido que vaya el PC.
+    def por_segundo(total):
+        return total / counts[0x80254320] * 60000 / 1001 if counts.get(0x80254320) else 0.0
+
+    # __AXOutInitDSP(): su DSPAddTask lleva en iram_mmem_addr (DSPTaskInfo 0x0C) y iram_length (0x10)
+    # el microcódigo de AX; el hash de esos bytes del DOL es el que Dolphin conoce como AX.
+    A = 0x802180DC; tasks = desde([ADDTASK], A, 0x802181A8); ucode = 0
+    if len(tasks) == 1 and tasks[0].mem.get('r3'):
+        t = tasks[0].mem['r3']; ua, ul = be32(t, 0x0C), be32(t, 0x10)
+        ucode = hash_ector(dol_read(iso, ua, ul))
+        if ucode == 0xE2136399:
+            ok('__AXOutInitDSP', A, 'traza: su única DSPAddTask (desde %08X) carga el microcódigo de '
+               '%08X (0x%X bytes), HashEctor %08X: AX en UCodes.cpp de Dolphin' % (
+                   tasks[0].lr - 4, ua, ul, ucode))
+
+    # __AXOutInit(): registra el callback de AI y prepara el DMA con un bloque de 640 bytes (5 ms a
+    # 32 kHz en estéreo de 16 bits). Su AIStartDMA (80218530) no se puede ver: el JIT sigue ese bl.
+    A = 0x802181A8; FIN = 0x80218548
+    r, d = (desde([x], A, FIN) for x in (REG, INITDMA))
+    if (len(r) == len(d) == 1 and code(r[0].a[0]) and d[0].a[1] == 640
+            and r[0].seq < d[0].seq):
+        ok('__AXOutInit', A, 'traza: registra el callback de AI %08X (desde %08X), prepara el DMA '
+           'con %d bytes (desde %08X), en ese orden y una sola vez' % (
+               r[0].a[0], r[0].lr - 4, d[0].a[1], d[0].lr - 4))
+
+    # AXInit(): una sola llamada, y todo el arranque de AX (las dos de arriba) ocurre dentro de ella.
+    A = 0x80216D98; calls = by[A]
+    if len(calls) == 1 and calls[0].rms is not None and ucode == 0xE2136399 and r and d:
+        e = calls[0]
+        if all(e.ms <= x.ms <= e.rms for x in (tasks[0], r[0], d[0])):
+            ok('AXInit', A, 'traza: 1 llamada (desde %08X); el arranque completo de AX (microcódigo, '
+               'callback de AI y DMA) ocurre entre su entrada y su vuelta' % (e.lr - 4))
+
+    # __AXOutNewFrame(): cada vez envía al DSP dos correos, 0xBABE0180 (lista de órdenes de 0x180
+    # palabras; MAIL_CMDLIST en AX.h de Dolphin) y la dirección de la lista, unas 200 por segundo.
+    A = 0x80217DD8; NF = 0x80217F90; m = desde([MAIL], A, NF)
+    m = m[:len(m) // 2 * 2]; pares = list(zip(m[::2], m[1::2]))
+    if len(pares) > 100 and all(x.a[0] == 0xBABE0180 and x.lr == 0x80217E24 and y.lr == 0x80217E38
+                                and 0x80000000 <= y.a[0] < 0x81800000 for x, y in pares):
+        hz = por_segundo(counts[MAIL] / 2)
+        if 195 <= hz <= 205:
+            ok('__AXOutNewFrame', A, 'traza: %d veces, dos correos al DSP: BABE0180 (lista de órdenes de '
+               'AX) y su dirección (%s), %.1f veces por segundo de juego' % (
+                   len(pares), ', '.join('%08X' % v for v in sorted({y.a[0] for _, y in pares})), hz))
+
+    # AXRegisterCallback(cb): el callback que recibe se ejecuta después desde __AXOutNewFrame, una vez
+    # por ciclo de AX.
+    A = 0x80218548; calls = by[A]; CB = 0x800EF390; cbs = by[CB]
+    if (len(calls) == 1 and calls[0].a[0] == CB and len(cbs) > 100
+            and all(c.lr == 0x80217E84 and c.seq > calls[0].seq for c in cbs)):
+        hz = por_segundo(counts[CB])
+        if 195 <= hz <= 205:
+            ok('AXRegisterCallback', A, 'traza: 1 llamada con %08X, que después se ejecuta %.1f veces por '
+               'segundo de juego desde 80217E80 (__AXOutNewFrame)' % (CB, hz))
 
     print('\n'.join(out))
     if '--resumen' in sys.argv:

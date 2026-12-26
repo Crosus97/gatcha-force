@@ -8,6 +8,7 @@
 //   acceso a hardware (17.1).
 #pragma once
 
+#include "ax/mixer.hpp"
 #include "core/cpu.h"
 #include "gxbridge.hpp"
 
@@ -129,6 +130,8 @@ public:
   void ai_dma_started();
   // Tarea del DSP sin DSP: lo que haría __DSPHandler (8021C8CC) al llegar el correo de la tarea
   // iniciada (0xDCD10000: init_cb) o el de cesión con la tarea afirmada (0xDCD10002: res_cb).
+  // Memoria que lee y escribe el mezclador de AX.
+  ax::Memory ax_memory();
   enum class DspEvent { kInit, kYield };
   void dsp_event(DspEvent event, uint32_t task);
 

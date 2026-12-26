@@ -27,7 +27,9 @@ prueba en la misma dirección. Método completo y reglas de descarte: `docs/RUNT
 N = ninguna; X = conflicto (pruebas en direcciones distintas, o la misma dirección con pruebas
 para otro nombre). Las candidatas descartadas salen entre paréntesis, con el motivo.
 
-**Resultado: 163 funciones. C 140, 1 19, N 4, X 0** (25-12-2026: `PADRead`, nueva, con un bloque de orden nuevo
+**Resultado: 164 funciones. C 144, 1 16, N 4, X 0** (26-12-2026: `__AXOutNewFrame`, nueva para el
+mezclador del M1, y `__AXOutInit`, `__AXOutInitDSP` y `AXRegisterCallback`, con traza; `AXInit` tiene
+traza, pero ninguna otra prueba, así que sigue en N y no se sustituye; 25-12-2026: `PADRead`, nueva, con un bloque de orden nuevo
 y traza; 24-12-2026: `__OSReadROM`, nueva en el paso 7
 porque la llama `ReadFont` al iniciar la fuente, con la prueba de lectura de la ROM del IPL, aprobada
 ese día, y traza (ver «Lectura de la ROM del IPL» más abajo); antes, `OSGetFontEncode` con la prueba
@@ -194,7 +196,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 4 | `OSGetTick` | 80207058 | C | orden (bloque OSGetTime…__OSGetSystemTime), registros SPR268 |
 | 4 | `__OSGetSystemTime` | 80207060 | C | orden (bloque OSGetTime…__OSGetSystemTime), firma de Dolphin |
 | 4 | `OSInitAlarm` | 801FF5DC | C | orden (bloque OSInit…DLInsert), instala el manejador de la excepción 8 |
-| 4 | `OSCreateAlarm` | 801FF628 | C | orden (bloque OSInit…DLInsert ¹), traza: 202 llamadas dejan handler y tag a 0; 200 de esas alarmas llegan después a OSSetAlarm |
+| 4 | `OSCreateAlarm` | 801FF628 | C | orden (bloque OSInit…DLInsert ¹), traza: 199 llamadas dejan handler y tag a 0; 197 de esas alarmas llegan después a OSSetAlarm |
 | 4 | `OSSetAlarm` | 801FF888 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
 | 4 | `OSCancelAlarm` | 801FF8F0 | C | orden (bloque OSInit…DLInsert), firma de Dolphin |
 | 4 | `OSSaveContext` | 80200CE4 | C | orden (align.py), firma de Dolphin |
@@ -204,7 +206,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 5 | `DVDClose` | 8020D2B4 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDConvertPathToEntrynum` | 8020CEF8 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDReadPrio` | 8020D5EC | 1 | cadena "DVDRead(): specified area is out of the file" |
-| 5 | `DVDReadAsyncPrio` | 8020D4FC | C | orden (bloque __DVDFSInit…DVDInit), cadena "DVDReadAsync(): specified area is out of the file", firma de Dolphin, traza: 190 lecturas; devuelve TRUE, el 5.º argumento es código y el búfer acaba con los bytes de ese fichero de la ISO desde offset (190 llegan después de volver) (8020D438 descartada: solo orden; 8020D4FC tiene cadena o traza y otra prueba) |
+| 5 | `DVDReadAsyncPrio` | 8020D4FC | C | orden (bloque __DVDFSInit…DVDInit), cadena "DVDReadAsync(): specified area is out of the file", firma de Dolphin, traza: 187 lecturas; devuelve TRUE, el 5.º argumento es código y el búfer acaba con los bytes de ese fichero de la ISO desde offset (187 llegan después de volver) (8020D438 descartada: solo orden; 8020D4FC tiene cadena o traza y otra prueba) |
 | 5 | `DVDReadAbsAsyncPrio` | 8020F380 | C | orden (align.py), firma de Dolphin |
 | 5 | `DVDGetCommandBlockStatus` | 8020F7D0 | C | firma de Dolphin, traza: 400 llamadas sobre el DVDFileInfo de una lectura asíncrona; devuelve su campo state (0x0C): 55×0, 345×1 |
 | 5 | `DVDGetDriveStatus` | 8020F81C | C | orden (align.py), firma de Dolphin |
@@ -225,7 +227,7 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 6 | `VIGetRetraceCount` | 8021236C | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus) |
 | 6 | `VIGetNextField` | 80212418 | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus ¹) |
 | 6 | `VIGetCurrentLine` | 802124B4 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), firma de Dolphin, registros CC002000 CC00202C CC00202E |
-| 6 | `VISetPreRetraceCallback` | 802108F8 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), traza: 1 llamada; devuelve el callback anterior y el que registra (80254320) se ejecuta 60.11 veces por segundo (retrazado), desde 802107AC |
+| 6 | `VISetPreRetraceCallback` | 802108F8 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), traza: 1 llamada; devuelve el callback anterior y el que registra (80254320) se ejecuta 59.45 veces por segundo (retrazado), desde 802107AC |
 | 6 | `VISetPostRetraceCallback` | 8021093C | 1 | orden (bloque __VIRetraceHandler…VIGetDTVStatus) |
 | 6 | `VIGetTvFormat` | 8021254C | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus ¹), firma de Dolphin |
 | 6 | `VIGetDTVStatus` | 802125B4 | C | orden (bloque __VIRetraceHandler…VIGetDTVStatus), firma de Dolphin, registros CC00206E |
@@ -272,11 +274,12 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 8 | `DSPReadMailFromDSP` | 8021C64C | C | orden (bloque DSPCheckMailToDSP…__DSP_remove_task), registros CC005004 CC005006 |
 | 8 | `DSPCheckInit` | 8021C73C | 1 | orden (bloque DSPCheckMailToDSP…__DSP_remove_task) |
 | 8 | `DSPAssertTask` | 8021C7B4 | C | orden (bloque DSPCheckMailToDSP…__DSP_remove_task), registros CC00500A |
-| 8 | `AXInit` | — | N |  |
+| 8 | `AXInit` | — | N | (80216D98: traza sin otra prueba, no cuenta) |
 | 8 | `AXInitEx` | — | N |  |
-| 8 | `AXRegisterCallback` | 80218548 | 1 | orden (align.py) |
-| 8 | `__AXOutInit` | 802181A8 | 1 | orden (align.py ¹) |
-| 8 | `__AXOutInitDSP` | 802180DC | 1 | orden (align.py ¹) |
+| 8 | `AXRegisterCallback` | 80218548 | C | orden (align.py), traza: 1 llamada con 800EF390, que después se ejecuta 200.1 veces por segundo de juego desde 80217E80 (__AXOutNewFrame) |
+| 8 | `__AXOutInit` | 802181A8 | C | orden (align.py ¹), traza: registra el callback de AI 80217F90 (desde 802184A4), prepara el DMA con 640 bytes (desde 8021852C), en ese orden y una sola vez |
+| 8 | `__AXOutInitDSP` | 802180DC | C | orden (align.py ¹), traza: su única DSPAddTask (desde 80218184) carga el microcódigo de 803A76C0 (0x1EC0 bytes), HashEctor E2136399: AX en UCodes.cpp de Dolphin |
+| 8 | `__AXOutNewFrame` | 80217DD8 | C | orden (bloque AXInit…AXRegisterCallback ¹), traza: 200 veces, dos correos al DSP: BABE0180 (lista de órdenes de AX) y su dirección (803DAB00, 803DAE00), 200.1 veces por segundo de juego |
 | 8 | `ARInit` | 802150CC | C | orden (bloque ARRegisterDMACallback…ARQPostRequest ¹), firma de Dolphin, registros CC00501A |
 | 8 | `ARAlloc` | 80214FF0 | C | orden (align.py), firma de Dolphin |
 | 8 | `ARFree` | 80215058 | C | orden (align.py), firma de Dolphin |
