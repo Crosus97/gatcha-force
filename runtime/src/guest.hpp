@@ -324,6 +324,7 @@ private:
     uint64_t field = 0, ax = 0, dvd = 0;
     double gx_ms = 0, wait_ms = 0, ax_ms = 0, dvd_ms = 0, cpu_ms = 0, aurora_ms = 0;
     uint32_t pipelines = 0;
+    uint64_t cycles = 0, instructions = 0;
   } mark_;
   double ax_ms_ = 0, dvd_ms_ = 0;
   uint64_t pad_reads_ = 0;

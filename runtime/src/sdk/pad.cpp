@@ -14,7 +14,10 @@
 #define NOMINMAX
 #include <windows.h>
 #else
+#include <linux/perf_event.h>
+#include <sys/syscall.h>
 #include <time.h>
+#include <unistd.h>
 #endif
 
 namespace gatcha {
@@ -41,9 +44,30 @@ void Guest::set_pads(const Pads& pads) {
   pads_ = pads;
 }
 
+// Ciclos e instrucciones de usuario de este hilo (contadores del procesador, solo Linux; 0 si no
+// hay). A diferencia de los ms, no dependen de la frecuencia a la que vaya la CPU.
+static uint64_t thread_counter([[maybe_unused]] int which) {
+#ifdef __linux__
+  static thread_local int fd[2] = {-2, -2};
+  if (fd[which] == -2) {
+    perf_event_attr a{};
+    a.type = PERF_TYPE_HARDWARE;
+    a.size = sizeof a;
+    a.config = which == 0 ? PERF_COUNT_HW_CPU_CYCLES : PERF_COUNT_HW_INSTRUCTIONS;
+    a.exclude_kernel = 1;
+    a.exclude_hv = 1;
+    fd[which] = int(syscall(SYS_perf_event_open, &a, 0, -1, -1, 0));
+  }
+  uint64_t v = 0;
+  return fd[which] >= 0 && read(fd[which], &v, sizeof v) == ssize_t(sizeof v) ? v : 0;
+#else
+  return 0;
+#endif
+}
+
 bool Guest::time_frames_to(const std::string& path) {
   times_.open(path);
-  times_ << "lectura,ms,campos,ocupado,dormido,gx,espera_ventana,ax,ciclos_ax,lecturas_disco,ms_disco,cpu_hilo,aurora,shaders\n";
+  times_ << "lectura,ms,campos,ocupado,dormido,gx,espera_ventana,ax,ciclos_ax,lecturas_disco,ms_disco,cpu_hilo,aurora,shaders,ciclos,instrucciones\n";
   return times_.is_open();
 }
 
@@ -53,7 +77,7 @@ void Guest::frame_mark() {
   using Ms = std::chrono::duration<double, std::milli>;
   const FrameTimes now{std::chrono::steady_clock::now(), slept_total_, vi_retraces_, dsp_delivered_, dvd_reads_,
                        gx_.busy_ms, gx_.total_wait_ms, ax_ms_, dvd_ms_, thread_cpu_ms(),
-                       gx_.aurora_ms_sum, gx_.pipelines};
+                       gx_.aurora_ms_sum, gx_.pipelines, thread_counter(0), thread_counter(1)};
   if (mark_.at.time_since_epoch().count() != 0) {
     const double total = Ms(now.at - mark_.at).count(), slept = Ms(now.slept - mark_.slept).count();
     const double wait = now.wait_ms - mark_.wait_ms;
@@ -61,7 +85,8 @@ void Guest::frame_mark() {
            << slept << ',' << now.gx_ms - mark_.gx_ms << ',' << wait << ',' << now.ax_ms - mark_.ax_ms << ','
            << now.ax - mark_.ax << ',' << now.dvd - mark_.dvd << ',' << now.dvd_ms - mark_.dvd_ms << ','
            << now.cpu_ms - mark_.cpu_ms << ',' << now.aurora_ms - mark_.aurora_ms << ','
-           << now.pipelines - mark_.pipelines << '\n';
+           << now.pipelines - mark_.pipelines << ',' << now.cycles - mark_.cycles << ','
+           << now.instructions - mark_.instructions << '\n';
   }
   mark_ = now;
 }

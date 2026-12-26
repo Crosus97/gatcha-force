@@ -1746,6 +1746,32 @@ escritorio, Vulkan. Demo con semilla 0x1234 y `--tiempos`; mismas 990 lecturas d
 - **Proporción:** la imagen se estiraba a 16:10 porque aurora arranca con el ajuste FIT apagado; se pide
   con `AuroraSetViewportPolicy`.
 
+### 17.23 Por qué ModernGekko va más rápido en la Deck (26-12-2026)
+
+Misma demo (semilla 0x1234), mismas 900 lecturas alineadas por instrucciones por fotograma (desfase 336,
+correlación 0,986). Ciclos e instrucciones de usuario del hilo del juego, con los contadores del
+procesador: columnas nuevas de `--tiempos` y, en ModernGekko, un mod con un gancho en `PADRead`. Su módulo
+se compiló con el mismo DolRecomp y los mismos parches que el nuestro (doble núcleo, sin límite de velocidad).
+
+| Combate, por fotograma | Nuestro | ModernGekko | Nuestro, CPU acelerada |
+|---|---|---|---|
+| Ciclos (millones) | 40,1 | 50,2 | 44,4 |
+| Instrucciones (millones) | 74,4 | 83,2 | — |
+| De los ciclos, código del juego (perfil) | ~32 | ~37 | — |
+| Frecuencia real del hilo | 2,35 GHz | 3,45 GHz | 3,46 GHz |
+| CPU del hilo | 17,1 ms | 14,5 ms | ~12,9 ms |
+| FPS | 29,9 | ~66 | 54,3 |
+
+- **La diferencia es la frecuencia, no el código.** En modo escritorio la Deck se queda en 2,42 GHz con uno o
+  dos hilos ocupados y sube a 3,5 con tres. "CPU acelerada" son tres hilos de `pause` atados a otros núcleos:
+  sirven para medir, no son una solución (de 3 a 8,6 W).
+- **Mismo módulo:** las cabeceras y la coma flotante de GXRuntime son idénticas a las de la release (acceso
+  a memoria de GameCube y paired single), y lleva llamadas directas. `downcount` y la comprobación de
+  rango de la RAM son iguales en los dos. Los ganchos de entrada cuestan cerca del 3 % del hilo.
+- **Compilador:** gcc `-O3` aquí y clang 23 `-O2` allí; con clang, el nuestro no mejora (17.22).
+- Con la CPU acelerada, el trabajo es de 13,0 ms de media y 16,0 en el percentil 99; lo que aún pierde
+  fotogramas es la espera a aurora (2 ms).
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |
