@@ -12,7 +12,7 @@ audio() { echo "== audio a los $1 s"; pactl get-default-sink; pactl get-sink-vol
   pactl get-sink-mute @DEFAULT_SINK@; pactl list short sinks; pactl list sink-inputs; }
 ( LD_LIBRARY_PATH=; export LD_LIBRARY_PATH; t=0
   for s in 2 15 25 45 80; do sleep $((s - t)); t=$s; audio $s; done ) > titulo-audio.txt 2>&1 &
-timeout -s INT 100 ./gatcha-runtime --iso "Gotcha Force (USA).iso" --guion "600:UP,660:A" \
+timeout -s INT 100 ./gatcha-runtime --iso "Gotcha Force (USA).iso" --sin-tarjeta --guion "600:UP,660:A" \
   --volcado-audio titulo.pcm >> $log 2>&1
 echo "rc=$?" >> $log
 wait
