@@ -29,6 +29,12 @@
 //   --tarjeta DIR     carpeta de la tarjeta de memoria de la ranura A, con un .gci por partida (por
 //                     defecto, tarjeta-A en la carpeta de datos del usuario)
 //   --sin-tarjeta     ranura A vacía
+//   --datos DIR       todo lo que se escribe va dentro de DIR: user/GC (tarjeta y ajustes de la consola),
+//                     config, cache, registros, logs (salida de la sesión) y fallos (informes). Es lo que
+//                     usa la release
+//   --importar FICHERO  antes de empezar, copia a la tarjeta la partida de un .gci o una .raw de Dolphin
+//   --modulo FICHERO  módulo del juego (solo en la release, que lo lleva aparte)
+//   --pantalla-completa
 //   --osd             empieza con los datos de rendimiento en pantalla (F1, o Select + R1 en el mando)
 //   --registro DIR    carpeta del registro de rendimiento, una línea por segundo (por defecto, registros
 //                     en la carpeta de datos del usuario; con guion o semilla no se escribe)
@@ -50,8 +56,10 @@
 #include <dolphin/pad.h>
 
 #if GATCHA_HAVE_MODULE
+#include "crash.hpp"
 #include "disc.hpp"
 #include "guest.hpp"
+#include "module_loader.hpp"
 #include "osd.hpp"
 
 #include <SDL3/SDL_filesystem.h>
@@ -60,6 +68,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 #endif
 
 #include <vector>
@@ -188,7 +201,8 @@ int main(int argc, char* argv[]) {
   bool use_card = true;
   gatcha::Osd osd;
   std::string log_dir, profile_path;
-  std::string card_dir;
+  std::string card_dir, data_dir, import_from, module_path;
+  bool fullscreen = false;
   std::string sound_dump, times_path;
   long stall_at = -1, stall_ms = 0, fast_until = 0, clock_test_s = 0;
 #endif
@@ -231,6 +245,14 @@ int main(int argc, char* argv[]) {
       pad_script = argv[++i];
     } else if (std::strcmp(argv[i], "--tarjeta") == 0 && i + 1 < argc) {
       card_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--datos") == 0 && i + 1 < argc) {
+      data_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--importar") == 0 && i + 1 < argc) {
+      import_from = argv[++i];
+    } else if (std::strcmp(argv[i], "--modulo") == 0 && i + 1 < argc) {
+      module_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--pantalla-completa") == 0) {
+      fullscreen = true;
     } else if (std::strcmp(argv[i], "--perfil") == 0 && i + 1 < argc) {
       profile_path = argv[++i];
     } else if (std::strcmp(argv[i], "--osd") == 0) {
@@ -278,6 +300,12 @@ int main(int argc, char* argv[]) {
   static gatcha::Disc disc;
   static gatcha::Guest guest;
   std::string error;
+#if GATCHA_EXTERNAL_MODULE
+  if (!gatcha::load_module(module_path, error)) {
+    std::fprintf(stderr, "gatcha-runtime: %s\n", error.c_str());
+    return 1;
+  }
+#endif
   if (!disc.open(iso, error) || !guest.load(disc, console_type, error)) {
     std::fprintf(stderr, "gatcha-runtime: %s\n", error.c_str());
     return 1;
@@ -285,6 +313,31 @@ int main(int argc, char* argv[]) {
   if (!guest.set_pad_script(pad_script, error)) {
     std::fprintf(stderr, "gatcha-runtime: %s\n", error.c_str());
     return 2;
+  }
+  const auto as_path = [](const std::string& s) { return std::filesystem::path(std::u8string(s.begin(), s.end())); };
+  const auto as_text = [](const std::filesystem::path& p) {
+    const std::u8string s = p.u8string();
+    return std::string(s.begin(), s.end());
+  };
+  if (!data_dir.empty()) {
+    // La salida de la sesión, a un fichero: de ahí la copia el informe si el juego falla.
+    std::error_code ec;
+    const std::filesystem::path logs = as_path(data_dir) / "logs", log = logs / "juego.log";
+    std::filesystem::create_directories(logs, ec);
+    std::filesystem::rename(log, logs / "juego-anterior.log", ec);
+    std::printf("gatcha-runtime: registro de la sesión en %s\n", as_text(log).c_str());
+    std::fflush(stdout);
+#ifdef _WIN32
+    const bool redirected = _wfreopen(log.c_str(), L"w", stdout) && _dup2(_fileno(stdout), _fileno(stderr)) == 0;
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+#else
+    const bool redirected = std::freopen(log.c_str(), "w", stdout) && dup2(fileno(stdout), fileno(stderr)) >= 0;
+    std::setvbuf(stdout, nullptr, _IOLBF, 0);
+#endif
+    if (redirected)
+      gatcha::crash::install(as_path(data_dir) / "fallos", log, &guest.cpu());
+    if (log_dir.empty())
+      log_dir = as_text(as_path(data_dir) / "registros");
   }
   guest.fast_until = fast_until > 0 ? uint64_t(fast_until) : 0;
   guest.alarm_test = alarm_test;
@@ -310,14 +363,28 @@ int main(int argc, char* argv[]) {
   }
   if (use_card) {
     const bool own_dir = !card_dir.empty();
-    if (!own_dir) {
+    // La misma carpeta que usaban las versiones con ModernGekko (y Dolphin): sus partidas siguen valiendo.
+    const std::filesystem::path gc = as_path(data_dir) / "user" / "GC";
+    const bool in_data = !own_dir && !data_dir.empty();
+    if (in_data) {
+      card_dir = as_text(gc / "USA" / "Card A");
+    } else if (!own_dir) {
       char* pref = SDL_GetPrefPath(nullptr, "Gatcha Force");  // la misma carpeta que usa aurora
       card_dir = pref ? std::string(pref) + "tarjeta-A" : "tarjeta-A";
       SDL_free(pref);
     }
     const std::filesystem::path folder(std::u8string(card_dir.begin(), card_dir.end()));
     // Los ajustes de la consola, junto a la carpeta de la tarjeta (dentro de ella con --tarjeta).
-    guest.sram_path = (own_dir ? folder : folder.parent_path()) / "sram.bin";
+    guest.sram_path = (in_data ? gc : own_dir ? folder : folder.parent_path()) / "sram.bin";
+    std::vector<std::string> imported;
+    if (!import_from.empty()) {
+      if (gatcha::MemoryCard::import(folder, as_path(import_from), imported, error) == 0)
+        imported.push_back("no se importa: " + error);
+    } else if (in_data) {
+      gatcha::MemoryCard::import_found(folder, gc, imported);
+    }
+    for (const std::string& line : imported)
+      std::printf("[tarjeta] %s\n", line.c_str());
     if (guest.card().open(folder, error))
       std::printf("[tarjeta] ranura A: %s, %zu partidas\n", card_dir.c_str(), guest.card().files());
     else
@@ -336,6 +403,18 @@ int main(int argc, char* argv[]) {
   config.vsync = true;
 #if GATCHA_HAVE_MODULE
   config.vsync = fast_until <= 0;
+  config.startFullscreen = fullscreen;
+  std::string user_path, cache_path;  // aurora se queda con una copia
+  if (!data_dir.empty()) {
+    std::error_code ec;
+    const std::filesystem::path user = as_path(data_dir) / "config", cache = as_path(data_dir) / "cache" / "aurora";
+    std::filesystem::create_directories(user, ec);
+    std::filesystem::create_directories(cache, ec);
+    user_path = as_text(user) + "/";
+    cache_path = as_text(cache) + "/";
+    config.userPath = user_path.c_str();
+    config.cachePath = cache_path.c_str();
+  }
 #endif
   config.emulateXfb = true;  // el juego presenta con su copia a la XFB (GXCopyDisp)
   const AuroraInfo info = aurora_initialize(argc, argv, &config);

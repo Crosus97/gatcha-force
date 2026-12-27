@@ -226,15 +226,19 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 ### Estado para retomar (27-12-2026, runtime nativo)
 
 **Rama `runtime/m0`.** Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo de hoy está en
-`docs/RUNTIME-NATIVO.md`, 17.25 a 17.29. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
+`docs/RUNTIME-NATIVO.md`, 17.25 a 17.30. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
 parte de M2. Se ha jugado un combate del modo historia en el PC.
+
+**Release 0.1.0 (alfa), preparada y sin publicar.** Primera con el runtime nativo, para RecompLauncher (17.30). Notas en
+`packaging/notas/0.1.0.md`. Falta: el permiso del usuario para publicarla, y probarla en la Deck (tiempo de
+`prepare`, opening, combate y guardar). En la Deck hay instalada una 0.0.3, según el registro de RecompLauncher.
 
 **Hecho el 27-12-2026:**
 
 | Qué | Estado |
 |---|---|
 | Fotograma por trozos | Dibuja lo mismo que entero (17.25). `--espera-activa auto` por defecto en Linux |
-| Tarjeta de memoria | Ranura A, un `.gci` por partida (17.26). Guarda y carga en Windows; en Linux (WSL) guarda. **Sin probar:** en la Deck, y el intercambio con Dolphin. Falta importar `.raw` |
+| Tarjeta de memoria | Ranura A, un `.gci` por partida (17.26). Guarda y carga en Windows; en Linux (WSL) guarda. Importa `.gci` y `.raw` (17.30), y carga una partida de ModernGekko. **Sin probar:** en la Deck |
 | Reloj del juego | Desbordaba a los 455 s. Corregido |
 | Sonido mono y fecha de las partidas | Corregidos. La SRAM se guarda en `sram.bin` |
 | Coma flotante por parejas | SSE2 en línea y FPRF aplazado, igual bit a bit (17.29) |
@@ -249,16 +253,13 @@ parte de M2. Se ha jugado un combate del modo historia en el PC.
 - [ ] Vibración: sin empezar el código. `PADControlMotor` (80213B48) solo tiene la prueba de orden. Falta la traza en
       ModernGekko (`tools/trazasdk`), que ya está compilado en el portátil, con el módulo y el disco extraído. Después:
       sustituirla y llamar a `PADControlMotor` de aurora desde el hilo principal. `PADRead` nativa devuelve 0 (sin motor).
-- [ ] Informe de fallos: sin empezar. Al pararse, el runtime imprime un informe en la consola (`Guest::stop`), pero no
-      lo guarda en un fichero, y no recoge las caídas del propio programa.
+- [x] Informe de fallos en `fallos/` (17.30), probado en Windows (parada) y en Linux (caída).
 - [ ] Build de pruebas: sin empezar.
 
 **Lo siguiente, en este orden:**
-1. Vibración.
-2. Informe de fallos en un fichero.
-3. Probar la tarjeta en la Deck, con un acceso para jugar sin cronómetro (`gatcha-jugar.sh`, sin escribir: propuesto
-   al usuario, pendiente de respuesta).
-4. Build de pruebas.
+1. Publicar la 0.1.0 y probarla en la Deck.
+2. Vibración (lo averiguado, en 17.30).
+3. Build de pruebas.
 
 **Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas de la primera aparición de
 cada shader (#12) y las líneas del entrelazado en el opening (#22).

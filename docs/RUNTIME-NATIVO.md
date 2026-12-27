@@ -1837,7 +1837,7 @@ consulta `CARDGetResultCode` en cada fotograma.
 - Las partidas que borra el juego pasan a `borradas/`. Un `.gci` dañado, de otro juego o que no cabe se ignora
   y no se toca: si el nombre está ocupado, el juego guarda en otro.
 - Si no se puede escribir en la carpeta, el juego ve la ranura vacía.
-- Pendiente: importar imágenes `.raw` (decisión 3) y comprobar un `.gci` nuestro en Dolphin, y al revés.
+- Importar imágenes `.raw` (decisión 3): hecho, 17.30. Pendiente: comprobar un `.gci` nuestro en Dolphin.
 
 **Pruebas:**
 - `gatcha-prueba-tarjeta` (`tools/tarjeta`), con partidas inventadas: guardar con bloques salteados, recargar,
@@ -1937,6 +1937,40 @@ suena bien de principio a fin, y la demo va bien (de oído y a la vista, por el 
   las dos cosas, aunque en los tramos cargados la frecuencia es la misma (3,5 GHz). La demo es con espera automática en las dos.
 - El margen en el vídeo sigue siendo justo: el p95 del trabajo está en 16,8 ms. Siguiente paso si hiciera falta: las
   etiquetas de entrada de cada instrucción, que impiden guardar valores en registros.
+
+### 17.30 Release 0.1.0 (alfa) para RecompLauncher (27-12-2026)
+
+**Reparto.** En la release van compilados `gatcha-runtime` (aurora, Dawn, SDL3), `gatcha-dol` y `dolrecomp`. En la
+máquina del jugador, `gatcha-force --prepare` (`runtime/launcher`) saca `main.dol` de la ISO, lo traduce y compila
+`build/gg4e08_module.so` con el toolchain de la release. El runtime lo carga con `dlopen` y comprueba antes que
+`CPUState` mide lo mismo en los dos. El resto del disco se lee de la ISO al jugar. Se monta con `make tarball`.
+
+**Carpeta de datos** (`--datos`): `user/GC/USA/Card A` (partidas), `user/GC/sram.bin`, `config`, `cache`,
+`registros`, `logs` y `fallos`. Tras un `prepare` correcto se borran `build/gGG4E08_recomp.so` y `game/`, de las 0.0.x.
+
+**Informe de fallos** (`runtime/src/crash.cpp`): `fallos/fallo-FECHA.txt` con versión, causa, registros del juego y el
+registro de la sesión; en Linux, también la pila. Lo dejan las caídas del programa y las paradas del runtime.
+Cerrar la ventana no.
+
+**Importar de Dolphin** (`MemoryCard::import`): un `.gci`, o la partida de `GG4E08` de una `.raw`. La que había pasa a
+`sustituidas/`. Sin pedirlo, solo se importa si nunca ha habido partida y hay un `MemoryCardA*.raw` en `user/GC`.
+
+**Pruebas:**
+- `prepare` completo en WSL (i7-12800H, 20 hilos), en una ruta con espacios, tilde y apóstrofo, con `PATH` vacío y
+  restos de la 0.0.x: 354 s, módulo de 70 MB, restos borrados y `SRAM.raw` intacto. Otra pasada: `Already built`. Otro
+  disco: `wrong-input`. **Sin medir en la Deck.**
+- Arranque desde esa carpeta: 400 fotogramas y salida 0. Con `kill -SEGV`: informe con pila y salida 139.
+- Módulo con clang 23 `-O3` (`tools/fpcheck`): 20 millones de operaciones y 20.000 llamadas a 8027C0DC, idénticas bit a
+  bit. Por llamada, 6,42 µs; con gcc, 6,78.
+- Partida real hecha con ModernGekko: importada, cargada desde el título y continuada en el mapa (Windows).
+- `tools/comprueba-release.cpp`: ningún fichero de la release lleva 64 bytes seguidos de `main.dol`, sin contar
+  tablas genéricas (enteros consecutivos, mayúsculas y minúsculas, zigzag de JPEG).
+
+**Vibración, lo averiguado** (sin empezar el código): `PADControlMotor` 80213B48 (canal, orden) llama a `SISetCommand`
+con `0x40 << 16 | modo | orden` y a `SITransferCommands` (retornos 80213BC4 y 80213BC8). La llaman 8010D450
+(secuencias) y 8010D8F8 (orden 0 o 2). Las peticiones entran por 8010D880(jugador, patrón), desde 80068124
+(combate) y 800FF8C4 (OPTION: activar la vibración lanza el patrón 5). Para la traza en ModernGekko, el guion
+`1000:START,1200:RIGHT,1260:UP,1330:A` lleva a OPTION con la tarjeta vacía.
 
 ### 17.6 Hitos rehechos
 

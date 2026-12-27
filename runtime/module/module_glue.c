@@ -10,3 +10,5 @@ int gatcha_module_call(CPUState* ctx, u32 address) { return dolrecomp_call(ctx, 
 u32 gatcha_module_dol_size(void) { return GATCHA_DOL_SIZE; }
 
 u64 gatcha_module_dol_fnv1a64(void) { return GATCHA_DOL_FNV1A64; }
+
+u32 gatcha_module_cpu_state_size(void) { return (u32)sizeof(CPUState); }

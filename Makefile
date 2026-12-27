@@ -65,6 +65,9 @@ help:
 	@echo "  make llvm-run ISO=path/to.iso    Build LLVM objects and launch the game"
 	@echo "  make clean                       Remove all build output"
 	@echo ""
+	@echo "  make release                     Release con el runtime nativo, en dist/nativo"
+	@echo "  make tarball                     Lo mismo y el .tar.xz para publicar"
+	@echo ""
 	@echo "  make deck-sync / deck-run / deck-bench   Steam Deck por SSH (DECK= en local.mk)"
 	@echo ""
 	@echo "  make run ISO=iso/Your\\ Game.iso   # first time for a new game"
@@ -291,12 +294,59 @@ dist: moderngekko launcher dolrecomp-patched
 	else echo "aviso: sin toolchain ($(TOOLCHAIN_DIR)); ejecuta tools/fetch-toolchain.py"; fi
 	@du -sh $(DIST_DIR)
 
-# Tarball para probar en Linux / Steam Deck: dist/GatchaForce-<versión>-Linux-x64.tar.xz
-VERSION ?= 0.0.4
+# --- Release con el runtime nativo -------------------------------------------------
+# make release   monta dist/nativo/gatcha-force: gatcha-force, bin/ (runtime, gatcha-dol y dolrecomp ya
+#                compilados), module/ (lo que prepare compila junto al código del juego), toolchain y
+#                licencias. No necesita la ISO ni ModernGekko.
+# make tarball   lo mismo y dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
+# Los símbolos se quedan en build/release, para leer la pila de los informes de fallo.
+VERSION ?= 0.1.0
 TARBALL := dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
+REL     := dist/nativo/gatcha-force
+RELB    := build/release
+RELDEPS := $(RELB)/_deps
+RELEASE_JOBS ?= 14
 
-tarball: dist
-	tar -C dist -cf - gatcha-force | xz -T0 -6 > $(TARBALL)
+.PHONY: release
+release:
+	@test -x $(TOOLCHAIN_DIR)/bin/clang || { echo "Falta el toolchain: python3 tools/fetch-toolchain.py"; exit 1; }
+	cmake -S runtime -B $(RELB) -G Ninja -DCMAKE_BUILD_TYPE=Release -DGATCHA_RELEASE=ON \
+		-DGATCHA_VERSION=$(VERSION) -DCMAKE_C_FLAGS=-g1 -DCMAKE_CXX_FLAGS=-g1
+	CMAKE_BUILD_PARALLEL_LEVEL=$(RELEASE_JOBS) ninja -C $(RELB) -j$(RELEASE_JOBS) \
+		gatcha-runtime gatcha-force gatcha-dol gatcha_dolrecomp gatcha_font
+	rm -rf $(REL)
+	mkdir -p $(REL)/bin $(REL)/module/GXRuntime/include/core $(REL)/module/GXRuntime/src/core \
+		$(REL)/toolchain/bin $(REL)/licenses
+	strip -o $(REL)/gatcha-force $(RELB)/gatcha-force
+	strip -o $(REL)/bin/gatcha-runtime $(RELB)/gatcha-runtime
+	strip -o $(REL)/bin/gatcha-dol $(RELB)/gatcha-dol
+	strip -o $(REL)/bin/dolrecomp $(RELB)/dolrecomp-build/dolrecomp
+	cp $(RELB)/font_ansi.bin $(RELB)/font_ansi-LICENSE.txt $(REL)/bin/
+	cp runtime/module/module_glue.c runtime/module/gg4e08_module.h runtime/sdk/GG4E08-hooks.txt $(REL)/module/
+	cp runtime/third_party/GXRuntime/include/core/*.h $(REL)/module/GXRuntime/include/core/
+	cp runtime/third_party/GXRuntime/src/core/cpu*.[ch] $(REL)/module/GXRuntime/src/core/
+	cp recomplauncher.json packaging/check-system.sh packaging/THIRD-PARTY.md $(REL)/
+	cp -a $(TOOLCHAIN_DIR)/bin/clang $(TOOLCHAIN_DIR)/bin/ld.lld $(REL)/toolchain/bin/
+	for b in clang-23 lld ninja; do strip -o $(REL)/toolchain/bin/$$b $(TOOLCHAIN_DIR)/bin/$$b || exit 1; done
+	tar -C $(TOOLCHAIN_DIR) -cf - -T tools/toolchain-used.txt | tar -C $(REL)/toolchain -xf -
+	cp LICENSE $(REL)/licenses/GPL-3.0.txt
+	cp $(DOLRECOMP_DIR)/LICENSE $(REL)/licenses/DolRecomp-LICENSE.txt
+	cp packaging/licenses/*.txt $(REL)/licenses/
+	cp lib/aurora/LICENSE $(REL)/licenses/aurora-LICENSE.txt
+	cp $(RELDEPS)/sdl-src/LICENSE.txt $(REL)/licenses/SDL-LICENSE.txt
+	cp $(RELDEPS)/imgui-src/LICENSE.txt $(REL)/licenses/imgui-LICENSE.txt
+	cp $(RELDEPS)/abseil-cpp-src/LICENSE $(REL)/licenses/abseil-LICENSE.txt
+	cp $(RELDEPS)/xxhash-src/LICENSE $(REL)/licenses/xxHash-LICENSE.txt
+	cp $(RELDEPS)/fmt-src/LICENSE $(REL)/licenses/fmt-LICENSE.txt
+	cp $(RELDEPS)/tracy-src/LICENSE $(REL)/licenses/tracy-LICENSE.txt
+	cp $(RELDEPS)/nlohmann_json-src/LICENSE.MIT $(REL)/licenses/nlohmann-json-LICENSE.txt
+	cp $(TOOLCHAIN_DIR)/licenses/llvm.txt $(REL)/licenses/LLVM-LICENSE.txt
+	cp $(TOOLCHAIN_DIR)/licenses/ninja.txt $(REL)/licenses/ninja-COPYING.txt
+	cp $(TOOLCHAIN_DIR)/sysroot/usr/share/doc/libc6-dev/copyright $(REL)/licenses/glibc-COPYRIGHT.txt
+	@du -sh $(REL)
+
+tarball: release
+	tar -C dist/nativo --owner=0 --group=0 --numeric-owner --sort=name -cf - gatcha-force | xz -T0 -6 > $(TARBALL)
 	@ls -la $(TARBALL); sha256sum $(TARBALL)
 
 # --- Steam Deck: ciclo de desarrollo por SSH ---------------------------------------

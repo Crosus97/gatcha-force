@@ -20,7 +20,8 @@
   },
   "start": {
     "program": ["gatcha-force"],
-    "args": ["--data", "{data}"]
+    "args": ["--iso={input:game}", "--data", "{data}"],
+    "opens": "game"
   },
   "saves": ["{data}/user/GC"],
   "system": {

@@ -1,8 +1,11 @@
 # Textos de licencia descargados
 
 Textos de licencia de componentes cuyo paquete precompilado no los trae. Están copiados sin
-cambios de su repositorio original, en la versión que usa el proyecto. `make dist` los copia a
+cambios de su repositorio original, en la versión que usa el proyecto. `make release` los copia a
 `licenses/` de la release.
+
+`nod-dependencias.txt` y `Dawn-dependencias.txt` son los textos de las bibliotecas que esos dos paquetes
+llevan enlazadas. Los genera `tools/licencias.py` (ahí está de dónde sale cada uno).
 
 | Fichero | Componente | Origen | sha256 |
 |---|---|---|---|

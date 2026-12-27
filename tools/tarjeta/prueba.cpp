@@ -149,6 +149,67 @@ int main(int argc, char** argv) {
     Bytes out(128);
     CHECK(!c.read(256 * 8192 - 64, out) && !c.write(0xFFFFFFF0u, out) && !c.erase_sector(100));
   }
+  {
+    // Importar de Dolphin: una .raw de 128 Mbit con dos juegos, y un .gci. Los originales no cambian.
+    const fs::path from = dir / "dolphin", to = dir / "importada";
+    fs::create_directories(from);
+    Bytes raw(size_t(2048) * 8192, 0xFF);
+    const auto at = [&](unsigned n) { return raw.begin() + size_t(n) * 8192; };
+    Bytes other = entry("otro juego", 5, 1), ours = entry("prueba:1", 2000, 2);
+    other[0] = 'X';
+    Bytes d(8192, 0xFF), f(8192, 0), a(8192, 0x11), b(8192, 0x22);
+    std::copy(other.begin(), other.end(), d.begin());
+    std::copy(ours.begin(), ours.end(), d.begin() + 64);
+    put(d, 0x1FFA, 7);
+    seal(d, 0, 8188, 0x1FFC);
+    put(f, 5 * 2, 0xFFFF);
+    put(f, 2000 * 2, 9);
+    put(f, 9 * 2, 0xFFFF);
+    put(f, 4, 3);
+    seal(f, 4, 8188, 0);
+    std::copy(d.begin(), d.end(), at(2));  // solo una copia buena del directorio y de la FAT
+    std::copy(f.begin(), f.end(), at(3));
+    std::copy(a.begin(), a.end(), at(2000));
+    std::copy(b.begin(), b.end(), at(9));
+    spit(from / "MemoryCardA.USA.raw", raw);
+    Bytes want = ours;
+    want.insert(want.end(), a.begin(), a.end());
+    want.insert(want.end(), b.begin(), b.end());
+
+    std::vector<std::string> log;
+    MemoryCard::import_found(to, from, log);
+    const fs::path save = to / "08-GG4E-prueba_1.gci";
+    CHECK(slurp(save) == want && slurp(from / "MemoryCardA.USA.raw") == raw);
+    CHECK(std::distance(fs::directory_iterator(to), fs::directory_iterator()) == 1);
+    MemoryCard c;
+    CHECK(c.open(to, error) && c.files() == 1 && sector(c, 5) == a && sector(c, 6) == b);
+
+    // Con partida no se importa nada solo; pidiéndolo, la anterior se aparta.
+    Bytes newer = want;
+    newer[100] = 0x33;
+    spit(from / "nueva.gci", newer);
+    log.clear();
+    MemoryCard::import_found(to, from, log);
+    CHECK(log.empty() && slurp(save) == want);
+    CHECK(MemoryCard::import(to, from / "nueva.gci", log, error) == 1);
+    CHECK(slurp(save) == newer && slurp(to / "sustituidas/08-GG4E-prueba_1.gci") == want);
+    CHECK(slurp(from / "nueva.gci") == newer);
+    // Borrada: no vuelve sola en el siguiente arranque.
+    fs::remove(save);
+    MemoryCard::import_found(to, from, log);
+    CHECK(!fs::exists(save));
+
+    // Lo que no vale se rechaza sin tocar nada.
+    raw[size_t(2) * 8192] ^= 1;
+    spit(from / "rota.raw", raw);
+    spit(from / "corta.raw", Bytes(1000, 0));
+    spit(from / "ajena.gci", other);
+    for (const char* bad : {"rota.raw", "corta.raw", "ajena.gci", "no-existe.raw"}) {
+      error.clear();
+      CHECK(MemoryCard::import(to, from / bad, log, error) == 0 && !error.empty());
+    }
+    CHECK(!fs::exists(save));
+  }
   std::printf(failures ? "%d fallos\n" : "tarjeta: todo bien\n", failures);
   return failures != 0;
 }

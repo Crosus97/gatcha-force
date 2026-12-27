@@ -1,5 +1,7 @@
 #include "guest.hpp"
 
+#include "crash.hpp"
+
 #include "disc.hpp"
 #include "gg4e08_module.h"
 #include "sdk/sdk.hpp"
@@ -1655,7 +1657,10 @@ void Guest::stop(const std::string& reason) {
                   hook_calls_[i], hook_calls_[i] == 1 ? "" : "s");
   std::fflush(stdout);
   std::fflush(stderr);
-  std::_Exit(3);
+  const bool closed = stop_requested.load(std::memory_order_relaxed);
+  if (!closed)
+    crash::report(reason.c_str());
+  std::_Exit(closed ? 0 : 3);
 }
 
 // ---- Lo que pide el código traducido --------------------------------------------------------

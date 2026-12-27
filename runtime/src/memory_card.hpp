@@ -27,6 +27,16 @@ public:
   bool open(const std::filesystem::path& folder, std::string& error);
   bool present() const { return !image_.empty(); }
 
+  // Copia a la carpeta las partidas de Gotcha Force de un .gci o de una imagen de tarjeta .raw de
+  // Dolphin (de las de otros juegos no se hace caso). `source` solo se lee. Si la carpeta ya tiene esa
+  // partida, la anterior pasa a sustituidas/ con la fecha. Antes de open(). Devuelve cuántas.
+  static size_t import(const std::filesystem::path& folder, const std::filesystem::path& source,
+                       std::vector<std::string>& log, std::string& error);
+  // Lo mismo, sin que nadie lo pida: solo si la carpeta no tiene ni ha tenido partidas (ni borradas ni
+  // sustituidas) y hay una tarjeta MemoryCardA*.raw en ella o en `raw_folder`.
+  static void import_found(const std::filesystem::path& folder, const std::filesystem::path& raw_folder,
+                           std::vector<std::string>& log);
+
   // Bloque de identificación, con el número de serie derivado del identificador de la SRAM como en
   // __CARDFormatRegionAsync: es lo que comprueba VerifyID (80220260-80220360).
   void write_id(std::span<const uint8_t> flash_id, uint16_t encoding);
@@ -52,10 +62,9 @@ private:
 
   uint8_t* block(uint32_t n) { return image_.data() + size_t(n) * kSectorSize; }
   const uint8_t* block(uint32_t n) const { return image_.data() + size_t(n) * kSectorSize; }
-  // La copia válida más reciente del directorio (bloques 1 y 2) o de la FAT (3 y 4); nullptr si ninguna.
-  const uint8_t* newest(uint32_t first, bool directory) const;
-  bool write_file(const std::filesystem::path& path, const std::vector<uint8_t>& data);
-  std::filesystem::path new_path(const Key& key) const;
+  static bool write_file(const std::filesystem::path& path, const std::vector<uint8_t>& data);
+  static Key key_of(const uint8_t* entry);
+  static std::filesystem::path new_path(const std::filesystem::path& folder, const Key& key);
 
   std::filesystem::path folder_;
   std::vector<uint8_t> image_;
