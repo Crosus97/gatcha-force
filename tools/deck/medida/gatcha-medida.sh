@@ -9,7 +9,7 @@ una() { n=$1; shift; rm -f $n.csv
   timeout -s INT 110 ./gatcha-runtime --iso "Gotcha Force (USA).iso" --console devkit --guion "600:UP,660:A" --semilla 0x1234 --tiempos $n.csv "$@" >> $n.log 2>&1
   wait; }
 rm -f juego.fin
-una g0                                       # durmiendo en las esperas
+una g0 --espera-activa 0                     # durmiendo en las esperas
 una gA --espera-activa auto                  # espera automática
 una gE --espera-activa auto --gx-entero      # igual, sin la opción 1
 echo fin > juego.fin

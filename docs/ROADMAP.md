@@ -202,8 +202,8 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [x] Primera medida en la Deck (17.22): menú a 60, combate a 30.
     - [x] Combate a 60 en la Deck, en modo juego: 59,7 FPS con `--espera-activa auto` y el fotograma por
           trozos (17.24).
-    - [ ] Comparar las imágenes por trozos y con `--gx-entero` (el modo por trozos ya es el normal).
-    - [ ] Activar `--espera-activa auto` por defecto en Linux (ahora hay que pasarlo).
+    - [x] Comparar las imágenes por trozos y con `--gx-entero`: idénticas píxel a píxel (17.25).
+    - [x] `--espera-activa auto` por defecto en Linux.
     - [ ] Picos fijos de la demo (lecturas 4161, 4374 y 5313): son CPU del juego, no disco ni shaders.
     - [ ] Primera aparición de cada shader: paradas de hasta 1,7 s en la Deck (#12).
     - [ ] **Antes de la primera release del runtime nativo:** canales auxiliares, Dolby y retardo entre
@@ -219,8 +219,7 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 en Windows) y el combate a 60 en la Deck en modo juego.
 
 **Lo siguiente, en este orden:**
-1. En el PC, comparar imágenes del combate por trozos y con `--gx-entero` (mismo fotograma con
-   `--congelar N`, misma semilla). Si son iguales, `--espera-activa auto` por defecto en Linux.
+1. ~~Comparar imágenes del combate por trozos y con `--gx-entero`~~: hecho el 27-12-2026 (17.25).
 2. M2: mandos y tarjeta de memoria. No está empezado.
 
 **Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas de la primera

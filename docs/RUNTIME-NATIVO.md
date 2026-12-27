@@ -1791,10 +1791,26 @@ El menú va a 59,9 en las tres y sigue durmiendo (2,3-2,4 GHz). Sonido: 0 cortes
   nunca, sí (59,3 FPS, 3,49 GHz, 7,3 W).
 - **Fotograma por trozos:** aurora recibe las órdenes en trozos de 16 KiB mientras el juego dibuja, como la
   GPU de la consola, y el fin de dibujo solo espera al último. No se copia nada. `--gx-entero` vuelve a lo
-  anterior. Falta comparar las imágenes de los dos modos.
+  anterior. Las imágenes son iguales (17.25).
 - **Gobernador `performance`**, solo como medida: 58,6 FPS. Al volver a `powersave`, la preferencia de
   energía se queda en `performance` hasta reiniciar.
 - `--avance` no acelera en modo juego (SteamOS limita a 60) y no envía sonido: no sirve para medir allí.
+
+### 17.25 Por trozos y entero dibujan lo mismo (27-12-2026)
+
+En Windows (D3D12), demo con semilla 0x1234, cuatro ráfagas de cinco fotogramas seguidos en el combate (4700,
+4900, 5100 y 5300), capturando solo la ventana (1280x960) con `tools/win/captura.ps1`:
+
+| Comparación | Capturas idénticas píxel a píxel |
+|---|---|
+| Por trozos, dos ejecuciones | 20 de 20 |
+| Por trozos y `--gx-entero` | 16 de 20 |
+
+- Las 16 coinciden con un fotograma de desfase fijo: el N por trozos es el N-1 entero. Las 4 sin pareja son
+  la primera de cada ráfaga, cuya pareja no se capturó. El desfase es del juego, que usa el reloj real; por
+  eso no basta con comparar el mismo número de fotograma.
+- `--congelar` acepta ahora una lista: para medio segundo en cada fotograma y del todo en el último.
+- **`--espera-activa auto` es el valor por defecto en Linux.** `--espera-activa 0` vuelve a dormir siempre.
 
 ### 17.6 Hitos rehechos
 

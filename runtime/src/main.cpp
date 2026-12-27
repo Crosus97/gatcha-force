@@ -14,13 +14,15 @@
 //   --sin-espera      el bucle de espera del SDK da vueltas en vez de dormir (para comparar)
 //   --frames  cierra la ventana tras N fotogramas (para las pruebas)
 //   --volcado-gx DIR N  guarda en DIR la FIFO capturada y la traducida de los N primeros fotogramas
-//   --congelar N      tras presentar el fotograma N del juego deja de pedir más (para capturarlo)
+//   --congelar N,...  tras presentar el fotograma N del juego deja de pedir más (para capturarlo); con
+//                     varios, en orden creciente, para medio segundo en cada uno y del todo en el último
 //   --guion TEXTO     pulsaciones para las pruebas: N:BOTONES[:DURACIÓN],... (N y duración en
 //                     llamadas a PADRead, una por fotograma; por ejemplo 600:A,900:START:10)
 //   --semilla N       fija el azar del juego, para repetir la misma demo
 //   --gx-entero       envía cada fotograma a aurora entero al cerrarse, no por trozos (para comparar)
 //   --espera-activa MS  da vueltas, sin dormir, el final de cada espera de fotograma (100: siempre;
-//                     auto: siempre, pero solo con fotogramas cargados)
+//                     auto: siempre, pero solo con fotogramas cargados; por defecto, auto en Linux
+//                     y 0, dormir, en Windows)
 //   --tiempos FICHERO guarda en CSV el reparto del tiempo de cada fotograma del juego
 //   --sin-sonido      no abre la tarjeta de sonido
 //   --volcado-audio FICHERO  guarda lo que se envía a la tarjeta (s16 estéreo, 32 kHz)
@@ -112,12 +114,16 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
   std::string iso = GATCHA_DEFAULT_ISO;
   uint32_t console_type = gatcha::Guest::kConsoleRetail;
+#ifdef __linux__
+  double spin_wait_ms = gatcha::Guest::kSpinAuto;  // sin esto la Deck no sube de frecuencia (17.24)
+#else
   double spin_wait_ms = 0;
+#endif
   bool gx_stream = true;
   bool alarm_test = false, idle_sleep = true, dvd_test = false, fpu_test = false;
   std::string gx_dump_dir;
   int gx_dump_frames = 0;
-  long freeze_at = -1;
+  std::vector<long> freeze_at;
   std::string pad_script;
   uint16_t seed = 0;
   bool sound = true;
@@ -140,7 +146,18 @@ int main(int argc, char* argv[]) {
       gx_dump_dir = argv[++i];
       gx_dump_frames = std::atoi(argv[++i]);
     } else if (std::strcmp(argv[i], "--congelar") == 0 && i + 1 < argc) {
-      freeze_at = std::strtol(argv[++i], nullptr, 10);
+      for (const char* p = argv[++i];; ++p) {
+        char* end = nullptr;
+        const long n = std::strtol(p, &end, 10);
+        if (end == p || (*end != ',' && *end != '\0') || n <= (freeze_at.empty() ? 0 : freeze_at.back())) {
+          std::fprintf(stderr, "gatcha-runtime: --congelar espera fotogramas en orden creciente: %s\n", argv[i]);
+          return 2;
+        }
+        freeze_at.push_back(n);
+        p = end;
+        if (*p == '\0')
+          break;
+      }
     } else if (std::strcmp(argv[i], "--prueba-parada") == 0 && i + 2 < argc) {
       stall_at = std::strtol(argv[++i], nullptr, 10);
       stall_ms = std::strtol(argv[++i], nullptr, 10);
@@ -254,6 +271,9 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
   gatcha::GxBridge::Piece piece;
   long game_frames = 0;
+  size_t next_freeze = 0;  // índice en freeze_at
+  bool frozen = false;
+  std::chrono::steady_clock::time_point frozen_until{};
   bool have_frame = false;
   uint32_t pipelines_seen = 0;
 #endif
@@ -273,7 +293,12 @@ int main(int argc, char* argv[]) {
     // reenvía: aurora volvería a leer de la RAM vértices y texturas que el juego ya ha cambiado.
     constexpr auto kFrameWait = std::chrono::milliseconds(16);
     if (!have_frame) {
-      if (freeze_at >= 0 && game_frames >= freeze_at)
+      if (frozen && next_freeze < freeze_at.size() && std::chrono::steady_clock::now() >= frozen_until) {
+        frozen = false;
+        std::printf("[gx] fotograma %ld del juego: sigue\n", game_frames);
+        std::fflush(stdout);
+      }
+      if (frozen)
         std::this_thread::sleep_for(kFrameWait);
       else
         have_frame = guest.gx().take_piece(piece, kFrameWait);
@@ -291,10 +316,7 @@ int main(int argc, char* argv[]) {
     have_frame = false;
     if (game_frames + 1 == fast_until)
       aurora_enable_vsync(true);
-    if (++game_frames == freeze_at) {
-      std::printf("[gx] fotograma %ld del juego presentado: congelado\n", game_frames);
-      std::fflush(stdout);
-    }
+    ++game_frames;
     {
       using Clock = std::chrono::steady_clock;
       auto t0 = Clock::now();
@@ -335,6 +357,15 @@ int main(int argc, char* argv[]) {
     GXSetCopyClear(GXColor{24, 24, 40, 255}, GX_MAX_Z24);
 #endif
     aurora_end_frame();
+#if GATCHA_HAVE_MODULE
+    if (next_freeze < freeze_at.size() && game_frames == freeze_at[next_freeze]) {
+      ++next_freeze;
+      frozen = true;
+      frozen_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+      std::printf("[gx] fotograma %ld del juego presentado: congelado\n", game_frames);
+      std::fflush(stdout);
+    }
+#endif
     if (max_frames >= 0 && ++frames >= max_frames) exiting = true;
   }
 
