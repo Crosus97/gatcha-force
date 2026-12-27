@@ -1854,6 +1854,30 @@ consulta `CARDGetResultCode` en cada fotograma.
 - **Fecha:** la base de tiempo arrancaba en 0 (partidas del 1-1-2000). Ahora, con la fecha, como en Dolphin. Con
   `--semilla` sigue en 0, para que las pruebas se repitan.
 
+### 17.27 Mando y teclado (M2, en curso; 27-12-2026)
+
+**Mando físico:** funciona en la Deck en modo juego (probado por el usuario). En el PC, sin probar.
+
+**Teclado** (`set_keyboard_defaults`, `runtime/src/main.cpp`), en el puerto 1 y a la vez que el mando. Son teclas
+por posición, así que no dependen del idioma:
+
+| Mando | Teclas | Mando | Teclas |
+|---|---|---|---|
+| Palanca | W A S D | Y | I |
+| Cruceta | flechas | L | U |
+| Palanca C | T F G H | R | O |
+| A | K o espacio | Z | P |
+| B | J | START | Intro |
+| X | L | | |
+
+Probado en Windows mandando pulsaciones a la ventana: START, palanca, cruceta y A, del título a OPTION.
+
+**Vibración: pendiente.** `PADControlMotor` (80213B48) solo tiene la prueba de orden. Falta la traza en ModernGekko.
+
+**Vídeo del opening en la Deck: pendiente.** Con la espera desactivada (`--espera-activa 0`), el usuario oyó el
+sonido mal hacia la mitad. La salida no tuvo cortes. En las lecturas 5040-5280 baja el trabajo, la CPU cae de 3,5
+a 2,4 GHz y sigue ahí hasta la 5460, con el hilo del juego ocupado casi todo el tiempo desde la 5280. Causa sin confirmar.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

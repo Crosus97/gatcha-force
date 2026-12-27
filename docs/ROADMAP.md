@@ -214,7 +214,9 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [x] El reloj del juego desbordaba a los 455 s; elegir MONO paraba el runtime; las partidas salían con
           fecha del año 2000. Los tres, corregidos (17.26).
     - [ ] Tarjeta en la Deck, intercambio con Dolphin e importar `.raw`.
-    - [ ] Mando físico, vibración y teclado.
+    - [x] Teclado en el puerto 1 y mando físico en la Deck (17.27).
+    - [ ] Vibración, y mando físico en el PC.
+    - [ ] Sonido del vídeo del opening en la Deck: se oye mal hacia la mitad (17.27).
   - [ ] M3: combate jugable.
   - [ ] M4: Deck y release.
 
@@ -225,11 +227,11 @@ en Windows) y el combate a 60 en la Deck en modo juego.
 
 **Lo siguiente, en este orden:**
 1. ~~Comparar imágenes del combate por trozos y con `--gx-entero`~~: hecho el 27-12-2026 (17.25).
-2. M2: la tarjeta de memoria está hecha (17.26). Sigue el mando: físico, vibración y teclado.
+2. M2: hechos la tarjeta de memoria (17.26) y el teclado (17.27). Siguen el sonido del opening en la Deck y la vibración.
 
-**Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas de la primera
-aparición de cada shader (#12), y confirmar de oído la música del título en la Deck en modo juego (el
-registro dice que se envía entera, sin cortes).
+**Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313) y las paradas de la primera
+aparición de cada shader (#12). La música del título y la demo en la Deck en modo juego, confirmadas de oído
+(27-12-2026).
 
 **Normas de trabajo acordadas:**
 - Lo que rompe el dibujo en general se arregla al momento; los fallos visuales sueltos, a una issue.

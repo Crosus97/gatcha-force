@@ -18,6 +18,8 @@
 //                     varios, en orden creciente, para medio segundo en cada uno y del todo en el último
 //   --guion TEXTO     pulsaciones para las pruebas: N:BOTONES[:DURACIÓN],... (N y duración en
 //                     llamadas a PADRead, una por fotograma; por ejemplo 600:A,900:START:10)
+//                     Sin guion, teclado en el puerto 1: WASD palanca, flechas cruceta, TFGH palanca C,
+//                     K o espacio A, J B, L X, I Y, U L, O R, P Z, Intro START
 //   --semilla N       fija el azar del juego, para repetir la misma demo
 //   --gx-entero       envía cada fotograma a aurora entero al cerrarse, no por trozos (para comparar)
 //   --espera-activa MS  da vueltas, sin dormir, el final de cada espera de fotograma (100: siempre;
@@ -38,6 +40,7 @@
 #include <aurora/event.h>
 #include <aurora/gfx.h>
 #include <aurora/main.h>
+#include <aurora/pad.hpp>
 #include <dolphin/gx.h>
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/pad.h>
@@ -98,6 +101,42 @@ const char* backend_name(AuroraBackend backend) {
 }
 
 #if GATCHA_HAVE_MODULE
+// Teclado en el puerto 1, además del mando que haya. Son teclas por posición (nombres del teclado
+// estadounidense), así que valen en cualquier idioma. aurora guarda los cambios en su perfil.
+void set_keyboard_defaults() {
+  using aurora::binding::Binding;
+  using aurora::binding::PhysicalInput;
+  const auto& c = aurora::pad::controls();
+  const auto source = aurora::input::keyboard_source().id;
+  const struct {
+    SDL_Scancode key;
+    aurora::binding::ControlId control;
+    float scale = 1.f;
+  } keys[] = {
+      {SDL_SCANCODE_W, c.leftY},        {SDL_SCANCODE_S, c.leftY, -1.f},  // palanca
+      {SDL_SCANCODE_D, c.leftX},        {SDL_SCANCODE_A, c.leftX, -1.f},
+      {SDL_SCANCODE_T, c.rightY},       {SDL_SCANCODE_G, c.rightY, -1.f},  // palanca C
+      {SDL_SCANCODE_H, c.rightX},       {SDL_SCANCODE_F, c.rightX, -1.f},
+      {SDL_SCANCODE_UP, c.up},          {SDL_SCANCODE_DOWN, c.down},  // cruceta
+      {SDL_SCANCODE_LEFT, c.left},      {SDL_SCANCODE_RIGHT, c.right},
+      {SDL_SCANCODE_K, c.a},            {SDL_SCANCODE_SPACE, c.a},
+      {SDL_SCANCODE_J, c.b},            {SDL_SCANCODE_L, c.x},
+      {SDL_SCANCODE_I, c.y},            {SDL_SCANCODE_U, c.l},
+      {SDL_SCANCODE_O, c.r},            {SDL_SCANCODE_P, c.z},
+      {SDL_SCANCODE_RETURN, c.start},
+  };
+  std::vector<Binding> bindings;
+  for (const auto& k : keys) {
+    Binding b;
+    b.input.source = source;
+    b.input.control = PhysicalInput::Key{k.key};
+    b.target = k.control;
+    b.scale = k.scale;
+    bindings.push_back(std::move(b));
+  }
+  aurora::pad::set_default_keyboard_bindings(0, std::move(bindings));
+}
+
 // Mandos de aurora (SDL3) → copia que lee PADRead nativa. Solo desde el hilo principal.
 void update_pads(gatcha::Guest& guest) {
   PADStatus status[PAD_CHANMAX];
@@ -295,6 +334,7 @@ int main(int argc, char* argv[]) {
   if (std::string error; sound && !guest.audio_out().open(error))
     std::fprintf(stderr, "gatcha-runtime: sin salida de sonido (%s); el juego sigue mudo\n", error.c_str());
   PADInit();
+  set_keyboard_defaults();
   std::thread cpu([] { guest.run(); });
   cpu.detach();  // Guest::run no vuelve: la parada imprime el informe y termina el proceso
 #endif
