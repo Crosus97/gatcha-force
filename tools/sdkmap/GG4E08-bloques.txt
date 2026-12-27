@@ -22,3 +22,4 @@ __GXDefaultTexRegionCallback __GXWriteFifoIntReset 80223DE4 80225784
 GXSetDrawDone __GXPEInit 80227004 8022758C
 GXPokeDstAlpha GXPokeZMode 8022732C 80227388
 GXSetScissorBoxOffset GXClearGPMetric 8022C1B4 8022CB08
+__CARDExtHandler CARDSetStatusAsync 8021D154 802238BC

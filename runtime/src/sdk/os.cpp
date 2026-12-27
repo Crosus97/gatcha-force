@@ -3,7 +3,9 @@
 
 #include "../guest.hpp"
 
+#include <algorithm>
 #include <cstdio>
+#include <fstream>
 #include <cstring>
 
 namespace gatcha::sdk {
@@ -93,6 +95,8 @@ void fill_default_sram(Guest& g) {
     g.write8(kSram + i, s[i]);
 }
 
+void load_sram(Guest& g);
+
 // void __OSInitSram(void) — 802050A4.
 void OSInitSram(Guest& g) {
   // 802050CC-802050D0: sin bloqueo.
@@ -101,6 +105,7 @@ void OSInitSram(Guest& g) {
   // 802050D4-802051B0: lectura de los 64 bytes por EXI (canal 0, dispositivo 1, orden 0x20000100);
   // aquí, los valores por defecto. 802051B4: sincronizada = 1 si todo fue bien.
   fill_default_sram(g);
+  load_sram(g);
   g.write32(kSram + 76u, 1);
   // 802051B8-802051BC: posición de escritura al final.
   g.write32(kSram + 64u, 64);
@@ -214,6 +219,73 @@ void OSGetResetButtonState(Guest& g) {
   g.cpu().gpr[3] = result;
 }
 
+// SRAM guardada de otra ejecución. Solo vale si su suma cuadra (802052D8-80205468).
+uint32_t sram_sum(Guest& g) {
+  uint16_t sum = 0, inv = 0;
+  for (uint32_t i = 12; i < 20; i += 2) {
+    const uint16_t v = g.read16(kSram + i);
+    sum = uint16_t(sum + v);
+    inv = uint16_t(inv + uint16_t(~v));
+  }
+  return uint32_t(sum) << 16 | inv;
+}
+
+void load_sram(Guest& g) {
+  if (g.sram_path.empty())
+    return;
+  std::ifstream f(g.sram_path, std::ios::binary);
+  char data[64];
+  if (!f.read(data, sizeof data) || f.peek() != std::ifstream::traits_type::eof())
+    return;
+  for (uint32_t i = 0; i < sizeof data; ++i)
+    g.write8(kSram + i, uint8_t(data[i]));
+  if (g.read32(kSram) != sram_sum(g)) {
+    std::fprintf(stderr, "[sram] fichero dañado: se usan los ajustes por defecto\n");
+    fill_default_sram(g);
+  }
+}
+
+void save_sram(Guest& g) {
+  if (g.sram_path.empty())
+    return;
+  std::ofstream f(g.sram_path, std::ios::binary | std::ios::trunc);
+  f.write(reinterpret_cast<const char*>(g.ptr(kSram, 64)), 64);
+  if (!f.flush())
+    std::fprintf(stderr, "[sram] no se han podido guardar los ajustes de la consola\n");
+}
+
+// BOOL UnlockSram(BOOL commit, u32 offset) — 80205298. Lo llaman __OSUnlockSram, __OSUnlockSramEx y
+// OSSetSoundMode/OSSetProgressiveMode. Bloque de control: SRAM en 0, primer byte cambiado en 64,
+// interrupciones guardadas en 68, cerrojo en 72 y escritura terminada en 76.
+// Con commit, el original corrige los datos y los escribe en el chip por EXI (802054B8-80205590); aquí
+// van a sram_path y la escritura siempre termina bien.
+void UnlockSram(Guest& g) {
+  auto& c = g.cpu();
+  if (c.gpr[3] != 0) {
+    if (c.gpr[4] == 0) {
+      // 802052C0-802052D4: un modo de vídeo fuera de rango pasa a 0.
+      const uint8_t flags = g.read8(kSram + 19u);
+      if ((flags & 3) > 2)
+        g.write8(kSram + 19u, uint8_t(flags & ~3u));
+      // 802052D8-80205468: suma de 12 a 19 y suma de los complementos.
+      g.write32(kSram, sram_sum(g));
+    }
+    // 8020546C-802054B0: el campo de 60 fuera de rango se borra si se ha tocado esa parte.
+    if (std::min(c.gpr[4], g.read32(kSram + 64u)) <= 20) {
+      const uint16_t v = g.read16(kSram + 60u);
+      if ((v & 0x7C00) == 0x5000 || (v & 0xC0) == 0xC0)
+        g.write16(kSram + 60u, 0);
+    }
+    g.write32(kSram + 76u, 1);
+    g.write32(kSram + 64u, 64);
+    save_sram(g);
+  }
+  // 802055AC-802055BC
+  g.write32(kSram + 72u, 0);
+  g.call(0x802037DCu, {g.read32(kSram + 68u)});  // OSRestoreInterrupts
+  c.gpr[3] = g.read32(kSram + 76u);
+}
+
 constexpr Native kNatives[] = {
     {"OSGetResetButtonState", &OSGetResetButtonState},
     {"OSGetFontEncode", &OSGetFontEncode},
@@ -230,6 +302,7 @@ constexpr Native kNatives[] = {
     {"LCDisable", &Nothing},
     {"__OSInitAudioSystem", &OSInitAudioSystem},
     {"__OSInitSram", &OSInitSram},
+    {"UnlockSram", &UnlockSram},
     {"OSReport", &OSReport},
     {"OSPanic", &OSPanic},
     {"__OSMaskInterrupts", &OSMaskInterrupts},

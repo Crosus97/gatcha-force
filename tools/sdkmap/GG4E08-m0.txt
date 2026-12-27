@@ -166,3 +166,11 @@
 8 ARQPostRequest
 3 __OSReadROM
 6 PADRead
+9 CARDProbeEx
+9 CARDMountAsync
+9 CARDUnmount
+9 DoUnmount
+9 __CARDReadSegment
+9 __CARDWritePage
+9 __CARDEraseSector
+3 UnlockSram

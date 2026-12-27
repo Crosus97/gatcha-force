@@ -387,7 +387,9 @@ bool Guest::load(const Disc& disc, uint32_t console_type, std::string& error) {
 uint64_t Guest::timebase_now() const {
   const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() -
                                                                        tb_origin_).count();
-  return tb_at_origin_ + uint64_t(ns) * kTimebaseHz / 1000000000ull;
+  // 40,5 MHz / 1 GHz = 81 / 2000: multiplicar por la frecuencia entera desborda a los 455 s.
+  static_assert(kTimebaseHz / 500000u == 81u && kTimebaseHz % 500000u == 0);
+  return tb_at_origin_ + uint64_t(ns) * 81u / 2000u;
 }
 
 void Guest::set_timebase(uint64_t value) {
@@ -404,7 +406,11 @@ void Guest::set_timebase(uint64_t value) {
 void Guest::run() {
   started_ = std::chrono::steady_clock::now();
   last_service_ = started_;
-  set_timebase(0);
+  // Como en Dolphin (SystemTimers.cpp, SetFakeTBStartValue): la base de tiempo arranca con la fecha,
+  // en segundos desde el 1-1-2000. OSGetTime la usa para fechar las partidas. Con --semilla arranca en
+  // 0, para que las pruebas se repitan.
+  set_timebase(test_seed != 0 ? 0 : uint64_t(uint32_t(local_time_since_1970() - 0x386D4380)) * kTimebaseHz);
+  tb_origin_ -= std::chrono::seconds(clock_test_s);
   fast_ = fast_until > 0;
   std::printf("[gatcha] arranque en %08X\n", ctx_.pc);
   std::fflush(stdout);
@@ -519,6 +525,12 @@ void Guest::service_events() {
     deliver_ar();
     return;
   }
+  if (!card_events_.empty()) {
+    deliver_card();
+    return;
+  }
+  if (card_.dirty() && card_idle())
+    sync_card();
   if (!dsp_events_.empty()) {
     const auto t0 = std::chrono::steady_clock::now();
     deliver_dsp();  // aquí corre el ciclo de AX entero
@@ -714,6 +726,27 @@ void Guest::deliver_ar() {
   deliver_interrupt(read32(ctx_.gpr[13] + uint32_t(-20280)), 0, 0, false);
 }
 
+// ---- Tarjeta de memoria (17.26) ----
+void Guest::deliver_card() {
+  const auto [callback, chan] = card_events_.front();
+  card_events_.pop_front();
+  ++card_orders_;
+  if (callback != 0)
+    deliver_interrupt(callback, chan, 0, false);
+}
+
+// Con una operación en curso el resultado de la ranura es -1 (CARD_RESULT_BUSY): el directorio o los
+// datos pueden estar a medias y no se llevan a la carpeta.
+bool Guest::card_idle() { return card_events_.empty() && read32(card_control(0) + 4u) != 0xFFFFFFFFu; }
+
+void Guest::sync_card() {
+  card_.sync();
+  for (const std::string& line : card_.log())
+    std::printf("[tarjeta] %s\n", line.c_str());
+  std::fflush(stdout);
+  card_.clear_log();
+}
+
 // ---- Audio mudo (paso 8) ----
 constexpr uint64_t kAiDmaTicks = 40500000ull * 5 / 1000;  // 5 ms en ticks de la base de tiempo
 
@@ -878,6 +911,12 @@ void Guest::deliver_retrace() {
 }
 
 void Guest::report_vi() {
+  if (card_.present()) {
+    if (card_.dirty() && card_idle())
+      sync_card();
+    std::printf("[tarjeta] %" PRIu64 " órdenes, %zu partidas%s\n", card_orders_, card_.files(),
+                card_.dirty() ? "; HAY CAMBIOS SIN GUARDAR (operación a medias o error de escritura)" : "");
+  }
   if (ai_active_ || ar_dmas_ || dsp_delivered_)
     std::printf("[audio] bloques de AI (5 ms): %" PRIu64 " (entregados con retraso: %" PRIu64
                 ", saltados: %" PRIu64 "); sucesos de la tarea del DSP: %" PRIu64 "; DMA de ARAM: %" PRIu64 " (%.1f MiB)\n",

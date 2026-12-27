@@ -1812,6 +1812,48 @@ En Windows (D3D12), demo con semilla 0x1234, cuatro ráfagas de cinco fotogramas
 - `--congelar` acepta ahora una lista: para medio segundo en cada fotograma y del todo en el último.
 - **`--espera-activa auto` es el valor por defecto en Linux.** `--espera-activa 0` vuelve a dormir siempre.
 
+### 17.26 Tarjeta de memoria (M2; 27-12-2026)
+
+**Dónde se corta.** El diseño (sección 5) hablaba de sustituir las `CARD*` de alto nivel. El juego usa además
+tres sin nombre confirmado (80223BFC, 80223CC0 y 80223D00: ni firma ni pareja en Melee), así que se corta más
+abajo: solo es nativa la frontera con el hardware, y el directorio, la FAT, los permisos, el reparto de bloques
+y `__CARDVerify` siguen siendo el SDK traducido. Las siete, con orden y firma de Dolphin:
+
+| Función | Qué hace la nativa |
+|---|---|
+| `CARDProbeEx` 80220F58 | Tarjeta de 16 Mbit (251 bloques) en la ranura A; la B, vacía |
+| `CARDMountAsync` 8022161C | Rellena el bloque de control como `DoMount`, copia los 5 bloques del sistema y deja el último paso a `__CARDMountCallback` traducida |
+| `CARDUnmount` 80221858, `DoUnmount` 802217BC | Sueltan la ranura |
+| `__CARDReadSegment` 8021DC60, `__CARDWritePage` 8021DD94, `__CARDEraseSector` 8021DEB0 | 512 bytes, 128 bytes y 8 KiB sobre la imagen en memoria |
+
+Cada orden termina en el siguiente punto seguro, con su callback como interrupción. El juego no pasa callbacks:
+consulta `CARDGetResultCode` en cada fotograma.
+
+**Ficheros** (`runtime/src/memory_card.cpp`): un `.gci` por partida (cabecera de 64 bytes y bloques de 8 KiB).
+- Carpeta `tarjeta-A` en los datos del usuario (Windows: `%APPDATA%\Gatcha Force`; Linux:
+  `~/.local/share/Gatcha Force`). `--tarjeta DIR` la cambia y `--sin-tarjeta` deja la ranura vacía. Las medidas y
+  capturas repetibles usan `--sin-tarjeta`.
+- Se escriben cuando la ranura queda libre, enteros en un fichero aparte y cambiando el nombre después.
+- Las partidas que borra el juego pasan a `borradas/`. Un `.gci` dañado, de otro juego o que no cabe se ignora
+  y no se toca: si el nombre está ocupado, el juego guarda en otro.
+- Si no se puede escribir en la carpeta, el juego ve la ranura vacía.
+- Pendiente: importar imágenes `.raw` (decisión 3) y comprobar un `.gci` nuestro en Dolphin, y al revés.
+
+**Pruebas:**
+- `gatcha-prueba-tarjeta` (`tools/tarjeta`), con partidas inventadas: guardar con bloques salteados, recargar,
+  borrar, directorio a medias y ficheros dañados. También con ASan y UBSan.
+- En el juego, en Windows: sin partida lo dice; guarda al salir de EDIT FORCE y de OPTION (10 bloques); se carga en
+  otro proceso; un `.gci` cortado queda intacto. Con tarjeta, el arranque se salta «No Memory Card found».
+
+**Fallos encontrados al probarla:**
+- **Reloj:** `timebase_now` multiplicaba nanosegundos por 40.500.000 y desbordaba 64 bits a los 455 s: el
+  reloj del juego daba un salto atrás. Ahora multiplica por 81/2000. `--prueba-reloj 440` arranca cerca de ese punto.
+- **Sonido mono:** `OSSetSoundMode` escribe la SRAM por EXI y el runtime se paraba. `UnlockSram` (80205298, orden y
+  firma) es nativa y la SRAM se guarda en `sram.bin`, junto a la carpeta de la tarjeta. El modo de sonido no va
+  en la partida.
+- **Fecha:** la base de tiempo arrancaba en 0 (partidas del 1-1-2000). Ahora, con la fecha, como en Dolphin. Con
+  `--semilla` sigue en 0, para que las pruebas se repitan.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

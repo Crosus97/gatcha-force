@@ -12,6 +12,7 @@
 #include "ax/mixer.hpp"
 #include "core/cpu.h"
 #include "gxbridge.hpp"
+#include "memory_card.hpp"
 
 #include <array>
 #include <atomic>
@@ -171,6 +172,18 @@ public:
   bool time_frames_to(const std::string& path);
   void frame_mark();
 
+  // Fichero con la SRAM de la consola (64 bytes: sonido estéreo o mono y poco más). Vacío: no se guarda.
+  std::filesystem::path sram_path;
+
+  // ---- Tarjeta de memoria (docs/RUNTIME-NATIVO.md 17.26) ----
+  MemoryCard& card() { return card_; }
+  // Bloque de control de CARD de una ranura (CARDGetResultCode, 8021E1B0-8021E1C0).
+  static constexpr uint32_t card_control(uint32_t chan) { return 0x803F50E0u + chan * 272u; }
+  // Orden de la tarjeta terminada: callback(canal, 0) en el siguiente punto seguro.
+  void card_event(uint32_t callback, uint32_t chan) { card_events_.push_back({callback, chan}); }
+  bool card_idle();   // sin orden pendiente ni operación del SDK en curso
+  void sync_card();   // lleva los cambios a la carpeta y los apunta en el registro
+
   // ---- Puente GX (paso 7, docs/RUNTIME-NATIVO.md 17.13) ----
   GxBridge& gx() { return gx_; }
   // DCInvalidateRange: si cae sobre el destino de una copia de EFB a textura, la CPU va a leer
@@ -184,6 +197,7 @@ public:
   static constexpr double kSpinAuto = -1;
   double spin_wait_ms = 0;
   uint64_t fast_until = 0;  // --avance: sin esperas hasta ese fotograma
+  long clock_test_s = 0;    // --prueba-reloj: el reloj arranca como si llevara estos segundos en marcha
   bool alarm_test = false;
   bool dvd_test = false;
   bool fpu_test = false;
@@ -214,6 +228,10 @@ private:
   void deliver_interrupt(uint32_t handler, uint32_t a0, uint32_t a1, bool a1_is_context, uint32_t wake_queue = 0);
   void deliver_pe();
   void deliver_ar();
+  void deliver_card();
+  MemoryCard card_;
+  std::deque<std::pair<uint32_t, uint32_t>> card_events_;
+  uint64_t card_orders_ = 0;
   void fpu_unavailable();
   void system_call();
   uint64_t fpu_switches_ = 0;

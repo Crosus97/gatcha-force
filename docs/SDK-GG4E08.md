@@ -290,3 +290,11 @@ llama). Funciones llamadas pero sin criterio propio que comprobar (`OSInitAlarm`
 | 8 | `ARQPostRequest` | 80216C3C | C | orden (bloque ARRegisterDMACallback…ARQPostRequest), firma de Dolphin |
 | 3 | `__OSReadROM` | 8020562C | C | traza: 48 llamadas desde 80202B08; trozos de hasta 256 bytes seguidos de 1FCF00 a 1FFEFF (fuente ANSI de la ROM del IPL) y todas devuelven TRUE, lee la ROM del IPL: EXILock y EXISelect (0, 1), EXIImm de 4 bytes con desplazamiento << 6 y EXIDma de r4 bytes en r3 |
 | 6 | `PADRead` | 8021379C | C | orden (bloque PADClamp…PADSetSamplingCallback), traza: 400 llamadas desde 8010D4CC; deja un PADStatus por canal con su error de PAD y devuelve la máscara de canales con motor; en 399, mando en el puerto 0 (err 0, máscara 80000000) y ninguno en los demás (err -1) |
+| 9 | `CARDProbeEx` | 80220F58 | C | orden (align.py ¹), firma de Dolphin |
+| 9 | `CARDMountAsync` | 8022161C | C | orden (align.py), firma de Dolphin |
+| 9 | `CARDUnmount` | 80221858 | C | orden (bloque __CARDExtHandler…CARDSetStatusAsync), firma de Dolphin |
+| 9 | `DoUnmount` | 802217BC | C | orden (align.py), firma de Dolphin |
+| 9 | `__CARDReadSegment` | 8021DC60 | C | orden (align.py), firma de Dolphin |
+| 9 | `__CARDWritePage` | 8021DD94 | C | orden (align.py), firma de Dolphin |
+| 9 | `__CARDEraseSector` | 8021DEB0 | C | orden (align.py), firma de Dolphin |
+| 3 | `UnlockSram` | 80205298 | C | orden (align.py ¹), firma de Dolphin |

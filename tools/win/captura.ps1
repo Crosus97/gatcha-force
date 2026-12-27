@@ -15,6 +15,9 @@ param(
     [Parameter(Mandatory)][string]$Salida,
     [string]$Extra = '',
     [int]$Limite = 150,
+    [string]$Guion = '600:UP,660:A',
+    [string]$Semilla = '0x1234',   # 0: azar y reloj de verdad
+    [string]$Tarjeta = '',   # carpeta de la tarjeta de memoria; vacío, sin tarjeta
     [string]$Exe = (Join-Path $PSScriptRoot '..\..\build\win-clang-cl\gatcha-runtime.exe'),
     [string[]]$Compara
 )
@@ -73,7 +76,8 @@ if ($Compara) {
 New-Item -ItemType Directory -Force $Salida | Out-Null
 $log = Join-Path $Salida "$Nombre.log"
 Remove-Item $log -ErrorAction SilentlyContinue
-$args_ = "--console devkit --guion `"600:UP,660:A`" --semilla 0x1234 --sin-sonido --congelar $($Fotogramas -join ',') --avance $($Fotogramas[-1]) $Extra"
+$ranura = if ($Tarjeta) { "--tarjeta `"$Tarjeta`"" } else { '--sin-tarjeta' }
+$args_ = "$ranura --console devkit --guion `"$Guion`" --semilla $Semilla --sin-sonido --congelar $($Fotogramas -join ',') --avance $($Fotogramas[-1]) $Extra"
 $p = Start-Process -FilePath $Exe -ArgumentList $args_ -WorkingDirectory $Salida -RedirectStandardOutput $log -RedirectStandardError "$log.err" -PassThru
 $mal = 0
 try {

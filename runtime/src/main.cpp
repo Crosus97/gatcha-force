@@ -24,10 +24,14 @@
 //                     auto: siempre, pero solo con fotogramas cargados; por defecto, auto en Linux
 //                     y 0, dormir, en Windows)
 //   --tiempos FICHERO guarda en CSV el reparto del tiempo de cada fotograma del juego
+//   --tarjeta DIR     carpeta de la tarjeta de memoria de la ranura A, con un .gci por partida (por
+//                     defecto, tarjeta-A en la carpeta de datos del usuario)
+//   --sin-tarjeta     ranura A vacía
 //   --sin-sonido      no abre la tarjeta de sonido
 //   --volcado-audio FICHERO  guarda lo que se envía a la tarjeta (s16 estéreo, 32 kHz)
 //   --prueba-parada N MS  para el hilo principal MS milisegundos en el fotograma N del juego (como
 //                     al arrastrar la ventana)
+//   --prueba-reloj S  el reloj del juego arranca como si llevara S segundos en marcha
 //   --avance N        sin esperas ni vsync hasta el fotograma N (el reloj del juego salta al
 //                     siguiente suceso); después, normal
 #include <aurora/aurora.h>
@@ -43,7 +47,9 @@
 #include "guest.hpp"
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_stdinc.h>
 
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #endif
@@ -127,8 +133,10 @@ int main(int argc, char* argv[]) {
   std::string pad_script;
   uint16_t seed = 0;
   bool sound = true;
+  bool use_card = true;
+  std::string card_dir;
   std::string sound_dump, times_path;
-  long stall_at = -1, stall_ms = 0, fast_until = 0;
+  long stall_at = -1, stall_ms = 0, fast_until = 0, clock_test_s = 0;
 #endif
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
@@ -161,10 +169,16 @@ int main(int argc, char* argv[]) {
     } else if (std::strcmp(argv[i], "--prueba-parada") == 0 && i + 2 < argc) {
       stall_at = std::strtol(argv[++i], nullptr, 10);
       stall_ms = std::strtol(argv[++i], nullptr, 10);
+    } else if (std::strcmp(argv[i], "--prueba-reloj") == 0 && i + 1 < argc) {
+      clock_test_s = std::strtol(argv[++i], nullptr, 10);
     } else if (std::strcmp(argv[i], "--avance") == 0 && i + 1 < argc) {
       fast_until = std::strtol(argv[++i], nullptr, 10);
     } else if (std::strcmp(argv[i], "--guion") == 0 && i + 1 < argc) {
       pad_script = argv[++i];
+    } else if (std::strcmp(argv[i], "--tarjeta") == 0 && i + 1 < argc) {
+      card_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--sin-tarjeta") == 0) {
+      use_card = false;
     } else if (std::strcmp(argv[i], "--sin-sonido") == 0) {
       sound = false;
     } else if (std::strcmp(argv[i], "--volcado-audio") == 0 && i + 1 < argc) {
@@ -214,6 +228,7 @@ int main(int argc, char* argv[]) {
   }
   guest.fast_until = fast_until > 0 ? uint64_t(fast_until) : 0;
   guest.alarm_test = alarm_test;
+  guest.clock_test_s = clock_test_s;
   guest.test_seed = seed;
   if (!times_path.empty() && !guest.time_frames_to(times_path))
     std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", times_path.c_str());
@@ -222,6 +237,24 @@ int main(int argc, char* argv[]) {
   guest.dvd_test = dvd_test;
   guest.fpu_test = fpu_test;
   guest.gx().stream = gx_stream;
+  if (use_card) {
+    const bool own_dir = !card_dir.empty();
+    if (!own_dir) {
+      char* pref = SDL_GetPrefPath(nullptr, "Gatcha Force");  // la misma carpeta que usa aurora
+      card_dir = pref ? std::string(pref) + "tarjeta-A" : "tarjeta-A";
+      SDL_free(pref);
+    }
+    const std::filesystem::path folder(std::u8string(card_dir.begin(), card_dir.end()));
+    // Los ajustes de la consola, junto a la carpeta de la tarjeta (dentro de ella con --tarjeta).
+    guest.sram_path = (own_dir ? folder : folder.parent_path()) / "sram.bin";
+    if (guest.card().open(folder, error))
+      std::printf("[tarjeta] ranura A: %s, %zu partidas\n", card_dir.c_str(), guest.card().files());
+    else
+      std::fprintf(stderr, "gatcha-runtime: sin tarjeta de memoria: %s\n", error.c_str());
+    for (const std::string& line : guest.card().log())
+      std::printf("[tarjeta] %s\n", line.c_str());
+    guest.card().clear_log();
+  }
   guest.gx().dump_dir = gx_dump_dir;
   guest.gx().dump_frames = gx_dump_frames;
 #endif

@@ -149,7 +149,7 @@ target_link_libraries(gatcha-runtime PRIVATE aurora::core aurora::gx aurora::mai
 add_dependencies(gatcha-runtime gatcha_font)
 if (GATCHA_ISO)
   target_sources(gatcha-runtime PRIVATE src/guest.cpp src/audio_out.cpp src/gxbridge.cpp src/sdk/format.cpp src/sdk/os.cpp src/sdk/exi.cpp src/sdk/si.cpp src/sdk/alarm.cpp src/sdk/dvd.cpp src/sdk/context.cpp src/sdk/gx.cpp src/sdk/vi.cpp
-    src/sdk/audio.cpp src/ax/mixer.cpp src/sdk/pad.cpp src/sdk/table.cpp)
+    src/sdk/audio.cpp src/ax/mixer.cpp src/sdk/pad.cpp src/sdk/card.cpp src/memory_card.cpp src/sdk/table.cpp)
   target_include_directories(gatcha-runtime PRIVATE module "${CMAKE_BINARY_DIR}/generated")
   target_link_libraries(gatcha-runtime PRIVATE gatcha_disc gg4e08_module)
   target_compile_definitions(gatcha-runtime PRIVATE GATCHA_HAVE_MODULE=1 "GATCHA_DEFAULT_ISO=\"${GATCHA_ISO}\"")
@@ -159,6 +159,15 @@ if (MSVC)
 else ()
   target_compile_options(gatcha-runtime PRIVATE -Wall -Wextra)
 endif ()
+# Prueba de la tarjeta de memoria con partidas inventadas: no usa la ISO ni aurora.
+add_executable(gatcha-prueba-tarjeta EXCLUDE_FROM_ALL "${GATCHA_ROOT}/tools/tarjeta/prueba.cpp" src/memory_card.cpp)
+target_include_directories(gatcha-prueba-tarjeta PRIVATE src)
+if (MSVC)
+  target_compile_options(gatcha-prueba-tarjeta PRIVATE /W4 /utf-8)
+else ()
+  target_compile_options(gatcha-prueba-tarjeta PRIVATE -Wall -Wextra)
+endif ()
+
 # En Windows aurora enlaza Dawn y SDL3 como DLL: se copian junto al ejecutable (también las de
 # DXC que Dawn carga en tiempo de ejecución).
 include("${GATCHA_ROOT}/lib/aurora/cmake/AuroraCopyRuntimeDLLs.cmake")
