@@ -1,0 +1,393 @@
+diff --git a/include/core/cpu.h b/include/core/cpu.h
+index 9014c54..06b945f 100644
+--- a/include/core/cpu.h
++++ b/include/core/cpu.h
+@@ -15,6 +15,16 @@ extern "C" {
+ #define GXRUNTIME_ALWAYS_INLINE inline
+ #endif
+ 
++/* Gatcha Force (patches/DolRecomp/GXRuntime/0003): GXRT_INLINE for the fast paths, which gcc otherwise leaves as
++ * calls, and GXRT_SLOW for the paths that should stay out of the caller. */
++#if defined(_MSC_VER) && !defined(__clang__)
++#define GXRT_INLINE __forceinline
++#define GXRT_SLOW __declspec(noinline)
++#else
++#define GXRT_INLINE inline __attribute__((always_inline))
++#define GXRT_SLOW __attribute__((noinline, cold, unused))
++#endif
++
+ // Minimal CPU support ABI for generated code and CPU tests.
+ //
+ // ABI status:
+@@ -163,6 +173,9 @@ struct CPUState {
+     PPCSPRRead spr_read;
+     PPCSPRWrite spr_write;
+     PPCCacheControl cache_control;
++    /* Gatcha Force (0003): FPRF (FPSCR bits 12-16) left for later. 0: fpscr is up to date; otherwise, the
++     * complement of the f32 bits of the last result, never a NaN. gxrt_fprf_sync() works it out. */
++    u32 fprf_pending;
+ };
+ 
+ #include <stdio.h>
+@@ -414,8 +427,8 @@ void ppc_lazy_fp_set_enabled(bool enabled);
+ extern bool g_ppc_lazy_fp_enabled;
+ bool ppc_fp_raise_unavailable(CPUState* cpu, u32 cia);
+ 
+-static inline bool ppc_fp_available_inline(CPUState* cpu, u32 cia) {
+-    if (!g_ppc_lazy_fp_enabled || (cpu->msr & PPC_MSR_FP))
++static GXRT_INLINE bool ppc_fp_available_inline(CPUState* cpu, u32 cia) {
++    if ((cpu->msr & PPC_MSR_FP) || !g_ppc_lazy_fp_enabled)
+         return true;
+     return ppc_fp_raise_unavailable(cpu, cia);
+ }
+@@ -464,7 +477,7 @@ static inline f64 gxrt_psq_lane_load(CPUState* cpu, u32 ea, u32 type, f64 mult)
+     return (f64)(f32)(raw * mult);
+ }
+ 
+-static inline bool ppc_psq_load_inline(CPUState* cpu, u8 frD, u32 ea, bool w,
++static GXRT_SLOW bool gxrt_psq_load_c(CPUState* cpu, u8 frD, u32 ea, bool w,
+                                        u8 gqr_index, bool indexed, u32 cia) {
+     const u32 gqr = cpu->gqr[gqr_index & 7u];
+     const u32 type = (gqr >> 16) & 7u;
+@@ -510,7 +523,7 @@ static inline void gxrt_psq_lane_store(CPUState* cpu, u32 ea, u32 type, f32 mult
+     }
+ }
+ 
+-static inline bool ppc_psq_store_inline(CPUState* cpu, u8 frS, u32 ea, bool w,
++static GXRT_SLOW bool gxrt_psq_store_c(CPUState* cpu, u8 frS, u32 ea, bool w,
+                                         u8 gqr_index, bool indexed, u32 cia) {
+     const u32 gqr = cpu->gqr[gqr_index & 7u];
+     const u32 type = gqr & 7u;
+@@ -600,14 +613,30 @@ static inline void gxrt_set_fprf_f32(CPUState* cpu, f32 value) {
+     cpu->fpscr = (cpu->fpscr & ~(0x1Fu << 12)) | ((c & 0x1Fu) << 12);
+ }
+ 
++#define GXRT_LAZY_FPRF 1
++/* Brings FPRF up to date in fpscr. Needed before anything that reads fpscr whole or changes part of FPRF. */
++static inline void gxrt_fprf_sync(CPUState* cpu) {
++    if (cpu->fprf_pending) {
++        const u32 bits = ~cpu->fprf_pending;
++        cpu->fprf_pending = 0;
++        gxrt_set_fprf_f32(cpu, f32_value(bits));
++    }
++}
++
++static GXRT_INLINE void gxrt_fprf_later(CPUState* cpu, f32 value) {
++    u32 bits;
++    memcpy(&bits, &value, sizeof(bits));
++    cpu->fprf_pending = ~bits;
++}
++
+ /* fp_write_single() */
+-static inline void gxrt_write_single(CPUState* cpu, u8 d, f32 rounded) {
++static GXRT_INLINE void gxrt_write_single(CPUState* cpu, u8 d, f32 rounded) {
+     cpu->fpr[d] = (f64)rounded;
+     cpu->ps1[d] = (f64)rounded;
+-    gxrt_set_fprf_f32(cpu, rounded);
++    gxrt_fprf_later(cpu, rounded);
+ }
+ 
+-static inline void gxrt_fadds(CPUState* cpu, u8 d, u8 a, u8 b) {
++static GXRT_INLINE void gxrt_fadds(CPUState* cpu, u8 d, u8 a, u8 b) {
+     const f64 va = cpu->fpr[a], vb = cpu->fpr[b];
+     if (gxrt_f64_finite(va) && gxrt_f64_finite(vb)) {
+         gxrt_write_single(cpu, d, gxrt_force_single(cpu, va + vb));
+@@ -616,7 +645,7 @@ static inline void gxrt_fadds(CPUState* cpu, u8 d, u8 a, u8 b) {
+     ppc_fadds(cpu, d, a, b);
+ }
+ 
+-static inline void gxrt_fsubs(CPUState* cpu, u8 d, u8 a, u8 b) {
++static GXRT_INLINE void gxrt_fsubs(CPUState* cpu, u8 d, u8 a, u8 b) {
+     const f64 va = cpu->fpr[a], vb = cpu->fpr[b];
+     if (gxrt_f64_finite(va) && gxrt_f64_finite(vb)) {
+         gxrt_write_single(cpu, d, gxrt_force_single(cpu, va - vb));
+@@ -625,46 +654,47 @@ static inline void gxrt_fsubs(CPUState* cpu, u8 d, u8 a, u8 b) {
+     ppc_fsubs(cpu, d, a, b);
+ }
+ 
+-static inline void gxrt_fmuls(CPUState* cpu, u8 d, u8 a, u8 c) {
++static GXRT_INLINE void gxrt_fmuls(CPUState* cpu, u8 d, u8 a, u8 c) {
+     const f64 vc = cpu->fpr[c];
+     if (!gxrt_f64_denormal(vc)) {
+         const f64 product = cpu->fpr[a] * gxrt_force_25bit_c_normal(vc);
+         if (!gxrt_f64_isnan(product)) {
+             gxrt_write_single(cpu, d, gxrt_force_single(cpu, product));
+-            cpu->fpscr &= ~GXRT_FPSCR_FI_FR;
++            if (cpu->fpscr & GXRT_FPSCR_FI_FR)
++                cpu->fpscr &= ~GXRT_FPSCR_FI_FR;
+             return;
+         }
+     }
+     ppc_fmuls(cpu, d, a, c);
+ }
+ 
+-static inline void gxrt_ps_add(CPUState* cpu, u8 d, u8 a, u8 b) {
++static GXRT_SLOW void gxrt_ps_add(CPUState* cpu, u8 d, u8 a, u8 b) {
+     const f64 a0 = cpu->fpr[a], b0 = cpu->fpr[b], a1 = cpu->ps1[a], b1 = cpu->ps1[b];
+     if (gxrt_f64_finite(a0) && gxrt_f64_finite(b0) && gxrt_f64_finite(a1) && gxrt_f64_finite(b1)) {
+         const f32 ps0 = gxrt_force_single(cpu, a0 + b0);
+         const f32 ps1 = gxrt_force_single(cpu, a1 + b1);
+         cpu->fpr[d] = (f64)ps0;
+         cpu->ps1[d] = (f64)ps1;
+-        gxrt_set_fprf_f32(cpu, ps0);
++        gxrt_fprf_later(cpu, ps0);
+         return;
+     }
+     ppc_ps_add_op(cpu, d, a, b);
+ }
+ 
+-static inline void gxrt_ps_sub(CPUState* cpu, u8 d, u8 a, u8 b) {
++static GXRT_SLOW void gxrt_ps_sub(CPUState* cpu, u8 d, u8 a, u8 b) {
+     const f64 a0 = cpu->fpr[a], b0 = cpu->fpr[b], a1 = cpu->ps1[a], b1 = cpu->ps1[b];
+     if (gxrt_f64_finite(a0) && gxrt_f64_finite(b0) && gxrt_f64_finite(a1) && gxrt_f64_finite(b1)) {
+         const f32 ps0 = gxrt_force_single(cpu, a0 - b0);
+         const f32 ps1 = gxrt_force_single(cpu, a1 - b1);
+         cpu->fpr[d] = (f64)ps0;
+         cpu->ps1[d] = (f64)ps1;
+-        gxrt_set_fprf_f32(cpu, ps0);
++        gxrt_fprf_later(cpu, ps0);
+         return;
+     }
+     ppc_ps_sub_op(cpu, d, a, b);
+ }
+ 
+-static inline void gxrt_ps_mul(CPUState* cpu, u8 d, u8 a, u8 c) {
++static GXRT_SLOW void gxrt_ps_mul(CPUState* cpu, u8 d, u8 a, u8 c) {
+     const f64 c0 = cpu->fpr[c], c1 = cpu->ps1[c];
+     if (!gxrt_f64_denormal(c0) && !gxrt_f64_denormal(c1)) {
+         const f64 p0 = cpu->fpr[a] * gxrt_force_25bit_c_normal(c0);
+@@ -674,12 +704,14 @@ static inline void gxrt_ps_mul(CPUState* cpu, u8 d, u8 a, u8 c) {
+             const f32 ps1 = gxrt_force_single(cpu, p1);
+             cpu->fpr[d] = (f64)ps0;
+             cpu->ps1[d] = (f64)ps1;
+-            gxrt_set_fprf_f32(cpu, ps0);
++            gxrt_fprf_later(cpu, ps0);
+             return;
+         }
+     }
+     ppc_ps_mul_op(cpu, d, a, c);
+ }
++#include "ps_sse2.h"
++
+ u32 ppc_eciwx(CPUState* cpu, u32 ea, u32 cia);
+ void ppc_ecowx(CPUState* cpu, u32 ea, u32 value, u32 cia);
+ void ppc_tlbie(CPUState* cpu, u32 ea, u32 cia);
+@@ -688,13 +720,15 @@ void ppc_memory_fence(void);
+ 
+ /* Gatcha Force (patches/DolRecomp/GXRuntime/0002): the generated code calls these
+  * names; the runtime sources that define them set GXRUNTIME_NO_INLINE_FP_ALIASES. */
++#define ppc_psq_load_inline gxrt_psq_load
++#define ppc_psq_store_inline gxrt_psq_store
+ #ifndef GXRUNTIME_NO_INLINE_FP_ALIASES
+ #define ppc_fadds gxrt_fadds
+ #define ppc_fsubs gxrt_fsubs
+ #define ppc_fmuls gxrt_fmuls
+-#define ppc_ps_add_op gxrt_ps_add
+-#define ppc_ps_sub_op gxrt_ps_sub
+-#define ppc_ps_mul_op gxrt_ps_mul
++#define ppc_ps_add_op gxrt_ps_add_sse2
++#define ppc_ps_sub_op gxrt_ps_sub_sse2
++#define ppc_ps_mul_op gxrt_ps_mul_sse2
+ #endif
+ 
+ #ifdef __cplusplus
+diff --git a/include/core/ps_sse2.h b/include/core/ps_sse2.h
+new file mode 100644
+index 0000000..2d66574
+--- /dev/null
++++ b/include/core/ps_sse2.h
+@@ -0,0 +1,160 @@
++/* Gatcha Force (patches/DolRecomp/GXRuntime/0003): paired single con SSE2, las dos mitades a la vez y siempre
++ * en línea. Lo incluye cpu.h al final; las versiones de siempre (gxrt_ps_*, gxrt_psq_*_c) quedan para los
++ * casos raros, fuera de línea.
++ *
++ * Por qué: gcc no metía en línea las funciones "static inline" del parche 0002 (una llamada por operación), y
++ * el vídeo del opening no cabía en la Steam Deck (docs/RUNTIME-NATIVO.md, 17.27).
++ *
++ * Tiene que dar lo mismo bit a bit que las funciones originales, también en FPSCR: tools/fpcheck lo comprueba. */
++#ifndef GATCHA_PS_SSE2_H
++#define GATCHA_PS_SSE2_H
++
++#include <emmintrin.h>
++
++#if defined(_MSC_VER) && !defined(__clang__)
++#define GXRT_LIKELY(x) (x)
++#else
++#define GXRT_LIKELY(x) __builtin_expect(!!(x), 1)
++#endif
++
++static GXRT_INLINE __m128d gxrt_ps_pair(const CPUState* cpu, u8 r) {
++    return _mm_loadh_pd(_mm_load_sd(&cpu->fpr[r]), &cpu->ps1[r]);
++}
++
++static GXRT_INLINE void gxrt_ps_set(CPUState* cpu, u8 d, __m128d v) {
++    _mm_storel_pd(&cpu->fpr[d], v);
++    _mm_storeh_pd(&cpu->ps1[d], v);
++}
++
++/* ---- ps_add, ps_sub, ps_mul ----
++ * El camino rápido solo vale si las dos mitades del resultado en f64 son cero o tienen módulo entre 2^-126 y el
++ * infinito (sin incluirlo). Entonces:
++ *  - ningún operando es infinito ni NaN (el resultado también lo sería): no hay avisos en FPSCR;
++ *  - force_single() es la conversión normal a f32: su recorte con NI solo actúa por debajo de 2^-126;
++ *  - la conversión redondea según MXCSR, igual que el (f32) del código de siempre.
++ * En la multiplicación, además, C no puede ser denormal (force_25bit_c hace otra cosa). */
++static GXRT_INLINE int gxrt_ps_plain(__m128d v) {
++    const __m128d mag = _mm_andnot_pd(_mm_set1_pd(-0.0), v);
++    const __m128d low = _mm_castsi128_pd(_mm_set1_epi64x(0x3810000000000000ll));
++    const __m128d inf = _mm_castsi128_pd(_mm_set1_epi64x(0x7FF0000000000000ll));
++    const __m128d in_range = _mm_and_pd(_mm_cmpge_pd(mag, low), _mm_cmplt_pd(mag, inf));
++    return _mm_movemask_pd(_mm_or_pd(in_range, _mm_cmpeq_pd(mag, _mm_setzero_pd()))) == 3;
++}
++
++static GXRT_INLINE void gxrt_ps_finish(CPUState* cpu, u8 d, __m128d v) {
++    const __m128 s = _mm_cvtpd_ps(v);
++    gxrt_ps_set(cpu, d, _mm_cvtps_pd(s));
++    gxrt_fprf_later(cpu, _mm_cvtss_f32(s)); /* nunca es NaN: gxrt_ps_plain() */
++}
++
++static GXRT_INLINE void gxrt_ps_add_sse2(CPUState* cpu, u8 d, u8 a, u8 b) {
++    const __m128d v = _mm_add_pd(gxrt_ps_pair(cpu, a), gxrt_ps_pair(cpu, b));
++    if (GXRT_LIKELY(gxrt_ps_plain(v)))
++        gxrt_ps_finish(cpu, d, v);
++    else
++        gxrt_ps_add(cpu, d, a, b);
++}
++
++static GXRT_INLINE void gxrt_ps_sub_sse2(CPUState* cpu, u8 d, u8 a, u8 b) {
++    const __m128d v = _mm_sub_pd(gxrt_ps_pair(cpu, a), gxrt_ps_pair(cpu, b));
++    if (GXRT_LIKELY(gxrt_ps_plain(v)))
++        gxrt_ps_finish(cpu, d, v);
++    else
++        gxrt_ps_sub(cpu, d, a, b);
++}
++
++static GXRT_INLINE void gxrt_ps_mul_sse2(CPUState* cpu, u8 d, u8 a, u8 c) {
++    const __m128i ci = _mm_castpd_si128(gxrt_ps_pair(cpu, c));
++    /* force_25bit_c() de un C que no es denormal */
++    const __m128i rounded = _mm_add_epi64(_mm_and_si128(ci, _mm_set1_epi64x((long long)0xFFFFFFFFF8000000ull)),
++                                          _mm_and_si128(ci, _mm_set1_epi64x(0x8000000ll)));
++    const __m128d v = _mm_mul_pd(gxrt_ps_pair(cpu, a), _mm_castsi128_pd(rounded));
++    if (GXRT_LIKELY(gxrt_ps_plain(v) && !gxrt_f64_denormal(cpu->fpr[c]) && !gxrt_f64_denormal(cpu->ps1[c])))
++        gxrt_ps_finish(cpu, d, v);
++    else
++        gxrt_ps_mul(cpu, d, a, c);
++}
++
++/* ---- psq_l y psq_st, parejas de f32 (tipo 0) y de s16 (tipo 7), en la RAM ---- */
++static GXRT_INLINE u8* gxrt_ram8(CPUState* cpu, u32 ea, u32 size) {
++    const u32 offset = (ea & ~0x40000000u) - 0x80000000u;
++    return GXRT_LIKELY(offset <= cpu->ram_size - size) ? cpu->ram + offset : NULL;
++}
++
++static GXRT_INLINE bool gxrt_psq_load(CPUState* cpu, u8 d, u32 ea, bool w, u8 gqr_index, bool indexed, u32 cia) {
++    const u32 gqr = cpu->gqr[gqr_index & 7u];
++    const u32 type = (gqr >> 16) & 7u;
++    if (!w && (indexed || (cpu->hid2 & PPC_HID2_LSQE) != 0u)) {
++        if (type == 0u) {
++            const u8* p = gxrt_ram8(cpu, ea, 8);
++            if (GXRT_LIKELY(p != NULL)) {
++                u64 raw = read_be64(p);
++                raw = raw << 32 | raw >> 32; /* la mitad 0, abajo */
++                const __m128i x = _mm_cvtsi64_si128((long long)raw);
++                const __m128i mag = _mm_and_si128(x, _mm_set1_epi32(0x7FFFFFFF));
++                /* convert_to_double() es la conversión normal salvo en denormales, infinitos y NaN */
++                const __m128i normal = _mm_and_si128(_mm_cmpgt_epi32(mag, _mm_set1_epi32(0x007FFFFF)),
++                                                     _mm_cmplt_epi32(mag, _mm_set1_epi32(0x7F800000)));
++                const __m128i ok = _mm_or_si128(normal, _mm_cmpeq_epi32(mag, _mm_setzero_si128()));
++                if (GXRT_LIKELY((_mm_movemask_epi8(ok) & 0xFF) == 0xFF)) {
++                    gxrt_ps_set(cpu, d, _mm_cvtps_pd(_mm_castsi128_ps(x)));
++                    return true;
++                }
++            }
++        } else if (type == 7u) {
++            const u8* p = gxrt_ram8(cpu, ea, 4);
++            if (GXRT_LIKELY(p != NULL)) {
++                const u32 raw = read_be32(p);
++                const s32 scale = sign_extend((gqr >> 24) & 0x3Fu, 6);
++                const __m128i x = _mm_set_epi32(0, 0, (s32)(s16)raw, (s32)raw >> 16);
++                /* exacto en f64 y representable en f32: ver gxrt_psq_lane_load() */
++                gxrt_ps_set(cpu, d, _mm_mul_pd(_mm_cvtepi32_pd(x), _mm_set1_pd(f64_value((u64)(1023 - scale) << 52))));
++                return true;
++            }
++        }
++    }
++    return gxrt_psq_load_c(cpu, d, ea, w, gqr_index, indexed, cia);
++}
++
++static GXRT_INLINE bool gxrt_psq_store(CPUState* cpu, u8 s, u32 ea, bool w, u8 gqr_index, bool indexed, u32 cia) {
++    const u32 gqr = cpu->gqr[gqr_index & 7u];
++    const u32 type = gqr & 7u;
++    if (!w && !cpu->reserve_valid && (indexed || (cpu->hid2 & PPC_HID2_LSQE) != 0u)) {
++        if (type == 0u) {
++            u8* p = gxrt_ram8(cpu, ea, 8);
++            if (GXRT_LIKELY(p != NULL)) {
++                const __m128i x = _mm_castpd_si128(gxrt_ps_pair(cpu, s));
++                /* convert_to_single_ftz(): los mismos bits si el exponente pasa de 896 o si es cero */
++                const __m128i mag = _mm_and_si128(x, _mm_set1_epi64x(0x7FFFFFFFFFFFFFFFll));
++                const __m128i big = _mm_cmpgt_epi32(mag, _mm_set1_epi32(0x380FFFFF));
++                const __m128i zero = _mm_cmpeq_epi32(mag, _mm_setzero_si128());
++                const int b = _mm_movemask_ps(_mm_castsi128_ps(big)), z = _mm_movemask_ps(_mm_castsi128_ps(zero));
++                if (GXRT_LIKELY(((b >> 1 & 1) | ((z & 3) == 3)) && ((b >> 3 & 1) | (z >> 2 == 3)))) {
++                    const __m128i r =
++                        _mm_or_si128(_mm_and_si128(_mm_srli_epi64(x, 32), _mm_set1_epi64x(0xC0000000ll)),
++                                     _mm_and_si128(_mm_srli_epi64(x, 29), _mm_set1_epi64x(0x3FFFFFFFll)));
++                    /* mitad 0 en los 32 bits altos */
++                    write_be64(p, (u64)_mm_cvtsi128_si64(_mm_shuffle_epi32(r, _MM_SHUFFLE(3, 1, 0, 2))));
++                    return true;
++                }
++            }
++        } else if (type == 7u) {
++            u8* p = gxrt_ram8(cpu, ea, 4);
++            if (GXRT_LIKELY(p != NULL)) {
++                const s32 scale = sign_extend((gqr >> 8) & 0x3Fu, 6);
++                const __m128 conv = _mm_mul_ps(_mm_cvtpd_ps(gxrt_ps_pair(cpu, s)),
++                                               _mm_set1_ps(f32_value((u32)(127 + scale) << 23)));
++                if (GXRT_LIKELY((_mm_movemask_ps(_mm_cmpunord_ps(conv, conv)) & 3) == 0)) {
++                    const __m128 lim = _mm_min_ps(_mm_max_ps(conv, _mm_set1_ps(-32768.0f)), _mm_set1_ps(32767.0f));
++                    const __m128i v = _mm_cvttps_epi32(lim);
++                    const u32 v0 = (u32)_mm_cvtsi128_si32(v), v1 = (u32)_mm_cvtsi128_si32(_mm_srli_si128(v, 4));
++                    write_be32(p, v0 << 16 | (v1 & 0xFFFFu));
++                    return true;
++                }
++            }
++        }
++    }
++    return gxrt_psq_store_c(cpu, s, ea, w, gqr_index, indexed, cia);
++}
++
++#endif /* GATCHA_PS_SSE2_H */
+diff --git a/src/core/cpu_interpreter_float.c b/src/core/cpu_interpreter_float.c
+index a73f961..8167b3a 100644
+--- a/src/core/cpu_interpreter_float.c
++++ b/src/core/cpu_interpreter_float.c
+@@ -116,11 +116,13 @@ void ppc_fpscr_control_updated(CPUState* cpu) {
+ }
+ 
+ void ppc_mtfsb0_op(CPUState* cpu, u8 bit) {
++    gxrt_fprf_sync(cpu);
+     cpu->fpscr &= ~(0x80000000u >> bit);
+     ppc_fpscr_control_updated(cpu);
+ }
+ 
+ void ppc_mtfsb1_op(CPUState* cpu, u8 bit) {
++    gxrt_fprf_sync(cpu);
+     u32 mask = 0x80000000u >> bit;
+     if (mask & FPSCR_ANY_X_MASK)
+         set_fp_exception(cpu, mask);
+@@ -173,6 +175,7 @@ u32 classify_f32(f32 value) {
+ }
+ 
+ void set_fprf(CPUState* cpu, u32 value) {
++    cpu->fprf_pending = 0;
+     cpu->fpscr = (cpu->fpscr & ~(0x1Fu << 12)) | ((value & 0x1Fu) << 12);
+ }
+ 
+@@ -707,6 +710,7 @@ void ppc_fctiw_op(CPUState* cpu, u8 d, u8 b, bool toward_zero) {
+ 
+ void ppc_fcmp(CPUState* cpu, u8 crfd, f64 a, f64 b, bool ordered) {
+     u32 compare;
++    gxrt_fprf_sync(cpu); /* FPCC es parte de FPRF */
+ 
+     if (isnan(a) || isnan(b)) {
+         compare = 0x1u;

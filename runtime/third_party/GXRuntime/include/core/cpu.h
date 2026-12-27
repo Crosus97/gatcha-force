@@ -15,6 +15,16 @@ extern "C" {
 #define GXRUNTIME_ALWAYS_INLINE inline
 #endif
 
+/* Gatcha Force (patches/DolRecomp/GXRuntime/0003): GXRT_INLINE for the fast paths, which gcc otherwise leaves as
+ * calls, and GXRT_SLOW for the paths that should stay out of the caller. */
+#if defined(_MSC_VER) && !defined(__clang__)
+#define GXRT_INLINE __forceinline
+#define GXRT_SLOW __declspec(noinline)
+#else
+#define GXRT_INLINE inline __attribute__((always_inline))
+#define GXRT_SLOW __attribute__((noinline, cold, unused))
+#endif
+
 // Minimal CPU support ABI for generated code and CPU tests.
 //
 // ABI status:
@@ -163,6 +173,9 @@ struct CPUState {
     PPCSPRRead spr_read;
     PPCSPRWrite spr_write;
     PPCCacheControl cache_control;
+    /* Gatcha Force (0003): FPRF (FPSCR bits 12-16) left for later. 0: fpscr is up to date; otherwise, the
+     * complement of the f32 bits of the last result, never a NaN. gxrt_fprf_sync() works it out. */
+    u32 fprf_pending;
 };
 
 #include <stdio.h>
@@ -414,8 +427,8 @@ void ppc_lazy_fp_set_enabled(bool enabled);
 extern bool g_ppc_lazy_fp_enabled;
 bool ppc_fp_raise_unavailable(CPUState* cpu, u32 cia);
 
-static inline bool ppc_fp_available_inline(CPUState* cpu, u32 cia) {
-    if (!g_ppc_lazy_fp_enabled || (cpu->msr & PPC_MSR_FP))
+static GXRT_INLINE bool ppc_fp_available_inline(CPUState* cpu, u32 cia) {
+    if ((cpu->msr & PPC_MSR_FP) || !g_ppc_lazy_fp_enabled)
         return true;
     return ppc_fp_raise_unavailable(cpu, cia);
 }
@@ -464,7 +477,7 @@ static inline f64 gxrt_psq_lane_load(CPUState* cpu, u32 ea, u32 type, f64 mult) 
     return (f64)(f32)(raw * mult);
 }
 
-static inline bool ppc_psq_load_inline(CPUState* cpu, u8 frD, u32 ea, bool w,
+static GXRT_SLOW bool gxrt_psq_load_c(CPUState* cpu, u8 frD, u32 ea, bool w,
                                        u8 gqr_index, bool indexed, u32 cia) {
     const u32 gqr = cpu->gqr[gqr_index & 7u];
     const u32 type = (gqr >> 16) & 7u;
@@ -510,7 +523,7 @@ static inline void gxrt_psq_lane_store(CPUState* cpu, u32 ea, u32 type, f32 mult
     }
 }
 
-static inline bool ppc_psq_store_inline(CPUState* cpu, u8 frS, u32 ea, bool w,
+static GXRT_SLOW bool gxrt_psq_store_c(CPUState* cpu, u8 frS, u32 ea, bool w,
                                         u8 gqr_index, bool indexed, u32 cia) {
     const u32 gqr = cpu->gqr[gqr_index & 7u];
     const u32 type = gqr & 7u;
@@ -600,14 +613,30 @@ static inline void gxrt_set_fprf_f32(CPUState* cpu, f32 value) {
     cpu->fpscr = (cpu->fpscr & ~(0x1Fu << 12)) | ((c & 0x1Fu) << 12);
 }
 
-/* fp_write_single() */
-static inline void gxrt_write_single(CPUState* cpu, u8 d, f32 rounded) {
-    cpu->fpr[d] = (f64)rounded;
-    cpu->ps1[d] = (f64)rounded;
-    gxrt_set_fprf_f32(cpu, rounded);
+#define GXRT_LAZY_FPRF 1
+/* Brings FPRF up to date in fpscr. Needed before anything that reads fpscr whole or changes part of FPRF. */
+static inline void gxrt_fprf_sync(CPUState* cpu) {
+    if (cpu->fprf_pending) {
+        const u32 bits = ~cpu->fprf_pending;
+        cpu->fprf_pending = 0;
+        gxrt_set_fprf_f32(cpu, f32_value(bits));
+    }
 }
 
-static inline void gxrt_fadds(CPUState* cpu, u8 d, u8 a, u8 b) {
+static GXRT_INLINE void gxrt_fprf_later(CPUState* cpu, f32 value) {
+    u32 bits;
+    memcpy(&bits, &value, sizeof(bits));
+    cpu->fprf_pending = ~bits;
+}
+
+/* fp_write_single() */
+static GXRT_INLINE void gxrt_write_single(CPUState* cpu, u8 d, f32 rounded) {
+    cpu->fpr[d] = (f64)rounded;
+    cpu->ps1[d] = (f64)rounded;
+    gxrt_fprf_later(cpu, rounded);
+}
+
+static GXRT_INLINE void gxrt_fadds(CPUState* cpu, u8 d, u8 a, u8 b) {
     const f64 va = cpu->fpr[a], vb = cpu->fpr[b];
     if (gxrt_f64_finite(va) && gxrt_f64_finite(vb)) {
         gxrt_write_single(cpu, d, gxrt_force_single(cpu, va + vb));
@@ -616,7 +645,7 @@ static inline void gxrt_fadds(CPUState* cpu, u8 d, u8 a, u8 b) {
     ppc_fadds(cpu, d, a, b);
 }
 
-static inline void gxrt_fsubs(CPUState* cpu, u8 d, u8 a, u8 b) {
+static GXRT_INLINE void gxrt_fsubs(CPUState* cpu, u8 d, u8 a, u8 b) {
     const f64 va = cpu->fpr[a], vb = cpu->fpr[b];
     if (gxrt_f64_finite(va) && gxrt_f64_finite(vb)) {
         gxrt_write_single(cpu, d, gxrt_force_single(cpu, va - vb));
@@ -625,46 +654,47 @@ static inline void gxrt_fsubs(CPUState* cpu, u8 d, u8 a, u8 b) {
     ppc_fsubs(cpu, d, a, b);
 }
 
-static inline void gxrt_fmuls(CPUState* cpu, u8 d, u8 a, u8 c) {
+static GXRT_INLINE void gxrt_fmuls(CPUState* cpu, u8 d, u8 a, u8 c) {
     const f64 vc = cpu->fpr[c];
     if (!gxrt_f64_denormal(vc)) {
         const f64 product = cpu->fpr[a] * gxrt_force_25bit_c_normal(vc);
         if (!gxrt_f64_isnan(product)) {
             gxrt_write_single(cpu, d, gxrt_force_single(cpu, product));
-            cpu->fpscr &= ~GXRT_FPSCR_FI_FR;
+            if (cpu->fpscr & GXRT_FPSCR_FI_FR)
+                cpu->fpscr &= ~GXRT_FPSCR_FI_FR;
             return;
         }
     }
     ppc_fmuls(cpu, d, a, c);
 }
 
-static inline void gxrt_ps_add(CPUState* cpu, u8 d, u8 a, u8 b) {
+static GXRT_SLOW void gxrt_ps_add(CPUState* cpu, u8 d, u8 a, u8 b) {
     const f64 a0 = cpu->fpr[a], b0 = cpu->fpr[b], a1 = cpu->ps1[a], b1 = cpu->ps1[b];
     if (gxrt_f64_finite(a0) && gxrt_f64_finite(b0) && gxrt_f64_finite(a1) && gxrt_f64_finite(b1)) {
         const f32 ps0 = gxrt_force_single(cpu, a0 + b0);
         const f32 ps1 = gxrt_force_single(cpu, a1 + b1);
         cpu->fpr[d] = (f64)ps0;
         cpu->ps1[d] = (f64)ps1;
-        gxrt_set_fprf_f32(cpu, ps0);
+        gxrt_fprf_later(cpu, ps0);
         return;
     }
     ppc_ps_add_op(cpu, d, a, b);
 }
 
-static inline void gxrt_ps_sub(CPUState* cpu, u8 d, u8 a, u8 b) {
+static GXRT_SLOW void gxrt_ps_sub(CPUState* cpu, u8 d, u8 a, u8 b) {
     const f64 a0 = cpu->fpr[a], b0 = cpu->fpr[b], a1 = cpu->ps1[a], b1 = cpu->ps1[b];
     if (gxrt_f64_finite(a0) && gxrt_f64_finite(b0) && gxrt_f64_finite(a1) && gxrt_f64_finite(b1)) {
         const f32 ps0 = gxrt_force_single(cpu, a0 - b0);
         const f32 ps1 = gxrt_force_single(cpu, a1 - b1);
         cpu->fpr[d] = (f64)ps0;
         cpu->ps1[d] = (f64)ps1;
-        gxrt_set_fprf_f32(cpu, ps0);
+        gxrt_fprf_later(cpu, ps0);
         return;
     }
     ppc_ps_sub_op(cpu, d, a, b);
 }
 
-static inline void gxrt_ps_mul(CPUState* cpu, u8 d, u8 a, u8 c) {
+static GXRT_SLOW void gxrt_ps_mul(CPUState* cpu, u8 d, u8 a, u8 c) {
     const f64 c0 = cpu->fpr[c], c1 = cpu->ps1[c];
     if (!gxrt_f64_denormal(c0) && !gxrt_f64_denormal(c1)) {
         const f64 p0 = cpu->fpr[a] * gxrt_force_25bit_c_normal(c0);
@@ -674,12 +704,14 @@ static inline void gxrt_ps_mul(CPUState* cpu, u8 d, u8 a, u8 c) {
             const f32 ps1 = gxrt_force_single(cpu, p1);
             cpu->fpr[d] = (f64)ps0;
             cpu->ps1[d] = (f64)ps1;
-            gxrt_set_fprf_f32(cpu, ps0);
+            gxrt_fprf_later(cpu, ps0);
             return;
         }
     }
     ppc_ps_mul_op(cpu, d, a, c);
 }
+#include "ps_sse2.h"
+
 u32 ppc_eciwx(CPUState* cpu, u32 ea, u32 cia);
 void ppc_ecowx(CPUState* cpu, u32 ea, u32 value, u32 cia);
 void ppc_tlbie(CPUState* cpu, u32 ea, u32 cia);
@@ -688,13 +720,15 @@ void ppc_memory_fence(void);
 
 /* Gatcha Force (patches/DolRecomp/GXRuntime/0002): the generated code calls these
  * names; the runtime sources that define them set GXRUNTIME_NO_INLINE_FP_ALIASES. */
+#define ppc_psq_load_inline gxrt_psq_load
+#define ppc_psq_store_inline gxrt_psq_store
 #ifndef GXRUNTIME_NO_INLINE_FP_ALIASES
 #define ppc_fadds gxrt_fadds
 #define ppc_fsubs gxrt_fsubs
 #define ppc_fmuls gxrt_fmuls
-#define ppc_ps_add_op gxrt_ps_add
-#define ppc_ps_sub_op gxrt_ps_sub
-#define ppc_ps_mul_op gxrt_ps_mul
+#define ppc_ps_add_op gxrt_ps_add_sse2
+#define ppc_ps_sub_op gxrt_ps_sub_sse2
+#define ppc_ps_mul_op gxrt_ps_mul_sse2
 #endif
 
 #ifdef __cplusplus

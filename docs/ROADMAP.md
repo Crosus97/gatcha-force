@@ -217,8 +217,9 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [x] Teclado en el puerto 1 y mando físico en la Deck (17.27).
     - [ ] Vibración, y mando físico en el PC.
     - [x] Datos de rendimiento en pantalla (F1 o Select + R1) y registro en fichero (17.28).
-    - [ ] Vídeo del opening en la Deck: el sonido falla hacia la mitad. Es el coste de la coma flotante por
-          parejas en el código traducido (17.27).
+    - [x] Coma flotante por parejas más barata: el hilo del vídeo baja del 59 al 36 % en el PC (17.29).
+    - [ ] Comprobar en la Deck que el sonido del vídeo del opening ya no falla (17.27).
+    - [ ] Líneas del entrelazado en el vídeo ([#22](https://github.com/Crosus97/gatcha-force/issues/22)).
   - [ ] M3: combate jugable.
   - [ ] M4: Deck y release.
 

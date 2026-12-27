@@ -1883,9 +1883,7 @@ a 2,4 GHz y sigue ahí hasta la 5460, con el hilo del juego ocupado casi todo el
   8027C0DC (904 bytes, casi toda `ps_add`, `ps_sub`, `ps_mul`, `psq_lu` y `psq_stu`).
 - En la Deck son 130 millones de instrucciones por fotograma, frente a unos 74 del combate (17.23). La GameCube
   tiene unos 8 millones de ciclos por campo.
-- `ps_add`, `ps_sub` y `ps_mul` con SSE2 dan lo mismo bit a bit (48 millones de casos), pero solo ahorran del 7 al
-  18 % por operación: sin integrar. Por probar: el apunte de FPSCR en cada operación y las etiquetas de entrada de
-  cada instrucción, que impiden al compilador guardar valores en registros.
+- Arreglo en 17.29.
 - En el PC, sin otra carga, el vídeo va fluido y suena bien (probado por el usuario). Se ve entrelazado (issue aparte).
 
 ### 17.28 Datos en pantalla y registro (27-12-2026)
@@ -1899,6 +1897,30 @@ los diez últimos. Con guion o semilla no se escribe, salvo con `--registro DIR`
 
 La causa es una regla simple: shaders nuevos en ese fotograma; si no, equipo por encima del 90 % de CPU; si no,
 dibujo o juego si pasan de la mitad del fotograma; si no, «otra».
+
+### 17.29 Coma flotante por parejas más barata (27-12-2026)
+
+**Causas**, vistas en el código máquina de 8027C0DC:
+- gcc no metía en línea las funciones `static inline` del parche 0002: una llamada por operación.
+- Cada operación leía y reescribía FPSCR para apuntar FPRF, así que esperaban unas por otras. En todo el DOL solo
+  hay tres `mffs` (801FEA68, 80200BD8 y 80201358).
+
+**Cambios** (`runtime/third_party/GXRuntime`, parche 0003, y `patches/DolRecomp/0003`):
+- `ps_add`, `ps_sub`, `ps_mul`, `psq_l` y `psq_st` (tipos 0 y 7) con SSE2 y siempre en línea. Los casos raros van a
+  las funciones de antes.
+- FPRF aplazado (`fprf_pending`): se guarda el último resultado y se calcula al leer FPSCR, al cambiar parte de él o
+  en `fcmp`. También lo usan `fadds`, `fsubs` y `fmuls`.
+
+**Pruebas** (`tools/fpcheck`): 24 millones de operaciones y 20.000 llamadas a la función real, con infinitos, NaN y
+denormales: registros, FPSCR y memoria idénticos. Demo: 20 de 20 capturas idénticas píxel a píxel a las de antes.
+
+| | Antes | Ahora |
+|---|---|---|
+| 8027C0DC, gcc, por llamada | 13,9 µs | 6,8 µs |
+| Hilo del vídeo en el PC (Windows, clang-cl) | 59 % de un núcleo | 36 % |
+| Trabajo por fotograma en el vídeo (mismo PC) | 10,9 ms | 7,1 ms |
+
+En la Deck: pendiente de medir (`tools/deck/medida/gatcha-medida.sh`, que ahora hace el opening y la demo).
 
 ### 17.6 Hitos rehechos
 

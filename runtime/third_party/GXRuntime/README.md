@@ -20,6 +20,9 @@ Licencia: GPL-3.0-or-later (`LICENSE`).
 |---|---|
 | `patches/DolRecomp/GXRuntime/0001-gamecube-memory-fast-path.patch` | `9acc5193e6b0c44a8938bc045c2c11bd4dc8f9a9eb2e676e9ec13e95f3fee928` |
 | `0002-paired-single-fast-path.patch` (commit `e3d91e1`, rama `perf/paired-single`) | `e1ca00fcd8b960e7d67393873dbe69c4588acfe8cad56abe1adbd4c4b44cfdae` |
+| `patches/runtime-GXRuntime/0003-ps-sse2-fprf-perezoso.patch` (27-12-2026; los comentarios del código lo citan como `patches/DolRecomp/GXRuntime/0003`) | `4f8a6834f6b1abdcf1eb3e4e9339729bc2aa79e7c47c7adbd5b2ae8569510302` |
+
+El 0003 solo se aplica a esta copia: necesita el 0002, que la release de ModernGekko no lleva.
 
 Cuando ModernGekko se retire, esta copia pasa a ser la referencia. Cualquier cambio posterior se
 apunta aquí como parche nuevo, igual que los dos de arriba.

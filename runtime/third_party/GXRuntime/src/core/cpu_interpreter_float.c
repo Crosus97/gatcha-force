@@ -116,11 +116,13 @@ void ppc_fpscr_control_updated(CPUState* cpu) {
 }
 
 void ppc_mtfsb0_op(CPUState* cpu, u8 bit) {
+    gxrt_fprf_sync(cpu);
     cpu->fpscr &= ~(0x80000000u >> bit);
     ppc_fpscr_control_updated(cpu);
 }
 
 void ppc_mtfsb1_op(CPUState* cpu, u8 bit) {
+    gxrt_fprf_sync(cpu);
     u32 mask = 0x80000000u >> bit;
     if (mask & FPSCR_ANY_X_MASK)
         set_fp_exception(cpu, mask);
@@ -173,6 +175,7 @@ u32 classify_f32(f32 value) {
 }
 
 void set_fprf(CPUState* cpu, u32 value) {
+    cpu->fprf_pending = 0;
     cpu->fpscr = (cpu->fpscr & ~(0x1Fu << 12)) | ((value & 0x1Fu) << 12);
 }
 
@@ -707,6 +710,7 @@ void ppc_fctiw_op(CPUState* cpu, u8 d, u8 b, bool toward_zero) {
 
 void ppc_fcmp(CPUState* cpu, u8 crfd, f64 a, f64 b, bool ordered) {
     u32 compare;
+    gxrt_fprf_sync(cpu); /* FPCC es parte de FPRF */
 
     if (isnan(a) || isnan(b)) {
         compare = 0x1u;

@@ -1036,6 +1036,7 @@ void Guest::save_fpu(uint32_t context) {
     write64(context + kCtxFpr + 8 * i, f64_bits(ctx_.fpr[i]));
   // mffs/stfd en 400: FPSCR en la mitad baja (0x194).
   write32(context + kCtxFpscr, 0);
+  gxrt_fprf_sync(&ctx_);
   write32(context + kCtxFpscr + 4, ctx_.fpscr);
   // psq_st fN, 456+8N(r5), 0, 0 con GQR0 = 0 (float sin escala): ps0 y ps1 en precisión simple,
   // con las mismas conversiones que el psq_st traducido de GXRuntime.
@@ -1051,6 +1052,7 @@ void Guest::load_fpu(uint32_t context) {
   if (!(read16(context + kCtxState) & kCtxStateFpSaved))
     return;  // como __OSLoadFPUContext: sin FPSAVED no hay nada que cargar
   ctx_.fpscr = read32(context + kCtxFpscr + 4);
+  ctx_.fprf_pending = 0;
   ppc_fpscr_control_updated(&ctx_);
   // psq_l (ps0 y ps1) y después lfd de los FPR, que dejan ps0 en doble precisión.
   if (ctx_.hid2 & PPC_HID2_PSE)
@@ -1432,6 +1434,7 @@ void Guest::fpu_set_pattern(int t, int round) {
     ctx_.ps1[i] = double(float(-(t + 1) * 100 - i - round));
   }
   ctx_.fpscr = uint32_t(t + 1) | (round & 1 ? 0x4u : 0u);  // modo de redondeo y NI
+  ctx_.fprf_pending = 0;
   ppc_fpscr_control_updated(&ctx_);
   for (int i = 1; i < 8; ++i)
     ctx_.gqr[i] = uint32_t((t + 1) << 28 | (round & 0xFFF) << 12 | i);
@@ -1448,6 +1451,7 @@ void Guest::fpu_check(int t, int round) {
     else if (f64_bits(ctx_.ps1[i]) != f64_bits(p))
       bad = "ps1[" + std::to_string(i) + "]";
   }
+  gxrt_fprf_sync(&ctx_);
   if (bad.empty() && ctx_.fpscr != (uint32_t(t + 1) | (round & 1 ? 0x4u : 0u)))
     bad = "fpscr";
   for (int i = 1; i < 8 && bad.empty(); ++i)

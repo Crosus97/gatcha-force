@@ -1,0 +1,55 @@
+--- a/src/backend/emitter.c
++++ b/src/backend/emitter.c
+@@ -30,6 +30,12 @@
+     fprintf(out, "        if (cr_value == 0) cr_bits |= 0x2u;\n");
+     fprintf(out, "        cr_bits |= (ctx->xer >> 31) & 1u;\n");
+     fprintf(out, "        ctx->cr = (ctx->cr & 0x0FFFFFFFu) | (cr_bits << 28);\n");
++}
++
++/* The CPU header may leave FPRF (FPSCR bits 12-16) for later (GXRT_LAZY_FPRF): bring it up to date before an
++   instruction that reads FPSCR whole or changes part of it. */
++static void emit_fprf_sync(FILE* out) {
++    fprintf(out, "#ifdef GXRT_LAZY_FPRF\n    gxrt_fprf_sync(ctx);\n#endif\n");
+ }
+ 
+ static void emit_set_cr1_from_fpscr(FILE* out) {
+@@ -1252,6 +1258,7 @@
+ 
+     case PPC_OP_MTFSB0:
+     case PPC_OP_MTFSB1:
++        emit_fprf_sync(out);
+         fprintf(out, "    {\n");
+         fprintf(out, "        u32 mask = 0x80000000u >> %u;\n", inst->rD);
+         if (inst->op == PPC_OP_MTFSB0) {
+@@ -1268,6 +1275,7 @@
+         break;
+ 
+     case PPC_OP_MFFS:
++        emit_fprf_sync(out);
+         fprintf(out, "    ctx->fpr[%u] = dolrecomp_f64_from_bits(0xFFF8000000000000ull | ctx->fpscr);\n", inst->rD);
+         if (inst->rc) emit_set_cr1_from_fpscr(out);
+         break;
+@@ -1275,6 +1283,7 @@
+     case PPC_OP_MCRFS: {
+         u32 shift = cr_field_shift(inst->crfS);
+         u32 dst_shift = cr_field_shift(inst->crfD);
++        emit_fprf_sync(out);
+         fprintf(out, "    {\n");
+         fprintf(out, "        u32 field = (ctx->fpscr >> %u) & 0xFu;\n", shift);
+         fprintf(out, "        ctx->fpscr &= ~((0xFu << %u) & 0x83F80700u);\n", shift);
+@@ -1286,6 +1295,7 @@
+ 
+     case PPC_OP_MTFSFI: {
+         u32 shift = cr_field_shift(inst->crfD);
++        emit_fprf_sync(out);
+         fprintf(out, "    ctx->fpscr = (ctx->fpscr & ~(0xFu << %u)) | (0x%Xu << %u);\n",
+                 shift, inst->imm, shift);
+         fprintf(out, "    ppc_fpscr_updated(ctx);\n");
+@@ -1294,6 +1304,7 @@
+     }
+ 
+     case PPC_OP_MTFSF:
++        emit_fprf_sync(out);
+         fprintf(out, "    {\n");
+         fprintf(out, "        u32 mask = 0;\n");
+         fprintf(out, "        for (u32 i = 0; i < 8; i++) if (0x%02Xu & (1u << i)) mask |= 0xFu << (i * 4);\n", inst->fm);
