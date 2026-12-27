@@ -216,7 +216,9 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [ ] Tarjeta en la Deck, intercambio con Dolphin e importar `.raw`.
     - [x] Teclado en el puerto 1 y mando físico en la Deck (17.27).
     - [ ] Vibración, y mando físico en el PC.
-    - [ ] Sonido del vídeo del opening en la Deck: se oye mal hacia la mitad (17.27).
+    - [x] Datos de rendimiento en pantalla (F1 o Select + R1) y registro en fichero (17.28).
+    - [ ] Vídeo del opening en la Deck: el sonido falla hacia la mitad. Es el coste de la coma flotante por
+          parejas en el código traducido (17.27).
   - [ ] M3: combate jugable.
   - [ ] M4: Deck y release.
 

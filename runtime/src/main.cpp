@@ -29,6 +29,10 @@
 //   --tarjeta DIR     carpeta de la tarjeta de memoria de la ranura A, con un .gci por partida (por
 //                     defecto, tarjeta-A en la carpeta de datos del usuario)
 //   --sin-tarjeta     ranura A vacía
+//   --osd             empieza con los datos de rendimiento en pantalla (F1, o Select + R1 en el mando)
+//   --registro DIR    carpeta del registro de rendimiento, una línea por segundo (por defecto, registros
+//                     en la carpeta de datos del usuario; con guion o semilla no se escribe)
+//   --perfil FICHERO  cada milisegundo, qué hilo del juego corre y dónde (CSV)
 //   --sin-sonido      no abre la tarjeta de sonido
 //   --volcado-audio FICHERO  guarda lo que se envía a la tarjeta (s16 estéreo, 32 kHz)
 //   --prueba-parada N MS  para el hilo principal MS milisegundos en el fotograma N del juego (como
@@ -48,6 +52,7 @@
 #if GATCHA_HAVE_MODULE
 #include "disc.hpp"
 #include "guest.hpp"
+#include "osd.hpp"
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
@@ -138,9 +143,17 @@ void set_keyboard_defaults() {
 }
 
 // Mandos de aurora (SDL3) → copia que lee PADRead nativa. Solo desde el hilo principal.
-void update_pads(gatcha::Guest& guest) {
+void update_pads(gatcha::Guest& guest, gatcha::Osd& osd) {
   PADStatus status[PAD_CHANMAX];
   PADRead(status);
+  // Select + R1 (Z) enseña u oculta los datos de rendimiento; el juego no ve esa Z.
+  static bool held = false;
+  const bool combo = (status[0].extButton & PAD_BUTTON_BACK) != 0 && (status[0].button & PAD_TRIGGER_Z) != 0;
+  if (combo && !held)
+    osd.visible = !osd.visible;
+  held = combo;
+  if (combo)
+    status[0].button &= uint16_t(~PAD_TRIGGER_Z);
   gatcha::Guest::Pads pads;
   for (size_t i = 0; i < pads.size(); ++i) {
     const PADStatus& s = status[i];
@@ -173,6 +186,8 @@ int main(int argc, char* argv[]) {
   uint16_t seed = 0;
   bool sound = true;
   bool use_card = true;
+  gatcha::Osd osd;
+  std::string log_dir, profile_path;
   std::string card_dir;
   std::string sound_dump, times_path;
   long stall_at = -1, stall_ms = 0, fast_until = 0, clock_test_s = 0;
@@ -216,6 +231,12 @@ int main(int argc, char* argv[]) {
       pad_script = argv[++i];
     } else if (std::strcmp(argv[i], "--tarjeta") == 0 && i + 1 < argc) {
       card_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--perfil") == 0 && i + 1 < argc) {
+      profile_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--osd") == 0) {
+      osd.visible = true;
+    } else if (std::strcmp(argv[i], "--registro") == 0 && i + 1 < argc) {
+      log_dir = argv[++i];
     } else if (std::strcmp(argv[i], "--sin-tarjeta") == 0) {
       use_card = false;
     } else if (std::strcmp(argv[i], "--sin-sonido") == 0) {
@@ -276,6 +297,17 @@ int main(int argc, char* argv[]) {
   guest.dvd_test = dvd_test;
   guest.fpu_test = fpu_test;
   guest.gx().stream = gx_stream;
+  if (log_dir.empty() && pad_script.empty() && seed == 0) {
+    char* pref = SDL_GetPrefPath(nullptr, "Gatcha Force");
+    log_dir = pref ? std::string(pref) + "registros" : "";
+    SDL_free(pref);
+  }
+  if (!log_dir.empty()) {
+    if (osd.log_to(std::filesystem::path(std::u8string(log_dir.begin(), log_dir.end()))))
+      std::printf("[registro] rendimiento en %s\n", log_dir.c_str());
+    else
+      std::fprintf(stderr, "gatcha-runtime: no se puede escribir el registro en %s\n", log_dir.c_str());
+  }
   if (use_card) {
     const bool own_dir = !card_dir.empty();
     if (!own_dir) {
@@ -335,6 +367,8 @@ int main(int argc, char* argv[]) {
     std::fprintf(stderr, "gatcha-runtime: sin salida de sonido (%s); el juego sigue mudo\n", error.c_str());
   PADInit();
   set_keyboard_defaults();
+  if (!profile_path.empty())
+    guest.profile_to(profile_path);
   std::thread cpu([] { guest.run(); });
   cpu.detach();  // Guest::run no vuelve: la parada imprime el informe y termina el proceso
 #endif
@@ -354,10 +388,15 @@ int main(int argc, char* argv[]) {
     const AuroraEvent* event = aurora_update();
     while (event != nullptr && event->type != AURORA_NONE) {
       if (event->type == AURORA_EXIT) exiting = true;
+#if GATCHA_HAVE_MODULE
+      if (event->type == AURORA_SDL_EVENT && event->sdl.type == SDL_EVENT_KEY_DOWN &&
+          event->sdl.key.scancode == SDL_SCANCODE_F1 && !event->sdl.key.repeat)
+        osd.visible = !osd.visible;
+#endif
       ++event;
     }
 #if GATCHA_HAVE_MODULE
-    update_pads(guest);
+    update_pads(guest, osd);
 #endif
 #if GATCHA_HAVE_MODULE
     if (exiting) continue;
@@ -416,6 +455,9 @@ int main(int argc, char* argv[]) {
       ms += std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
       guest.gx().pipelines = aurora_get_stats()->createdPipelines;
       guest.gx().frame_consumed(ms, piece.closed);
+      osd.frame(ms, aurora_get_stats()->createdPipelines,
+                {guest.live.work_ms, guest.live.sound_ms, guest.live.cuts, guest.live.dropped});
+      osd.draw();
       if (ms > 25.0) {
         const uint32_t created = aurora_get_stats()->createdPipelines;
         std::printf("[gx] fotograma %ld: aurora tarda %.1f ms (%u shaders nuevos desde el aviso anterior)\n",

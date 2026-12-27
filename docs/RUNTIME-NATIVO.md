@@ -1876,7 +1876,29 @@ Probado en Windows mandando pulsaciones a la ventana: START, palanca, cruceta y 
 
 **Vídeo del opening en la Deck: pendiente.** Con la espera desactivada (`--espera-activa 0`), el usuario oyó el
 sonido mal hacia la mitad. La salida no tuvo cortes. En las lecturas 5040-5280 baja el trabajo, la CPU cae de 3,5
-a 2,4 GHz y sigue ahí hasta la 5460, con el hilo del juego ocupado casi todo el tiempo desde la 5280. Causa sin confirmar.
+a 2,4 GHz y sigue ahí hasta la 5460, con el hilo del juego ocupado casi todo el tiempo desde la 5280.
+
+- **No es falta de potencia, es el coste del código traducido.** `--perfil` en el PC libre (i7-12800H): el hilo
+  804006A0 de CRI se lleva el 59 % de un núcleo durante el vídeo. De ese hilo, el 51 % es una sola función,
+  8027C0DC (904 bytes, casi toda `ps_add`, `ps_sub`, `ps_mul`, `psq_lu` y `psq_stu`).
+- En la Deck son 130 millones de instrucciones por fotograma, frente a unos 74 del combate (17.23). La GameCube
+  tiene unos 8 millones de ciclos por campo.
+- `ps_add`, `ps_sub` y `ps_mul` con SSE2 dan lo mismo bit a bit (48 millones de casos), pero solo ahorran del 7 al
+  18 % por operación: sin integrar. Por probar: el apunte de FPSCR en cada operación y las etiquetas de entrada de
+  cada instrucción, que impiden al compilador guardar valores en registros.
+- En el PC, sin otra carga, el vídeo va fluido y suena bien (probado por el usuario). Se ve entrelazado (issue aparte).
+
+### 17.28 Datos en pantalla y registro (27-12-2026)
+
+**F1**, o **Select + R1** en el mando (`runtime/src/osd.cpp`): FPS y peor fotograma del último segundo, gráfica de
+los últimos 180, ms del hilo del juego y de dibujo, shaders nuevos, colchón y cortes de sonido, CPU de todo el
+equipo, GHz (solo Linux) y el último tirón con su causa probable. `--osd` empieza con ellos.
+
+**Registro:** una línea por segundo en `registros/registro-FECHA.csv`, en la carpeta de datos del usuario. Se guardan
+los diez últimos. Con guion o semilla no se escribe, salvo con `--registro DIR`.
+
+La causa es una regla simple: shaders nuevos en ese fotograma; si no, equipo por encima del 90 % de CPU; si no,
+dibujo o juego si pasan de la mitad del fotograma; si no, «otra».
 
 ### 17.6 Hitos rehechos
 

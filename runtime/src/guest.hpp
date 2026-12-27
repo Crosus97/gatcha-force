@@ -184,6 +184,16 @@ public:
   bool card_idle();   // sin orden pendiente ni operación del SDK en curso
   void sync_card();   // lleva los cambios a la carpeta y los apunta en el registro
 
+  // --perfil: cada milisegundo, qué hilo del SDK corre y por dónde va (pc y lr del juego). Lee sin
+  // cerrojos el estado del hilo del juego: vale para repartir el tiempo, no para depurar.
+  void profile_to(const std::string& path);
+
+  // Lo que enseña el OSD, una vez por fotograma. Lo escribe el hilo del juego y lo lee el principal.
+  struct Live {
+    std::atomic<double> work_ms{0}, sound_ms{0};
+    std::atomic<uint64_t> cuts{0}, dropped{0};
+  } live;
+
   // ---- Puente GX (paso 7, docs/RUNTIME-NATIVO.md 17.13) ----
   GxBridge& gx() { return gx_; }
   // DCInvalidateRange: si cae sobre el destino de una copia de EFB a textura, la CPU va a leer

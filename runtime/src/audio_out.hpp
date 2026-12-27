@@ -25,6 +25,9 @@ public:
   // Un bloque tal como lo lee el DMA de AI: big-endian, derecha primero.
   void push(const uint8_t* block);
   void report() const;
+  double level_ms() const { return level_ms_; }
+  uint64_t underruns() const { return underruns_; }
+  uint64_t dropped() const { return dropped_; }
 
 private:
   void put_silence(double ms);

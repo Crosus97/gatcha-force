@@ -726,6 +726,24 @@ void Guest::deliver_ar() {
   deliver_interrupt(read32(ctx_.gpr[13] + uint32_t(-20280)), 0, 0, false);
 }
 
+// ---- Perfil (--perfil) ----
+void Guest::profile_to(const std::string& path) {
+  std::thread([this, path] {
+    std::ofstream out(path);
+    out << "lectura,hilo,pc,lr\n";
+    for (uint64_t i = 1;; ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      const uint8_t* t = ram_.data() + 0xE4;  // OSGetCurrentThread: 800000E4
+      char line[64];
+      std::snprintf(line, sizeof line, "%llu,%02X%02X%02X%02X,%08X,%08X\n", static_cast<unsigned long long>(pad_reads_),
+                    t[0], t[1], t[2], t[3], ctx_.pc, ctx_.lr);
+      out << line;
+      if (i % 500 == 0)
+        out.flush();
+    }
+  }).detach();
+}
+
 // ---- Tarjeta de memoria (17.26) ----
 void Guest::deliver_card() {
   const auto [callback, chan] = card_events_.front();
@@ -1163,6 +1181,10 @@ void Guest::note_frame_work(std::chrono::steady_clock::time_point now) {
   if (work_mark_.time_since_epoch().count() != 0) {
     const double ms = std::chrono::duration<double, std::milli>(now - work_mark_ - (slept_total_ - work_slept_)).count();
     work_ms_ += (std::min(ms, 50.0) - work_ms_) / 8;
+    live.work_ms = ms;
+    live.sound_ms = audio_out_.level_ms();
+    live.cuts = audio_out_.underruns();
+    live.dropped = audio_out_.dropped();
     busy_frames_ = work_ms_ > (busy_frames_ ? kBusyOff : kBusyOn);
   }
   work_mark_ = now;
