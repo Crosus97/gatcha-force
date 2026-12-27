@@ -223,27 +223,68 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
   - [ ] M3: combate jugable.
   - [ ] M4: Deck y release.
 
-### Estado para retomar (26-12-2026, runtime nativo)
+### Estado para retomar (27-12-2026, runtime nativo)
 
-**Rama `runtime/m0`.** Para montar otra máquina: `docs/ENTORNO.md`. Hecho: M0, M1 (sonido, probado de oído
-en Windows) y el combate a 60 en la Deck en modo juego.
+**Rama `runtime/m0`.** Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo de hoy está en
+`docs/RUNTIME-NATIVO.md`, 17.25 a 17.29. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
+parte de M2. Se ha jugado un combate del modo historia en el PC.
+
+**Hecho el 27-12-2026:**
+
+| Qué | Estado |
+|---|---|
+| Fotograma por trozos | Dibuja lo mismo que entero (17.25). `--espera-activa auto` por defecto en Linux |
+| Tarjeta de memoria | Ranura A, un `.gci` por partida (17.26). Guarda y carga en Windows; en Linux (WSL) guarda. **Sin probar:** en la Deck, y el intercambio con Dolphin. Falta importar `.raw` |
+| Reloj del juego | Desbordaba a los 455 s. Corregido |
+| Sonido mono y fecha de las partidas | Corregidos. La SRAM se guarda en `sram.bin` |
+| Coma flotante por parejas | SSE2 en línea y FPRF aplazado, igual bit a bit (17.29) |
+| Opening en la Deck | Suena bien de principio a fin, 0 fotogramas perdidos. Va justo: p95 del trabajo, 16,8 ms |
+| Demo en la Deck | 59,8 FPS, 11,6 ms de trabajo por fotograma |
+
+**Mando, OSD e informe de fallos:**
+- [x] Mando físico en la Deck, en modo juego.
+- [x] Teclado en el puerto 1 (17.27), probado en Windows.
+- [x] OSD con F1 y registro por segundo en `registros/` (17.28). **Sin probar:** Select + R1 en el mando.
+- [ ] Mando físico en el PC: sin probar.
+- [ ] Vibración: sin empezar el código. `PADControlMotor` (80213B48) solo tiene la prueba de orden. Falta la traza en
+      ModernGekko (`tools/trazasdk`), que ya está compilado en el portátil, con el módulo y el disco extraído. Después:
+      sustituirla y llamar a `PADControlMotor` de aurora desde el hilo principal. `PADRead` nativa devuelve 0 (sin motor).
+- [ ] Informe de fallos: sin empezar. Al pararse, el runtime imprime un informe en la consola (`Guest::stop`), pero no
+      lo guarda en un fichero, y no recoge las caídas del propio programa.
+- [ ] Build de pruebas: sin empezar.
 
 **Lo siguiente, en este orden:**
-1. ~~Comparar imágenes del combate por trozos y con `--gx-entero`~~: hecho el 27-12-2026 (17.25).
-2. M2: hechos la tarjeta de memoria (17.26), el teclado (17.27) y el opening en la Deck (17.29). Sigue la vibración.
+1. Vibración.
+2. Informe de fallos en un fichero.
+3. Probar la tarjeta en la Deck, con un acceso para jugar sin cronómetro (`gatcha-jugar.sh`, sin escribir: propuesto
+   al usuario, pendiente de respuesta).
+4. Build de pruebas.
 
-**Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313) y las paradas de la primera
-aparición de cada shader (#12). La música del título y la demo en la Deck en modo juego, confirmadas de oído
-(27-12-2026).
+**Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas de la primera aparición de
+cada shader (#12) y las líneas del entrelazado en el opening (#22).
 
 **Normas de trabajo acordadas:**
 - Lo que rompe el dibujo en general se arregla al momento; los fallos visuales sueltos, a una issue.
 - Capturas solo de la ventana del programa, nunca de la pantalla entera.
 - ModernGekko, de una en una: varias a la vez agotan la memoria de WSL.
 - Los ajustes de la Deck no se cambian: la solución no puede depender de ellos.
+- En la Deck no se hace nada sin preguntar. Los juegos los lanza el usuario.
+- Nada pesado en segundo plano mientras el usuario prueba en el portátil, ni medidas con el PC ocupado: una
+  compilación llegó a dejar a tirones el vídeo, el combate y la demo.
 
-**Medidas en la Deck:** `tools/deck/medida/`. En la Deck quedan `~/gatcha-force-dev/runtime` (con una copia
-de la ISO) y la entrada `gatcha-medida.sh` en la biblioteca de Steam.
+**En el portátil:** el git de Windows no tiene acceso a GitHub; se sube desde WSL. Los `ninja` internos usan todos los
+hilos. `lib/ModernGekko` sale modificado: es su parche.
+
+**En la Deck** (`~/gatcha-force-dev/`; medidas en `tools/deck/medida/`):
+- `runtime/`, el runtime nativo:
+  - `gatcha-runtime`, el del commit `3271644`, con `font_ansi.bin` y la copia de la ISO;
+  - ejecutables anteriores: `gatcha-runtime-1226`, `-1227` y `-1227b`, y `gatcha-runtime-clang`. Los de antes del
+    `-1227b` tienen el fallo del reloj;
+  - `gatcha-medida.sh`, que es la entrada que hay en Steam: opening (150 s) y demo (110 s), sin tarjeta y con
+    cronómetro. No sirve para jugar. Datos en `v.*` y `d.*`; los de la pasada anterior, en `antes/`;
+  - `gatcha-titulo.sh`, que no está en Steam, `lanza.sh` y `muestra.sh`;
+  - `scripts-antes/`, los scripts sustituidos hoy, y los datos sueltos de las medidas del 26-12 y de hoy.
+- Lo de ModernGekko (`data-*` y `states/`), como en la sección siguiente.
 
 ### Estado exacto para retomar (15-12-2026, después del hito 0)
 
