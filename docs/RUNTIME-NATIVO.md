@@ -1874,7 +1874,7 @@ Probado en Windows mandando pulsaciones a la ventana: START, palanca, cruceta y 
 
 **Vibración: pendiente.** `PADControlMotor` (80213B48) solo tiene la prueba de orden. Falta la traza en ModernGekko.
 
-**Vídeo del opening en la Deck: pendiente.** Con la espera desactivada (`--espera-activa 0`), el usuario oyó el
+**Vídeo del opening en la Deck: arreglado (17.29).** Con la espera desactivada (`--espera-activa 0`), el usuario oyó el
 sonido mal hacia la mitad. La salida no tuvo cortes. En las lecturas 5040-5280 baja el trabajo, la CPU cae de 3,5
 a 2,4 GHz y sigue ahí hasta la 5460, con el hilo del juego ocupado casi todo el tiempo desde la 5280.
 
@@ -1920,7 +1920,23 @@ denormales: registros, FPSCR y memoria idénticos. Demo: 20 de 20 capturas idén
 | Hilo del vídeo en el PC (Windows, clang-cl) | 59 % de un núcleo | 36 % |
 | Trabajo por fotograma en el vídeo (mismo PC) | 10,9 ms | 7,1 ms |
 
-En la Deck: pendiente de medir (`tools/deck/medida/gatcha-medida.sh`, que ahora hace el opening y la demo).
+**En la Deck, en modo juego** (`tools/deck/medida/gatcha-medida.sh`, que ahora hace el opening y la demo): el opening
+suena bien de principio a fin, y la demo va bien (de oído y a la vista, por el usuario).
+
+| | Antes | Ahora |
+|---|---|---|
+| Opening: trabajo por fotograma, por tramos de 600 | 15,4 a 16,7 ms | 13,1 a 14,4 ms |
+| Opening: peor fotograma | 55,1 ms | 18,6 ms |
+| Opening: instrucciones por fotograma (tramos cargados) | 131-134 millones | 107-110 millones |
+| Opening: fotogramas perdidos | 4 | 0 |
+| Demo (lecturas 4400-5389): trabajo, media y p95 | 12,4 y 14,4 ms | 11,6 y 13,1 ms |
+| Demo: FPS | 59,9 | 59,8 |
+
+- Sonido del opening: 29.930 bloques, 0 cortes, 0 tirados.
+- El "antes" del opening es una pasada con `--espera-activa 0` y el "ahora" lleva la espera automática: la mejora mezcla
+  las dos cosas, aunque en los tramos cargados la frecuencia es la misma (3,5 GHz). La demo es con espera automática en las dos.
+- El margen en el vídeo sigue siendo justo: el p95 del trabajo está en 16,8 ms. Siguiente paso si hiciera falta: las
+  etiquetas de entrada de cada instrucción, que impiden guardar valores en registros.
 
 ### 17.6 Hitos rehechos
 

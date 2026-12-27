@@ -218,7 +218,7 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [ ] Vibración, y mando físico en el PC.
     - [x] Datos de rendimiento en pantalla (F1 o Select + R1) y registro en fichero (17.28).
     - [x] Coma flotante por parejas más barata: el hilo del vídeo baja del 59 al 36 % en el PC (17.29).
-    - [ ] Comprobar en la Deck que el sonido del vídeo del opening ya no falla (17.27).
+    - [x] Opening en la Deck: suena bien de principio a fin, sin fotogramas perdidos (17.29).
     - [ ] Líneas del entrelazado en el vídeo ([#22](https://github.com/Crosus97/gatcha-force/issues/22)).
   - [ ] M3: combate jugable.
   - [ ] M4: Deck y release.
@@ -230,7 +230,7 @@ en Windows) y el combate a 60 en la Deck en modo juego.
 
 **Lo siguiente, en este orden:**
 1. ~~Comparar imágenes del combate por trozos y con `--gx-entero`~~: hecho el 27-12-2026 (17.25).
-2. M2: hechos la tarjeta de memoria (17.26) y el teclado (17.27). Siguen el sonido del opening en la Deck y la vibración.
+2. M2: hechos la tarjeta de memoria (17.26), el teclado (17.27) y el opening en la Deck (17.29). Sigue la vibración.
 
 **Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313) y las paradas de la primera
 aparición de cada shader (#12). La música del título y la demo en la Deck en modo juego, confirmadas de oído
