@@ -28,9 +28,8 @@ comprueba con `git status` y `git log origin/<rama>..` que no queda nada sin sub
 En PowerShell:
 
 ```powershell
-git clone https://github.com/Crosus97/gatcha-force.git <repo-win>
+git clone --branch runtime/m0 https://github.com/Crosus97/gatcha-force.git <repo-win>   # la rama en la que se trabaje
 cd <repo-win>
-git switch runtime/m0        # la rama en la que se esté trabajando
 git submodule update --init lib/aurora lib/DolRecomp
 mkdir iso                    # copia aquí la ISO
 powershell -NoProfile -ExecutionPolicy Bypass -File tools\win\build.ps1 -Check
@@ -38,6 +37,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\win\build.ps1 -Compile
 .\build\win-clang-cl\gatcha-runtime.exe
 ```
 
+- La rama se elige al clonar, no después con `git switch`: `main` aún no tiene `.gitattributes`, así que Git
+  saca sus ficheros con CRLF, y los que son iguales en las dos ramas se quedan así al cambiar. El síntoma es
+  `patch does not apply` al configurar. `git ls-files --eol` los lista (`w/crlf` con `eol=lf`); sin cambios
+  locales, se arregla borrándolos y con `git checkout -- <ficheros>`.
 - `-Check` dice qué herramienta falta. `GATCHA_ISO` solo se pasa la primera vez: queda guardado en `build\`.
 - La primera configuración descarga Dawn, SDL3, nod y otras dependencias de aurora: hace falta red.
 - El código del juego se traduce y se compila en tu máquina a partir de la ISO.
