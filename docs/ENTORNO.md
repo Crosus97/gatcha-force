@@ -69,7 +69,9 @@ cmake --build build/linux-runtime --target gatcha-runtime
 ```
 
 - Clona dentro del sistema de ficheros de WSL, no en `/mnt/c`: compila mucho más rápido.
-- Compilar el código del juego usa mucha memoria. Si WSL se queda corto, baja los trabajos con `-j`.
+- Compilar el código del juego usa mucha memoria (unos 350 MB por trabajo). Si WSL se queda corto, limita los
+  trabajos con `export CMAKE_BUILD_PARALLEL_LEVEL=14` antes de compilar. `-j` no basta: no llega al `ninja`
+  interno que compila el módulo, que usa todos los hilos.
 - En WSL se comprueba que compila y arranca. La gráfica se prueba en Windows y en la Deck.
 - Si miras desde WSL el clone de Windows, `lib/aurora` puede salir lleno de cambios que solo son finales de
   línea: `git -C <repo-win>/lib/aurora config core.autocrlf true`.
