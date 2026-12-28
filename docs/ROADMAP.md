@@ -82,7 +82,10 @@ desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de t
 - [x] Texturas: decidida la mezcla (Real-CUGAN y PBRify SPANV4), con «Solo PBRify» en el menú. Probado con la biblioteca ncnn, de una en una y
       comprobando cada salida: 1484 de 1484. Licencias y entrenamiento en `packaging/THIRD-PARTY.md`.
 - [x] Texturas: medidas en la Deck (unos 2 min la mezcla, sin comprimir) y elegido el compresor (bc7enc).
-- [ ] Texturas: **que el usuario apruebe el plan** (`docs/TEXTURAS-HD.md`, 6 fases). El ajuste del menú entra en la fase 4.
+- [x] Texturas: plan aprobado el 28-12-2026 (`docs/TEXTURAS-HD.md`, 6 fases), con parada tras la fase 3, antes de tocar el menú.
+- [x] Texturas, fases 1 y 2: `gatcha-texturas` las saca del disco y las genera; probado en Windows y en Linux.
+- [ ] Texturas, fase 3: `--texturas-hd` funciona en Windows. Falta medir memoria y fluidez en la Deck.
+- [ ] Texturas, fases 4 a 6: menú y RecompLauncher, exportar e importar, y release. No empezar sin el visto bueno del usuario.
 - [x] Miniaturas: comparados cuatro borgs. La postura original no sale de ninguna animación probada. Decidido: escalador de IA en las 160. Rehacerlas desde el
       modelo 3D queda para más adelante.
 - [x] Traducción: cuadros medidos y tres modelos probados. Decidido: Firefox Translations con glosario.
@@ -119,10 +122,11 @@ hilos. `lib/ModernGekko` sale modificado: es su parche.
 
 **Restos de pruebas en la Deck:**
 - `~/gatcha-force-012/` y su acceso de Steam: borrados el 28-12-2026. Su partida era idéntica a la de la instalación.
-- el acceso de Steam «Gatcha Force 0.1.1 (prueba).sh» y `~/gatcha-force-perfil/` (1,2 GB): preguntar antes.
+- el acceso de Steam «Gatcha Force 0.1.1 (prueba).sh» y `~/gatcha-force-perfil/`: borrados el 28-12-2026. Su partida era anterior a la de
+  la instalación.
 
 Las copias de seguridad de `~/gatcha-force-copias/` se quedan: `20261227-193142-antes-de-0.1.0`,
-`20261228-035057-accesos-steam`, `20261228-151331-accesos-steam` y `20261228-181308-accesos-steam` (listas de accesos de Steam),
+`20261228-035057-accesos-steam`, `20261228-151331-accesos-steam`, `20261228-181308-accesos-steam` y `20261228-205710-accesos-steam` (listas de accesos de Steam),
 `20261228-152721-antes-de-partida-0.1.2` (la de las 04:58, y la de la prueba, de las 15:25) y `20261228-040009-antes-de-partida-0355` (la partida del
 27-12 a las 20:59).
 

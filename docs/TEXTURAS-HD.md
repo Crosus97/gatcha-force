@@ -1,6 +1,6 @@
 # Texturas HD: plan de implementación
 
-Fecha: 28/12/2026. **Pendiente de aprobar por el usuario; nada implementado.** Investigación y medidas: `docs/ANALISIS.md`, «Texturas: inventario y
+Aprobado por el usuario el 28/12/2026. **Hechas las fases 1 y 2; la 3, a falta de la medida en la Deck.** Investigación y medidas: `docs/ANALISIS.md`, «Texturas: inventario y
 ampliación». Prototipo: `build/prototipos/texturas-hd/` (fuera de git).
 
 ## Qué tendrá el jugador
@@ -35,8 +35,8 @@ ampliación». Prototipo: `build/prototipos/texturas-hd/` (fuera de git).
 - **Formato:** DDS BC7 con mipmaps y nombres de Dolphin, que aurora ya lee (`load_replacement_directory`).
 - **Escala:** automática, x2 en la Deck y x4 con ventanas de más de 1080 líneas; se puede cambiar. Se genera siempre a x4 y se reduce.
 - **Qué va con cada modelo**, y qué se deja como está: la regla automática de `ANALISIS.md`. Las 160 miniaturas de borgs entran como las demás.
-- **Carpeta** `texturas-hd/` en los datos del jugador, con `manifiesto.json`: huella de la ISO, de los pesos y versión de la regla, modelo, escala y
-  la lista de texturas con su estado. Si no coincide, no se carga y se ofrece rehacerlas.
+- **Carpeta** `texturas-hd/` en los datos del jugador, con `manifiesto.txt`. Primera línea: versión de la receta, huella del disco y de los pesos, modelo y
+  escala; después, una línea por textura con su huella (u `original`), y `fin`. Si la primera línea cambia, se rehace todo.
 
 **Comprobación de cada textura** (la del prototipo): resultado sin error, tamaño exacto y valores finitos, con hasta 3 intentos; parecida a la
 original al reducirla; escrita en un temporal, releída y comparada; y solo entonces, su nombre definitivo. Con DDS se
@@ -54,12 +54,43 @@ Cada una se puede probar sola.
    en la Deck con y sin ellas, que no debe perder los 60; y si se ve el cambio de la original a la HD al cargar.
 4. **Menú y RecompLauncher.** Los dos ajustes, generar con progreso, y los avisos de espacio y de batería. Con el juego parado mientras genera.
 5. **Exportar e importar.** Un fichero con el manifiesto; al importar se comprueban la ISO y cada textura.
-6. **Release.** Pesos y licencias en `THIRD-PARTY.md`, tamaño de la descarga y prueba en la Deck desde una instalación limpia.
+6. **Release.** Pesos y licencias en `THIRD-PARTY.md`, símbolos fuera del ejecutable de Linux, tamaño de la descarga y prueba en la Deck desde una instalación limpia.
 
 ## Riesgos
 
 - **Memoria en la Deck.** aurora guarda hasta 4 GB de texturas de reemplazo (`kReplacementCacheBudgetBytes`); habrá que bajarlo ahí.
 - **Tirones al cargar.** aurora las carga en otros hilos con un límite por fotograma; se mide en la fase 3.
 - **Texturas que el juego modifica en memoria.** Su huella cambia y se vería la original. En las tres demos no ha pasado.
-- **Compilar ncnn** en Windows y en la release de Linux: tamaño y dependencias, sin medir. Es lo primero de la fase 2.
-- **Conversión de PBRify a ncnn:** hecha con pnnx. Hay que dejarla repetible y con su huella en `tools/deps.json`.
+
+## Resultados
+
+### Fase 1: extraer (`runtime/src/texturas/extract.cpp`)
+
+- Las mismas 2421 texturas que el inventario de Python: nombres, píxeles, bordes y tipos. Con lo que dibujan las demos (aurora), 214 de 215
+  iguales píxel a píxel; la otra es nuestra fuente del sistema.
+- 1484 para ampliar, 906 de textos y 31 máscaras. 1,6 s en Windows y 1,0 s en WSL, con el mismo resultado byte a byte.
+
+### Fase 2: generar (`runtime/src/texturas/generate.cpp`)
+
+`gatcha-texturas genera <disco> <carpeta> [--modelo mezcla|pbrify] [--escala 2|4]`. ncnn 20261020 estática, solo con las capas que usan los
+modelos (`runtime/cmake/Ncnn.cmake`): el programa ocupa 5,4 MB en Windows y los pesos (`runtime/modelos/`), 3,7 MB. Usa el Vulkan del sistema.
+La conversión de PBRify se repite con `tools/texturas-hd/convierte_pbrify.py` y da los mismos pesos.
+
+| Portátil (T600), las 1484, con compresión y comprobación | Tiempo | En disco |
+|---|---|---|
+| Mezcla, x4 | 59,3 s | 795,0 MB |
+| Solo PBRify, x4 | 47,6 s | |
+
+- **Frente al prototipo** (mezcla, sin comprimir): RMS mediana 0,23, p95 0,71 y máximo 1,39 sobre 255.
+- **Ninguna rechazada** en los dos modos ni a x2 (199,5 MB). Los 4452 DDS tienen el tamaño exacto.
+- **Fallos probados:** un fichero dañado y otro borrado (rehace solo esos dos), manifiesto cortado, cancelar y seguir, sin sitio al empezar, disco
+  que se llena a mitad (avisa; al repetir, sigue), sin gráfica con Vulkan y sin modelos. Los de cancelar y disco, en WSL con llvmpipe.
+- La huella de los pesos es la misma en Windows y en Linux (`.gitattributes`): un paquete hecho en el PC vale en la Deck.
+
+### Fase 3: cargar en el juego (`runtime/src/texturas/pack.cpp`)
+
+`--texturas-hd <carpeta>`, `--memoria-texturas <MB>` (512 por defecto) y, para pruebas, `--prueba-texturas N` (las quita y las pone cada N fotogramas).
+
+- Tres demos (semillas 0x1234, 0x2222 y 0x3333) a x4 en Windows: de 82 a 94 texturas y de 31 a 35 MB por combate, sin ficheros con error.
+- Ponerlas o quitarlas en marcha: 13 y 1 ms. Al quitarlas vuelve la imagen original.
+- Con un límite menor que lo que usa la escena (15 MB), aurora las descarta y carga sin parar (10.572 veces): el límite tiene que ir holgado.
