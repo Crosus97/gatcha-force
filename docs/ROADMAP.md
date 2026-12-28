@@ -233,7 +233,7 @@ parte de M2. Se ha jugado un combate del modo historia en el PC.
 `packaging/notas/0.1.0.md`. Probada en la Deck: `prepare` en unos 12 minutos, sin cierres, sonido bien y partida cargada. Baja a
 30-40 FPS en combates cargados. Falta guardar.
 
-**0.1.1 (alfa), preparada y sin publicar:** shaders en paralelo con el icono «Preparando gráficos» (17.31), runtime más
+**0.1.1 (alfa), publicada el 28-12-2026** (tag `v0.1.1`, sin merge a `main`): shaders en paralelo con el icono «Preparando gráficos» (17.31), runtime más
 barato (17.32) y traductor con menos entradas y matrices SSE2 (17.33). En la Deck, la demo baja de 11,96 a 8,21 ms por
 fotograma y `prepare` tarda 7 min 29 s; en una sesión jugada no hay bajadas sostenidas. Notas en
 `packaging/notas/0.1.1.md`. **Después:** textos (#3) y menú.
