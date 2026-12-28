@@ -861,7 +861,8 @@ Origen en el disco:
    llamada `scene_data`. Qué pantalla carga cada una: pendiente.
 
 Sobre el resto del AFS: no tiene tabla de nombres (puntero `0`), y 1126 de las 2857 entradas
-empiezan por `00 00 01 00`. Su formato, pendiente (referencia: NeoGF de Virtual World RE).
+empiezan por `00 00 01 00`: su contenido, pendiente (referencia: NeoGF de Virtual World RE). Los paquetes y la
+compresión, en «Paquetes y compresión de afs_data.afs».
 
 ### Animación
 
@@ -965,6 +966,39 @@ OFL 1.1 (`OFL.txt` de cada familia en https://github.com/google/fonts):
 | Boogaloo | 0,635 | x1,0 | John Vargas Beltrán | Sin deformar y con la «t» del juego, pero más fina |
 
 La elegida iría en `packaging/THIRD-PARTY.md` con su texto en `licenses/` cuando entre en la release.
+
+## Paquetes y compresión de afs_data.afs (28-12-2026)
+
+Herramienta: `tools/afs.py ISO lista [ENTRADA...]`, y `extrae CARPETA` para sacar las piezas (fuera del repo).
+
+**Paquete** (322 de las 2857 entradas). Enteros de 32 bits, big-endian:
+- el primer sector (0x800 bytes) lleva el número de piezas y, detrás, un entero por pieza;
+- los bits bajos de ese entero son el tamaño en sectores de 0x800; el bit `0x40000000` indica que va comprimida; `0` es
+  una pieza vacía;
+- las piezas van seguidas a partir de 0x800. La suma cuadra con el tamaño de la entrada en las 322.
+
+**Compresión** (LZ con unidades de 16 bits):
+- una palabra de control de 16 bits, del bit alto al bajo: `0`, copiar la palabra siguiente; `1`, referencia hacia atrás;
+- la referencia es una palabra: 5 bits altos, longitud; 11 bajos, distancia, las dos en palabras de 16 bits. Con longitud
+  0, la longitud es la palabra siguiente. Con distancia 0, fin de los datos.
+
+Comprobado: las 2854 piezas comprimidas llegan a su marca de fin y detrás solo hay ceros hasta el sector; las 123 piezas
+comprimidas `STIH` miden justo lo que dice su cabecera. Dos versiones del descompresor (C y Python) dan lo mismo.
+
+**Qué hay dentro**, por los primeros bytes. Muchas entradas sueltas repiten piezas de los paquetes, así que cuentan las únicas:
+
+| Primeros bytes | Piezas | Únicas | Qué es |
+|---|---|---|---|
+| `00000100` | 2392 | 2252 | Sin confirmar. Parece un modelo: tabla de jerarquía y, desde 0x100, números en coma flotante |
+| `0020af30` | 1282 | 860 | TPL, el contenedor de texturas del SDK. Cuántas imágenes lleva cada uno: sin contar |
+| cabecera HSD | 531 | 423 | Archivos HSD |
+| `00000040` | 293 | 105 | Sin confirmar. Tabla de punteros; ¿animaciones? |
+| `STIH` | 177 | 50 | Sin averiguar |
+
+Los paquetes de 14 piezas (209, desde el 485) llevan juntos parámetros, una pieza `00000040`, seis `00000100` y cuatro
+TPL. Tienen aspecto de ser un borg cada uno; sin confirmar.
+
+La detección de HSD es por la forma de la cabecera (tamaños coherentes), así que su número puede variar.
 
 ## Release 0.0.3
 

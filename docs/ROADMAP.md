@@ -29,7 +29,7 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
 ## Estado para retomar (28-12-2026)
 
 Se trabaja en la rama **`runtime/m0`** y se integra en `main`. Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo último está en
-`docs/RUNTIME-NATIVO.md`, 17.25 a 17.37. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
+`docs/RUNTIME-NATIVO.md`, 17.25 a 17.38. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
 parte de M2. Se han jugado combates en el PC y en la Deck.
 
 **Última release: 0.1.2 (alfa), publicada el 28-12-2026** (tag `v0.1.2`, commit `af7373d`; notas en
@@ -74,10 +74,21 @@ runtime nativo (17.30).
    la fuente moderna.
 3. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
 
-**Para más adelante, aprobado por el usuario como idea: retratos de borgs en alta resolución.** Son dibujos pequeños (casi todos C8, de 72x96 a
-184x320) y el escalador no los toca. Se podrían volver a fotografiar en la máquina del jugador: dibujar el modelo 3D
-del borg, que está en su ISO, en la misma postura y a más resolución. Sin comprobar: si cada retrato sale de un modelo
-del disco, y con qué postura, cámara y luces.
+**Bloque pedido por el usuario el 28-12-2026: investigar y proponer, sin implementar.** Va antes que la fase 3 del menú. Solo
+está hecho el paso común, abrir los ficheros del disco (`tools/afs.py`; `docs/ANALISIS.md`, «Paquetes y compresión de
+afs_data.afs»). Todo se genera desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de terceros.
+1. **Texturas HD.** Extraerlas de la ISO, ampliarlas en la máquina del jugador con un escalador de licencia libre (comparar uno
+   clásico y uno de IA que funcione en la Deck por Vulkan) y guardarlas como pack en formato Dolphin que cargue aurora.
+   Decir cuántas hay, cuánto tardaría en la Deck y en el PC y cuánto ocuparía. Capturas antes/después de escenarios y robots,
+   señalando las que salgan mal (transparencias, bordes, costuras).
+2. **Miniaturas de los borgs.** Dibujar el modelo 3D del combate a alta resolución, con la postura, el ángulo y la luz de la
+   miniatura original (por ejemplo, en `prepare`). Averiguar cómo se colocaron, cuántas hay y si alguna lleva fondo o efectos
+   que no están en el modelo. Comparar 3 o 4 borgs: original, con escalador y desde el modelo. Las originales son casi todas
+   C8, de 72x96 a 184x320, y el escalador de textos no las toca.
+3. **Traducción al español (#21), solo investigación.** Dónde están los textos, su codificación, cuánto hay, si cabe texto más
+   largo en los cuadros y qué rótulos son imágenes. Evaluar un traductor automático sin conexión y de licencia libre en la
+   máquina del jugador, con un glosario nuestro y sin repartir ninguna traducción. Iría con la tipografía moderna, que
+   tiene tildes y ñ.
 
 **Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas que quedan la primera vez que
 sale cada shader (#12; en la sesión de la 0.1.1, la peor de 0,28 s) y las líneas del entrelazado en el opening (#22).
@@ -95,7 +106,7 @@ sale cada shader (#12; en la sesión de la 0.1.1, la peor de 0,28 s) y las líne
 hilos. `lib/ModernGekko` sale modificado: es su parche.
 
 **Restos de pruebas en la Deck:**
-- `~/gatcha-force-012/` y su acceso de Steam: se borran cuando el usuario haya probado la 0.1.2 instalada (ya lo ha pedido).
+- `~/gatcha-force-012/` y su acceso de Steam: **borrarlos en cuanto la Deck responda** (autorizado el 28-12-2026; estaba apagada).
   Su partida ya está en la instalación.
 - el acceso de Steam «Gatcha Force 0.1.1 (prueba).sh» y `~/gatcha-force-perfil/` (1,2 GB): preguntar antes.
 
@@ -145,4 +156,4 @@ Todas se construyen solo a partir de la ISO del jugador (regla de `CLAUDE.md`).
 
 - [ ] Multijugador en línea con rollback ([#20](https://github.com/Crosus97/gatcha-force/issues/20)): primero estudiar los modos
       multijugador y si la lógica es determinista.
-- [ ] Traducción al español ([#21](https://github.com/Crosus97/gatcha-force/issues/21)): decidir si cumple la regla de la ISO.
+- [ ] Traducción al español ([#21](https://github.com/Crosus97/gatcha-force/issues/21)): por investigar (bloque de arriba).
