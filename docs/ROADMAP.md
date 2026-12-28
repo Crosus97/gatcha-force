@@ -84,8 +84,9 @@ desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de t
 - [x] Texturas: medidas en la Deck (unos 2 min la mezcla, sin comprimir) y elegido el compresor (bc7enc).
 - [x] Texturas: plan aprobado el 28-12-2026 (`docs/TEXTURAS-HD.md`, 6 fases), con parada tras la fase 3, antes de tocar el menú.
 - [x] Texturas, fases 1 y 2: `gatcha-texturas` las saca del disco y las genera; probado en Windows y en Linux.
-- [ ] Texturas, fase 3: `--texturas-hd` funciona en Windows. Falta medir memoria y fluidez en la Deck.
-- [ ] Texturas, fases 4 a 6: menú y RecompLauncher, exportar e importar, y release. No empezar sin el visto bueno del usuario.
+- [x] Texturas, fase 3: se cargan en el juego. En la Deck, 59,8 FPS con ellas y sin ellas, y 36 MB a x4.
+- [ ] Texturas, fase 4: menú y RecompLauncher hechos y probados en Windows. Falta probarlos en la Deck y en RecompLauncher.
+- [ ] Texturas, fases 5 y 6: exportar e importar, y release.
 - [x] Miniaturas: comparados cuatro borgs. La postura original no sale de ninguna animación probada. Decidido: escalador de IA en las 160. Rehacerlas desde el
       modelo 3D queda para más adelante.
 - [x] Traducción: cuadros medidos y tres modelos probados. Decidido: Firefox Translations con glosario.

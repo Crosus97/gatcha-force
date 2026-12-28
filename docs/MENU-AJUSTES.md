@@ -13,7 +13,7 @@ El issue se escribió para ModernGekko; este plan es para el runtime nativo.
 | Pantalla completa | **Sí** en la Deck; en Windows, **no** | Al momento | Conectarlo |
 | Datos de rendimiento | **No**, Sí | Al momento | Nada: ya existe (F1, Select + R1) |
 
-**Texturas HD** (pedido por el usuario el 28-12-2026; entra con su implementación, `docs/ANALISIS.md`):
+**Texturas HD** (hecho el 28-12-2026; `docs/TEXTURAS-HD.md`, fase 4):
 
 | Ajuste | Valores (por defecto, en negrita) |
 |---|---|

@@ -1,6 +1,6 @@
 # Texturas HD: plan de implementación
 
-Aprobado por el usuario el 28/12/2026. **Hechas las fases 1 y 2; la 3, a falta de la medida en la Deck.** Investigación y medidas: `docs/ANALISIS.md`, «Texturas: inventario y
+Aprobado por el usuario el 28/12/2026. **Hechas las fases 1 a 3; la 4, en pruebas.** Investigación y medidas: `docs/ANALISIS.md`, «Texturas: inventario y
 ampliación». Prototipo: `build/prototipos/texturas-hd/` (fuera de git).
 
 ## Qué tendrá el jugador
@@ -97,4 +97,30 @@ La conversión de PBRify se repite con `tools/texturas-hd/convierte_pbrify.py` y
 - **Fluidez en el portátil** (demo 0x1234, x4, resolución x2): 59,5 FPS con ellas y 59,4 y 59,5 sin ellas; trabajo de dibujo, 0,27 ms frente a 0,28.
 - **Cuánto tarda en aparecer cada textura:** 7 ms de media y 19 como mucho, uno o dos fotogramas; mientras, se ve la original o una reducida.
   La primera vez que se juega, con los shaders sin compilar, hasta 831 ms: coincide con la parada que ya hacen los shaders, con la imagen quieta.
-- **En la Deck, sin medir todavía.** Preparado: `tools/deck/medida/gatcha-medida-texturas.sh`.
+- **En la Deck** (28-12-2026, modo juego, `tools/deck/medida/gatcha-medida-texturas.sh`; demo 0x1234, lecturas 4400-5389):
+
+| Pasada | FPS | Trabajo medio y p95 | Fotogramas de más de 20 ms | Texturas en memoria | VRAM de toda la consola, máxima |
+|---|---|---|---|---|---|
+| Sin texturas HD, primera | 59,6 | 9,66 y 10,87 ms | 2 | – | 1123 MB |
+| x2 | 59,8 | 9,73 y 10,93 ms | 1 | 98, 9,1 MB | 953 MB |
+| x4 | 59,8 | 9,58 y 10,84 ms | 1 | 98, 36,4 MB | 989 MB |
+| Sin texturas HD, última | 59,8 | 9,55 y 10,75 ms | 1 | – | 933 MB |
+
+  - El fotograma lento (67 ms) sale en las cuatro pasadas: no es de las texturas. El usuario las vio mejor y sin tirones.
+  - Cada textura aparece en 4 ms de media (x2) y 5 (x4), y 26 como mucho. Potencia: 6,8 y 6,9 W, igual que sin ellas.
+  - La memoria del proceso (RSS) no vale: `muestra.sh` lo buscaba por un nombre que el juego cambia.
+  - Generarlas en la Deck, con batería: 147,5 s a x4 (795 MB) y 122,5 s a x2 (199,5 MB); las 1484 correctas.
+
+### Fase 4: menú y RecompLauncher
+
+- **Ajustes** (`ajustes.ini`): `Texturas/hd` (si, no), `Texturas/modelo` (mezcla, pbrify) y `Texturas/escala` (auto, 2, 4). El tamaño no está en el
+  menú del juego, solo en RecompLauncher (opciones avanzadas). Automático: x4 en pantallas de más de 1080 líneas y x2 en las demás; en el juego, un
+  paquete ya hecho vale con el tamaño que tenga.
+- **Menú:** «Texturas HD», «Modelo de las texturas» y «Generar texturas HD». Genera con el juego parado, con porcentaje y barra; A o B cancelan y
+  luego sigue donde se quedó. Al acabar, las pone. Avisa de batería, falta de espacio (cuánto), falta de Vulkan y otros fallos. Si falta
+  `gatcha-texturas`, no enseña las filas.
+- **El proceso** (`runtime/src/texturas/generator.cpp`): `gatcha-texturas` aparte; un fallo suyo no cierra el juego, y al cerrar la ventana se para.
+- **RecompLauncher:** casilla «Make HD textures» en la instalación (`prepare.options`, desmarcada), con su progreso, y los tres ajustes. Si la
+  generación falla, el juego queda instalado igual. Ya instalado, se generan desde el menú del juego: RecompLauncher no admite botones propios.
+- **Suelto:** `gatcha-force --texturas-hd --iso <iso> --data <dir>`.
+- **Probado en Windows** con el mando virtual: generar entero, cambiar de modelo, cancelar, seguir y cerrar la ventana a mitad.
