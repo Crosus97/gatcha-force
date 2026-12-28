@@ -225,18 +225,23 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
 
 ### Estado para retomar (28-12-2026, runtime nativo)
 
-**Rama `runtime/m0`.** Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo de hoy está en
-`docs/RUNTIME-NATIVO.md`, 17.25 a 17.30. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
-parte de M2. Se ha jugado un combate del modo historia en el PC.
+**Rama `runtime/m0`**, sin merge a `main`. Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo último está en
+`docs/RUNTIME-NATIVO.md`, 17.25 a 17.33. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
+parte de M2. Se han jugado combates en el PC y en la Deck.
 
-**Release 0.1.0 (alfa), publicada el 27-12-2026** (tag `v0.1.0`, sin merge a `main`). Primera con el runtime nativo, para RecompLauncher (17.30). Notas en
-`packaging/notas/0.1.0.md`. Probada en la Deck: `prepare` en unos 12 minutos, sin cierres, sonido bien y partida cargada. Baja a
-30-40 FPS en combates cargados. Falta guardar.
+**Última release: 0.1.1 (alfa), publicada el 28-12-2026** (tag `v0.1.1`, commit `a6c35ae`; notas en
+`packaging/notas/0.1.1.md`). La 0.1.0, del 27-12, fue la primera con el runtime nativo (17.30). Novedades de la 0.1.1:
+- **Traductor** (17.33): menos puntos de entrada, `pc` bajo demanda y matrices con SSE2. Demo en la Deck, de 11,96 a
+  8,21 ms por fotograma. `tools/verifica` compara el módulo de la 0.1.0 con el nuevo, registro a registro y escritura a
+  escritura: 0 diferencias en la demo, el combate del guion y el opening. Hay que pasarlo con cada cambio del traductor.
+- **Shaders en paralelo** e icono «Preparando gráficos» (17.31, #12), y runtime más barato (17.32).
+- **`prepare`** en la Deck: 7 min 29 s, frente a unos 12.
+- **Sesión jugada en la Deck** con el paquete de la release: sin bajadas sostenidas ni cortes de sonido, y guarda.
+  Entradas inesperadas en el módulo: 8, las mismas en todas las pruebas.
 
-**0.1.1 (alfa), publicada el 28-12-2026** (tag `v0.1.1`, sin merge a `main`): shaders en paralelo con el icono «Preparando gráficos» (17.31), runtime más
-barato (17.32) y traductor con menos entradas y matrices SSE2 (17.33). En la Deck, la demo baja de 11,96 a 8,21 ms por
-fotograma y `prepare` tarda 7 min 29 s; en una sesión jugada no hay bajadas sostenidas. Notas en
-`packaging/notas/0.1.1.md`. **Después:** textos (#3) y menú.
+**Falta que el usuario confirme**, ya con la 0.1.1 instalada desde RecompLauncher:
+- [ ] que carga la partida guardada en la Deck (28-12-2026, 03:55), que ya está en su instalación;
+- [ ] que no hay bajadas en un combate tan cargado como el de la 0.1.0 (17-20 ms por fotograma). `registros/` lo dice.
 
 **Hecho el 27-12-2026:**
 
@@ -262,13 +267,26 @@ fotograma y `prepare` tarda 7 min 29 s; en una sesión jugada no hay bajadas sos
 - [ ] Build de pruebas: sin empezar.
 
 **Lo siguiente, en este orden:**
-1. Perfil del combate en la Deck, por funciones y por tipo de trabajo, y opciones para el código que genera DolRecomp.
-2. 0.1.1.
-3. Interfaz nítida, empezando por los textos (#3): investigar antes de implementar.
-4. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
+1. **Textos (#3): investigar sin implementar.** Todo a partir de la ISO del jugador, sin fuentes ni texturas de terceros
+   que sustituyan a las del juego. Hay que responder:
+   1. cómo dibuja el juego sus textos: qué texturas de letras (formato, tamaño, ficheros de la ISO) y cuántas fuentes;
+   2. a qué resolución dibujamos y si aurora permite subir la interna;
+   3. opciones con capturas de prueba: mejor filtrado, escalador (xBRZ u otro con licencia libre) en la máquina del
+      jugador, o vectores calcados de las originales. Recomendación, cuánto lleva y si afecta a la Deck.
 
-**Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas de la primera aparición de
-cada shader (#12) y las líneas del entrelazado en el opening (#22).
+   Solo está empezada. Pistas, sin comprobar todavía en el runtime nativo:
+   - `docs/ANALISIS.md`, «Dónde están»: una textura de letras sueltas C4 de 240x168 y textos ya dibujados en texturas
+     C4 y C8, vistos con ModernGekko en LOAD BOX DATA;
+   - aurora trae sustitución de texturas (`lib/aurora/include/aurora/texture.hpp`), con la clave por contenido;
+   - `VISetFrameBufferScale`: su valor por defecto en aurora es 0, que según su cabecera es el tamaño de la ventana.
+
+   Siguiente paso: volcar las texturas de cada pantalla en `GxBridge::send_textures` (cambio temporal, fuera del repo)
+   y buscar sus bytes en `afs_data.afs`.
+2. **Menú de ajustes (#2).**
+3. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
+
+**Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas que quedan la primera vez que
+sale cada shader (#12; en la sesión de la 0.1.1, la peor de 0,28 s) y las líneas del entrelazado en el opening (#22).
 
 **Normas de trabajo acordadas:**
 - Lo que rompe el dibujo en general se arregla al momento; los fallos visuales sueltos, a una issue.
@@ -281,6 +299,17 @@ cada shader (#12) y las líneas del entrelazado en el opening (#22).
 
 **En el portátil:** el git de Windows no tiene acceso a GitHub; se sube desde WSL. Los `ninja` internos usan todos los
 hilos. `lib/ModernGekko` sale modificado: es su parche.
+
+**Restos de las pruebas de la 0.1.1 en la Deck.** Borrarlos solo cuando el usuario confirme que la partida carga:
+- el acceso de Steam «Gatcha Force 0.1.1 (prueba).sh»;
+- `~/gatcha-force-perfil/` (1,2 GB): módulos, resultados y copias de la partida.
+
+Las copias de seguridad de `~/gatcha-force-copias/` se quedan: `20261227-193142-antes-de-0.1.0`,
+`20261228-035057-accesos-steam` (listas de accesos de Steam) y `20261228-040009-antes-de-partida-0355` (la partida del
+27-12 a las 20:59).
+
+Para saber si el juego está abierto en la Deck, mirar `/proc/*/exe`: `pgrep -x gatcha-runtime` no lo encuentra, porque
+el hilo principal se llama «Main thread».
 
 **En la Deck** (`~/gatcha-force-dev/`; medidas en `tools/deck/medida/`):
 - `runtime/`, el runtime nativo:
