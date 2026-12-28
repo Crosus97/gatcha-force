@@ -42,6 +42,9 @@
 //   --resolucion N    resolución interna: auto (la de la ventana) o de 1 a 4 veces 640x480
 //   --escalado-textos N  amplía al cargarlas las texturas de textos, menús y HUD: auto (por defecto, según la
 //                     altura de la imagen), 1 (sin ampliar) o de 2 a 4
+//   --texturas-hd DIR texturas hechas por gatcha-texturas genera (docs/TEXTURAS-HD.md)
+//   --memoria-texturas MB  memoria gráfica para ellas (por defecto, 512)
+//   --prueba-texturas N  las quita y las vuelve a poner cada N fotogramas del juego
 //   --osd             empieza con los datos de rendimiento en pantalla (F1, o Select + R1 en el mando)
 //   --registro DIR    carpeta del registro de rendimiento, una línea por segundo (por defecto, registros
 //                     en la carpeta de datos del usuario; con guion o semilla no se escribe)
@@ -75,6 +78,7 @@
 #include "settings.hpp"
 #include "test_pad.hpp"
 #include "text_textures.hpp"
+#include "texturas/pack.hpp"
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
@@ -250,6 +254,10 @@ int main(int argc, char* argv[]) {
   std::string sound_dump, times_path, ax_test;
   gatcha::TestPad test_pad;
   long pause_every = 0, pause_ms = 0;
+  gatcha::hd::Pack textures;
+  std::string textures_dir;
+  uint64_t textures_budget = gatcha::hd::Pack::kDefaultBudget;
+  long textures_toggle = 0;
   long stall_at = -1, stall_ms = 0, fast_until = 0, clock_test_s = 0;
 #endif
   for (int i = 1; i < argc; ++i) {
@@ -322,6 +330,12 @@ int main(int argc, char* argv[]) {
         return 2;
       }
       (std::strcmp(name, "--resolucion") == 0 ? resolution_arg : text_upscale_arg) = n;
+    } else if (std::strcmp(argv[i], "--texturas-hd") == 0 && i + 1 < argc) {
+      textures_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--memoria-texturas") == 0 && i + 1 < argc) {
+      textures_budget = std::strtoull(argv[++i], nullptr, 10) << 20;
+    } else if (std::strcmp(argv[i], "--prueba-texturas") == 0 && i + 1 < argc) {
+      textures_toggle = std::strtol(argv[++i], nullptr, 10);
     } else if (std::strcmp(argv[i], "--perfil") == 0 && i + 1 < argc) {
       profile_path = argv[++i];
     } else if (std::strcmp(argv[i], "--osd") == 0) {
@@ -532,6 +546,13 @@ int main(int argc, char* argv[]) {
   aurora::set_pipeline_notice(&gatcha::draw_pipeline_notice);
   aurora::set_texture_upscale_c8(gatcha::kTextTexturesC8);
   VISetFrameBufferScale(float(values.resolution));  // 0: la de la ventana
+  if (!textures_dir.empty()) {
+    aurora::texture::set_replacement_cache_budget(textures_budget);
+    if (textures.open(as_path(textures_dir), gatcha::fnv1a64(disc.dol()), error))
+      textures.enable(true);
+    else
+      std::fprintf(stderr, "gatcha-runtime: sin texturas HD: %s\n", error.c_str());
+  }
 #endif
   std::printf("gatcha-runtime: backend %s, ventana %ux%u\n", backend_name(info.backend), info.windowSize.width,
               info.windowSize.height);
@@ -723,6 +744,10 @@ int main(int argc, char* argv[]) {
 #endif
     aurora_end_frame();
 #if GATCHA_HAVE_MODULE
+    if (textures_toggle > 0 && game_frames % textures_toggle == 0)
+      textures.enable(!textures.enabled());
+    if (game_frames % 300 == 0)
+      textures.report();
     if (pause_every > 0 && !menu.open && game_frames % pause_every == 0) {
       menu.open = true;
       pause_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(pause_ms);

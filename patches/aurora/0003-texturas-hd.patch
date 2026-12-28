@@ -1,0 +1,79 @@
+diff --git a/include/aurora/texture.hpp b/include/aurora/texture.hpp
+index 6c68778..e03f44b 100644
+--- a/include/aurora/texture.hpp
++++ b/include/aurora/texture.hpp
+@@ -91,6 +91,17 @@ void unregister_replacements(const ReplacementGroup& group);
+ void unregister_replacements(const ReplacementKey& key);
+ void clear_replacements();
+ 
++struct ReplacementCacheStats {
++  size_t textures = 0;    // in the GPU now
++  uint64_t bytes = 0;     // what they take
++  uint64_t evictions = 0; // dropped to stay within the budget, since startup
++  size_t failed = 0;      // files that could not be loaded
++};
++
++/// Gatcha Force: GPU memory allowed for replacements (4 GiB by default). The least recently used go first. Any thread.
++void set_replacement_cache_budget(uint64_t bytes) noexcept;
++ReplacementCacheStats replacement_cache_stats() noexcept;
++
+ ReplacementGroup load_replacement_directory(const std::filesystem::path& root, ReplacementOptions options = {});
+ void reload_replacement_directory(const std::filesystem::path& root, ReplacementGroup& group,
+                                   ReplacementOptions options = {});
+diff --git a/lib/gfx/texture_replacement.cpp b/lib/gfx/texture_replacement.cpp
+index 03dda46..df1b3d5 100644
+--- a/lib/gfx/texture_replacement.cpp
++++ b/lib/gfx/texture_replacement.cpp
+@@ -19,6 +19,7 @@
+ #include <absl/hash/hash.h>
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <array>
+ #include <charconv>
+ #include <chrono>
+@@ -42,7 +43,7 @@ namespace aurora::texture {
+ namespace {
+ constexpr Module Log{"aurora::texture"};
+ 
+-constexpr uint64_t kReplacementCacheBudgetBytes = 4294967296; // 4GB
++std::atomic<uint64_t> s_replacementCacheBudgetBytes{4294967296}; // 4GB
+ constexpr uint64_t kReplacementWildcardTextureHash = kWildcardTextureHash;
+ constexpr uint64_t kReplacementWildcardTlutHash = kWildcardTlutHash;
+ 
+@@ -138,6 +139,7 @@ absl::flat_hash_set<uint64_t> s_failedIds;
+ absl::flat_hash_set<TextureSourceKey, SourceKeyHash> s_reportedMisses;
+ std::list<ReplacementKey> s_replacementLru;
+ uint64_t s_replacementCacheBytes = 0;
++uint64_t s_replacementEvictions = 0;
+ uint64_t s_nextRegistrationId = 1;
+ uint64_t s_nextSequence = 1;
+ uint32_t s_sourceEntryCount = 0;
+@@ -1034,11 +1036,12 @@ void touch_cached_replacement(decltype(s_cacheByKey)::iterator it) noexcept {
+ }
+ 
+ void evict_replacement_cache_if_needed() noexcept {
+-  while (s_replacementCacheBytes > kReplacementCacheBudgetBytes && !s_replacementLru.empty()) {
++  while (s_replacementCacheBytes > s_replacementCacheBudgetBytes && !s_replacementLru.empty()) {
+     const auto key = s_replacementLru.back();
+     const auto cache = s_cacheByKey.find(key);
+     const uint64_t id = cache == s_cacheByKey.end() ? 0 : cache->second.id;
+     erase_cache_locked(key);
++    ++s_replacementEvictions;
+     if (id != 0) {
+       gx::texture::invalidate_replacement(id);
+       gx::texture::invalidate_bindings();
+@@ -1569,6 +1572,13 @@ void unregister_replacements(const ReplacementKey& key) {
+   }
+ }
+ 
++void set_replacement_cache_budget(uint64_t bytes) noexcept { s_replacementCacheBudgetBytes = bytes; }
++
++ReplacementCacheStats replacement_cache_stats() noexcept {
++  std::lock_guard lk(s_registryMutex);
++  return {.textures = s_cacheByKey.size(), .bytes = s_replacementCacheBytes, .evictions = s_replacementEvictions, .failed = s_failedIds.size()};
++}
++
+ void clear_replacements() {
+   std::vector<std::shared_ptr<VirtualReadState>> waitStates;
+   {

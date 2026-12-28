@@ -419,7 +419,7 @@ Status generate(const std::vector<Texture>& textures, uint64_t disc_id, const Op
   int gpu = options.gpu;
   if (gpu == -2)
     gpu = ncnn::get_gpu_count() > 0 ? ncnn::get_default_gpu_index() : -3;
-  if (gpu < -1 || (gpu >= 0 && (gpu >= ncnn::get_gpu_count() || ncnn::get_gpu_info(gpu).type() == 3))) {
+  if (gpu < -1 || gpu >= ncnn::get_gpu_count() || (options.gpu == -2 && ncnn::get_gpu_info(gpu).type() == 3)) {  // 3: por software
     error = "no hay una tarjeta gráfica con Vulkan";
     return Status::NoGpu;
   }
