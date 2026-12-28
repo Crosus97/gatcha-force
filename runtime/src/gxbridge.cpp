@@ -107,7 +107,9 @@ void GxBridge::process() {
   if (stream && dump_frames == 0 && out_.size() >= kPieceBytes)
     push_piece(false);
   // Sin la espera al hilo principal (close_frame), que se mide aparte.
-  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() - waited_ms_;
+  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() -
+                    waited_ms_ - paused_ms_;
+  paused_ms_ = 0;
   cur_.process_ms += ms;
   busy_ms += ms;
   total_wait_ms += waited_ms_;
@@ -549,6 +551,7 @@ void GxBridge::close_frame() {
   }
   waited_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - wait_start).count();
   push_piece(true);
+  paused_ms_ += g_.pause_point();  // sin nada a medio enviar: el hilo principal puede presentar otra cosa
 }
 
 void GxBridge::push_piece(bool last) {

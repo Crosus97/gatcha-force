@@ -33,6 +33,8 @@ public:
   // Un fotograma del juego presentado: `aurora_ms`, trabajo de dibujo; `pipelines`, shaders creados
   // desde el arranque.
   void frame(double aurora_ms, uint32_t pipelines, const OsdGame& game);
+  // El juego sigue tras una pausa: el rato parado no cuenta como un tirón.
+  void resume();
   // Dibuja con ImGui: entre aurora_begin_frame y aurora_end_frame.
   void draw() const;
 

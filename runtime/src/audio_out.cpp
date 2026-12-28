@@ -83,6 +83,11 @@ void AudioOut::push(const uint8_t* block) {
   SDL_PutAudioStreamData(stream_, pcm, int(sizeof pcm));
 }
 
+void AudioOut::pause(bool paused) {
+  if (stream_)
+    paused ? SDL_PauseAudioStreamDevice(stream_) : SDL_ResumeAudioStreamDevice(stream_);
+}
+
 void AudioOut::report() const {
   if (!blocks_)
     return;

@@ -166,6 +166,14 @@ void Osd::frame(double aurora_ms, uint32_t pipelines, const OsdGame& game) {
     second(now);
 }
 
+void Osd::resume() {
+  if (last_.time_since_epoch().count() == 0)
+    return;
+  const auto now = Clock::now();
+  second_start_ += now - last_;
+  last_ = now;
+}
+
 void Osd::second(Clock::time_point now) {
   const double elapsed = std::chrono::duration<double>(now - second_start_).count();
   second_start_ = now;

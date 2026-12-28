@@ -1,6 +1,6 @@
 # Menú de ajustes (#2): plan
 
-Fecha: 28/12/2026. **Plan aprobado por el usuario. Fase 1 hecha** (`docs/RUNTIME-NATIVO.md`, 17.36). Issue: https://github.com/Crosus97/gatcha-force/issues/2.
+Fecha: 28/12/2026. **Plan aprobado por el usuario. Fases 1 y 2 hechas** (`docs/RUNTIME-NATIVO.md`, 17.36 y 17.37), sin probar en la Deck. Issue: https://github.com/Crosus97/gatcha-force/issues/2.
 El issue se escribió para ModernGekko; este plan es para el runtime nativo.
 
 ## Qué se podrá ajustar
@@ -38,9 +38,9 @@ Fuera, y por qué:
 - **Manejo:** cruceta o stick para moverse y cambiar, A para aceptar. También teclado. El juego no ve esas pulsaciones,
   y al cerrar no recibe el botón hasta que se suelta.
 - **El juego se para** con el menú abierto. Es lo delicado: hay que parar a la vez el hilo del juego, su reloj y el
-  sonido, y seguir sin salto de tiempo. Se para en `PADRead`, que ya es nativa y se llama en cada fotograma.
+  sonido, y seguir sin salto de tiempo. Se para al cerrar un fotograma (17.37).
 - **Imagen:** el último fotograma con el menú encima, como ya hace el aviso de los shaders (`aurora/0001`). Un cambio de
-  letra se ve al cerrar el menú, porque no se puede volver a dibujar un fotograma ya hecho; el menú enseña una muestra.
+  letra se ve al cerrar el menú, porque no se puede volver a dibujar un fotograma ya hecho; el menú lo avisa.
 - Se dibuja con ImGui, que ya está en el runtime, con letra grande para la pantalla de la Deck. Textos en español o en
   inglés según el sistema.
 

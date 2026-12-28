@@ -765,6 +765,42 @@ void Guest::deliver_card() {
 // datos pueden estar a medias y no se llevan a la carpeta.
 bool Guest::card_idle() { return card_events_.empty() && read32(card_control(0) + 4u) != 0xFFFFFFFFu; }
 
+void Guest::request_pause(bool pause) {
+  {
+    std::lock_guard lock(pause_mutex_);
+    pause_requested_ = pause;
+  }
+  pause_cv_.notify_one();
+}
+
+double Guest::pause_point() {
+  // Con la tarjeta ocupada o sin volcar al fichero, se intenta en el siguiente fotograma: la partida no se queda a medias.
+  if (!pause_requested_.load(std::memory_order_acquire) || !card_idle() || card_.dirty())
+    return 0;
+  const auto start = std::chrono::steady_clock::now();
+  audio_out_.pause(true);
+  paused_.store(true, std::memory_order_release);
+  {
+    std::unique_lock lock(pause_mutex_);
+    while (pause_requested_ && !stop_requested.load(std::memory_order_relaxed))
+      pause_cv_.wait_for(lock, std::chrono::milliseconds(50));
+  }
+  paused_.store(false, std::memory_order_release);
+  audio_out_.pause(false);
+  // Para el juego no ha pasado el tiempo: se corren el origen de su reloj y las marcas de las medidas.
+  const auto lost = std::chrono::steady_clock::now() - start;
+  tb_origin_ += lost;
+  last_service_ += lost;
+  vi_first_ += lost;
+  vi_last_ += lost;
+  for (auto* mark : {&work_mark_, &mark_.at})
+    if (mark->time_since_epoch().count() != 0)  // 0: sin empezar
+      *mark += lost;
+  ++pauses_;
+  pause_total_ += lost;
+  return std::chrono::duration<double, std::milli>(lost).count();
+}
+
 void Guest::sync_card() {
   card_.sync();
   for (const std::string& line : card_.log())
@@ -1205,6 +1241,8 @@ void Guest::note_frame_work(std::chrono::steady_clock::time_point now) {
 }
 
 void Guest::report_alarms() {
+  if (pauses_)
+    std::printf("  pausas del menú: %" PRIu64 " (%.1f s)\n", pauses_, std::chrono::duration<double>(pause_total_).count());
   if (dvd_reads_ || !dvd_queue_.empty())
     std::printf("  lecturas de disco: %" PRIu64 " (%.1f MiB); en cola: %zu\n", dvd_reads_,
                 double(dvd_bytes_) / (1024.0 * 1024.0), dvd_queue_.size());

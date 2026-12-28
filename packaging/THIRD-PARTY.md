@@ -30,7 +30,7 @@ https://github.com/Crosus97/gatcha-force, con sus submódulos.
 | Tracy (cliente) 0.14.1 | `bin/gatcha-runtime` | BSD-3-Clause | `tracy-LICENSE.txt` | https://github.com/wolfpld/tracy |
 | JSON for Modern C++ 3.12.0 | `bin/gatcha-runtime` | MIT | `nlohmann-json-LICENSE.txt` | https://github.com/nlohmann/json |
 | SQLite 3.51.3 | `bin/gatcha-runtime` | Dominio público | (no necesita) | https://sqlite.org |
-| Droid Sans (google/fonts `bfd28d00`) | `bin/font_ansi.bin`, generada con ella | Apache-2.0 | `DroidSans-LICENSE.txt` y `bin/font_ansi-LICENSE.txt` | https://github.com/google/fonts |
+| Droid Sans (google/fonts `bfd28d00`) | `bin/font_ansi.bin`, generada con ella, y `bin/DroidSans.ttf` (letra del menú) | Apache-2.0 | `DroidSans-LICENSE.txt` y `bin/font_ansi-LICENSE.txt` | https://github.com/google/fonts |
 | LLVM 23.1.3 (clang, lld) | `toolchain/bin/clang*`, `toolchain/bin/lld`, `toolchain/bin/ld.lld`, `toolchain/lib/clang/23/include/` | Apache-2.0 WITH LLVM-exception | `LLVM-LICENSE.txt` | https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.3 |
 | ninja 1.13.2 | `toolchain/bin/ninja` | Apache-2.0 | `ninja-COPYING.txt` | https://github.com/ninja-build/ninja/releases/tag/v1.13.2 |
 | Cabeceras de glibc 2.31 (Debian `libc6-dev` 2.31-13+deb11u14) | `toolchain/sysroot/usr/include/` | LGPL-2.1-or-later y otras (ver el texto) | `glibc-COPYRIGHT.txt` | https://snapshot.debian.org/package/glibc/2.31-13%2Bdeb11u14/ |

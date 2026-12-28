@@ -321,7 +321,7 @@ release:
 	strip -o $(REL)/bin/gatcha-runtime $(RELB)/gatcha-runtime
 	strip -o $(REL)/bin/gatcha-dol $(RELB)/gatcha-dol
 	strip -o $(REL)/bin/dolrecomp $(RELB)/dolrecomp-build/dolrecomp
-	cp $(RELB)/font_ansi.bin $(RELB)/font_ansi-LICENSE.txt $(REL)/bin/
+	cp $(RELB)/font_ansi.bin $(RELB)/DroidSans.ttf $(RELB)/font_ansi-LICENSE.txt $(REL)/bin/
 	cp runtime/module/module_glue.c runtime/module/gg4e08_module.h runtime/sdk/GG4E08-hooks.txt $(REL)/module/
 	cp runtime/third_party/GXRuntime/include/core/*.h $(REL)/module/GXRuntime/include/core/
 	cp runtime/third_party/GXRuntime/src/core/cpu*.[ch] $(REL)/module/GXRuntime/src/core/

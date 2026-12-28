@@ -269,8 +269,8 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 **Lo siguiente, en este orden:**
 1. **Textos (#3): escalador hecho y medido en la Deck, sin coste apreciable** (`docs/RUNTIME-NATIVO.md`, 17.34). «Fuente moderna»: investigada, sin implementar
    (`docs/ANALISIS.md`, «Fuente moderna»). Tipografía elegida: Lilita One; será una opción del menú (#2).
-2. **Menú de ajustes (#2)** (`docs/MENU-AJUSTES.md`): fase 1 hecha (17.36), sin probar en RecompLauncher. Sigue la
-   fase 2, el menú dentro del juego, empezando por la pausa.
+2. **Menú de ajustes (#2)** (`docs/MENU-AJUSTES.md`): fases 1 y 2 hechas (17.36 y 17.37). Falta
+   probarlas en la Deck; si va bien, versión 0.1.2.
 3. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
 
 **Para más adelante, aprobado por el usuario como idea: retratos de borgs en alta resolución.** Son dibujos pequeños (casi todos C8, de 72x96 a

@@ -2151,6 +2151,42 @@ La línea de órdenes manda sobre el fichero y no se guarda. Con guion o semilla
   `si` y `no` y deja lo demás como estaba.
 - `recomplauncher.json` cumple el esquema publicado. **Sin probar dentro de RecompLauncher** ni en la Deck.
 
+### 17.37 Menú dentro del juego y pausa (28-12-2026)
+
+Fase 2 de `docs/MENU-AJUSTES.md`: `runtime/src/menu.cpp` (dibujo y ajustes) y `menu_input.cpp` (mando). Se abre con Select
+al soltarlo solo, Esc o F2.
+
+**Pausa** (`Guest::pause_point`). El juego no se para en `PADRead`, como decía el plan, sino al cerrar un fotograma: en
+`PADRead` podría quedar uno a medio enviar y el hilo principal lo estaría esperando. El hilo del juego se queda ahí y se
+para la salida de sonido sin vaciar su cola. Al seguir, se corren el origen de su reloj y las marcas de las medidas, así
+que para el juego no ha pasado el tiempo. Con la tarjeta ocupada o sin volcar al fichero, espera a un fotograma posterior.
+La hora del juego (la fecha de las partidas) se retrasa lo que dure la pausa, como ya pasaba con las paradas del host.
+
+**Imagen.** Con el juego parado se presentan fotogramas vacíos: aurora conserva la XFB y la vuelve a enseñar con el menú
+encima. No hizo falta otro parche.
+
+**Letra.** Droid Sans, que ya se descargaba para la fuente del sistema: ahora va también `bin/DroidSans.ttf`.
+
+**Opciones de prueba:** `--prueba-pausas CADA MS` abre el menú cada tantos fotogramas; `--prueba-mando MS:BOTONES,...`
+usa un mando virtual de SDL, que recorre el mismo camino que uno de verdad.
+
+**Pruebas en Windows**, con y sin pausas y la misma semilla:
+
+| Escena | Pausas | Resultado |
+|---|---|---|
+| Presentación y menú, con sonido | 123 | 0 cortes; retrazado a 16,683 ms de media; mismo sonido (correlación 1,0) |
+| Vídeo del opening, con sonido | 145 | 0 cortes; mismo sonido (correlación 1,0) |
+| Combate (2 menús y 3 fotogramas de combate) | cada 38 fotogramas | 5 de 5 capturas idénticas píxel a píxel |
+| Guardar desde OPTION | 760 | Mismas 1506 órdenes de tarjeta; la partida se carga bien |
+
+- La partida guardada con pausas difiere de la otra en 626 bytes, los mismos que dos guardados sin pausas entre sí.
+- Mando virtual: Select abre, Select + R1 no abre y enseña el rendimiento, B cierra. Teclado: Esc y F2.
+- Cambiar resolución, textos y pantalla completa con el juego parado se aplica y se guarda.
+- `gatcha-prueba-ajustes` cubre Select solo, repetición, palanca y botones que el juego no debe ver (Windows y Linux).
+- Linux (WSL): 89 pausas, 0 cortes; el menú abre, cambia y cierra.
+
+**Sin probar:** en la Deck, con un mando de verdad, y la memoria al subir la ampliación en pleno combate.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

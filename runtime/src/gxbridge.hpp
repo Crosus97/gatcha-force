@@ -157,6 +157,7 @@ private:
   std::condition_variable frames_cv_, ready_cv_;
   std::atomic<uint64_t> consumed_{0};
   double waited_ms_ = 0;
+  double paused_ms_ = 0;  // pausa del menú: no es trabajo ni espera
   std::deque<Piece> pieces_;
   void push_piece(bool last);
   uint64_t closed_ = 0;

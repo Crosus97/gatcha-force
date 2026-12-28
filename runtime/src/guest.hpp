@@ -149,6 +149,14 @@ public:
   void vi_start();
   void report_vi_drift();
 
+  // ---- Pausa del menú (docs/RUNTIME-NATIVO.md, 17.37) ----
+  // Hilo principal: para el juego en el siguiente fotograma cerrado, con su reloj y el sonido, o lo deja seguir.
+  void request_pause(bool pause);
+  bool paused() const { return paused_.load(std::memory_order_acquire); }
+  // Hilo del juego, con un fotograma recién cerrado: espera si hay una pausa pedida y la tarjeta no está ocupada.
+  // Devuelve los ms que ha estado parado.
+  double pause_point();
+
   // ---- Mandos (docs/RUNTIME-NATIVO.md 17.18) ----
   // Lo que lee PADRead (8021379C). El hilo principal lo deja con set_pads en cada vuelta de la
   // ventana (SDL y aurora solo se tocan ahí) y PADRead nativa se lleva una copia.
@@ -329,6 +337,11 @@ private:
   std::chrono::steady_clock::duration stall_total_{}, slept_total_{};
   std::chrono::steady_clock::time_point last_service_;
   std::chrono::steady_clock::duration slept_since_service_{};
+  std::atomic<bool> pause_requested_{false}, paused_{false};
+  std::mutex pause_mutex_;
+  std::condition_variable pause_cv_;
+  uint64_t pauses_ = 0;
+  std::chrono::steady_clock::duration pause_total_{};
   std::mutex wake_mutex_;
   std::condition_variable wake_cv_;
   bool wake_flag_ = false;
