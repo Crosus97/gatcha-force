@@ -10,7 +10,7 @@ echo "glibc: $(getconf GNU_LIBC_VERSION 2>/dev/null || ldd --version | head -1)"
 echo "CPU: $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2) ($(nproc) hilos)"
 echo
 fallo=0
-for b in gatcha-force bin/gatcha-runtime bin/gatcha-dol bin/dolrecomp toolchain/bin/clang-23 toolchain/bin/lld toolchain/bin/ninja; do
+for b in gatcha-force bin/gatcha-runtime bin/gatcha-dol bin/gatcha-texturas bin/dolrecomp toolchain/bin/clang-23 toolchain/bin/lld toolchain/bin/ninja; do
   if [ ! -x "$b" ]; then echo "FALTA $b"; fallo=1; continue; fi
   faltan=$(ldd "$b" 2>&1 | grep -E "not found|version .* not found" | sed 's/^\s*//')
   if [ -n "$faltan" ]; then

@@ -16,7 +16,7 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
 - [x] M0: el juego llega al título sin ModernGekko (25-12-2026).
 - [x] M1: sonido. El mezclador da las mismas muestras que ModernGekko, y suena bien en Windows y en la Deck.
   - [x] Canales auxiliares, Dolby y retardo entre oídos: avisan en el registro y el juego sigue sonando sin ese efecto (17.38).
-        Sale en la versión siguiente a la 0.1.2.
+        Sale en la 0.1.3.
 - [ ] M2: mandos y tarjeta de memoria.
   - [x] Mando en la Deck, teclado y tarjeta en la ranura A, con un `.gci` por partida.
   - [x] Importar partidas de Dolphin ([#15](https://github.com/Crosus97/gatcha-force/issues/15)). Sin probar: devolverlas a Dolphin.
@@ -86,7 +86,8 @@ desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de t
 - [x] Texturas, fases 1 y 2: `gatcha-texturas` las saca del disco y las genera; probado en Windows y en Linux.
 - [x] Texturas, fase 3: se cargan en el juego. En la Deck, 59,8 FPS con ellas y sin ellas, y 36 MB a x4.
 - [x] Texturas, fase 4: menú, probado en Windows y en la Deck, y RecompLauncher, que solo se puede probar con una release.
-- [ ] Texturas, fases 5 y 6: exportar e importar, y release.
+- [ ] Texturas, fase 6: va en la 0.1.3, preparada y sin publicar (`packaging/notas/0.1.3.md`).
+- [ ] Texturas, fase 5, exportar e importar: aplazada por el usuario (28-12-2026). La Deck las genera en unos 2 minutos.
 - [x] Miniaturas: comparados cuatro borgs. La postura original no sale de ninguna animación probada. Decidido: escalador de IA en las 160. Rehacerlas desde el
       modelo 3D queda para más adelante.
 - [x] Traducción: cuadros medidos y tres modelos probados. Decidido: Firefox Translations con glosario.

@@ -300,7 +300,7 @@ dist: moderngekko launcher dolrecomp-patched
 #                licencias. No necesita la ISO ni ModernGekko.
 # make tarball   lo mismo y dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 # Los símbolos se quedan en build/release, para leer la pila de los informes de fallo.
-VERSION ?= 0.1.2
+VERSION ?= 0.1.3
 TARBALL := dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 REL     := dist/nativo/gatcha-force
 RELB    := build/release
@@ -340,6 +340,7 @@ release:
 	cp $(RELDEPS)/abseil-cpp-src/LICENSE $(REL)/licenses/abseil-LICENSE.txt
 	cp $(RELDEPS)/xxhash-src/LICENSE $(REL)/licenses/xxHash-LICENSE.txt
 	cp $(RELDEPS)/ncnn-src/LICENSE.txt $(REL)/licenses/ncnn-LICENSE.txt
+	cp $(RELDEPS)/ncnn-src/glslang/LICENSE.txt $(REL)/licenses/glslang-LICENSE.txt
 	cp runtime/third_party/bc7enc/LICENSE $(REL)/licenses/bc7enc-LICENSE.txt
 	cp $(RELDEPS)/fmt-src/LICENSE $(REL)/licenses/fmt-LICENSE.txt
 	cp $(RELDEPS)/tracy-src/LICENSE $(REL)/licenses/tracy-LICENSE.txt

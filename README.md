@@ -5,10 +5,11 @@ Port nativo no oficial de *Gotcha Force* (Capcom, GameCube, 2003) a PC mediante 
 *Unofficial native PC port of Gotcha Force (GameCube) for Linux and Steam Deck. You need your own disc image (USA, `GG4E08`);
 nothing from the game is included. Downloads and notes in English: [Releases](https://github.com/Crosus97/gatcha-force/releases).*
 
-**Versión actual: 0.1.2 (alfa), para Linux x86_64 y Steam Deck.** Puede fallar.
+**Versión actual: 0.1.3 (alfa), para Linux x86_64 y Steam Deck.** Puede fallar.
 
 - **Funciona:** combates a 60 FPS en la Deck, sonido, vídeos, mando, teclado y guardado. Trae un menú de ajustes dentro del
-  juego, y dibuja los textos, los menús y el HUD más nítidos que el original.
+  juego, y dibuja los textos, los menús y el HUD más nítidos que el original. Si quieres, genera
+  texturas HD en tu máquina a partir de tu disco (menú de ajustes, «Generar texturas HD»).
 - **Falta:** vibración, panorámico y la versión para Windows, que ya compila y funciona, pero aún no tiene descarga.
 - **Sin probar:** una historia completa de principio a fin.
 

@@ -13,7 +13,7 @@ https://github.com/Crosus97/gatcha-force, con sus submódulos.
 
 | Componente | Dónde va | Licencia | Texto en `licenses/` | Código fuente |
 |---|---|---|---|---|
-| Gatcha Force | `gatcha-force`, `bin/gatcha-runtime`, `bin/gatcha-dol`, `module/`, `check-system.sh`, `recomplauncher.json` | GPL-3.0-or-later | `GPL-3.0.txt` | `runtime/` del repositorio |
+| Gatcha Force | `gatcha-force`, `bin/gatcha-runtime`, `bin/gatcha-dol`, `bin/gatcha-texturas`, `module/`, `check-system.sh`, `recomplauncher.json` | GPL-3.0-or-later | `GPL-3.0.txt` | `runtime/` del repositorio |
 | Mezclador de AX, adaptado de Dolphin | `bin/gatcha-runtime` (`runtime/src/ax/mixer.cpp`) | GPL-2.0-or-later | `GPL-3.0.txt` | https://github.com/dolphin-emu/dolphin |
 | GXRuntime (ExpansionPak/RecompCore `10f7ac4f`), con parches propios | `module/GXRuntime`, `bin/gatcha-runtime` | GPL-3.0-or-later | `GPL-3.0.txt` | `runtime/third_party/GXRuntime` |
 | DolRecomp, con los parches de `patches/DolRecomp/` | `bin/dolrecomp` | GPL-3.0 | `DolRecomp-LICENSE.txt` | https://github.com/ExpansionPak/DolRecomp, submódulo `lib/DolRecomp` |
@@ -29,6 +29,11 @@ https://github.com/Crosus97/gatcha-force, con sus submódulos.
 | {fmt} 12.1.0 | `bin/gatcha-runtime` | MIT | `fmt-LICENSE.txt` | https://github.com/fmtlib/fmt |
 | Tracy (cliente) 0.14.1 | `bin/gatcha-runtime` | BSD-3-Clause | `tracy-LICENSE.txt` | https://github.com/wolfpld/tracy |
 | JSON for Modern C++ 3.12.0 | `bin/gatcha-runtime` | MIT | `nlohmann-json-LICENSE.txt` | https://github.com/nlohmann/json |
+| ncnn 20261020 | `bin/gatcha-texturas` | BSD-3-Clause; partes con zlib y BSD-2-Clause | `ncnn-LICENSE.txt` | https://github.com/Tencent/ncnn |
+| glslang, la copia que trae ncnn | `bin/gatcha-texturas` | BSD-3-Clause y las demás que indica el texto | `glslang-LICENSE.txt` | https://github.com/KhronosGroup/glslang |
+| bc7enc (richgel999/bc7enc_rdo) | `bin/gatcha-texturas` | MIT o dominio público | `bc7enc-LICENSE.txt` | https://github.com/richgel999/bc7enc_rdo |
+| Modelo Real-CUGAN, (c) 2022 bilibili; pesos en formato ncnn, (c) 2019 nihui | `bin/modelos/realcugan-se-x4.*` | MIT | `Real-CUGAN-LICENSE.txt`, `realcugan-ncnn-vulkan-LICENSE.txt` | https://github.com/bilibili/ailab/tree/main/Real-CUGAN, https://github.com/nihui/realcugan-ncnn-vulkan |
+| Modelo 4x-PBRify_UpscalerSPANV4 (Kim2091), convertido a ncnn | `bin/modelos/pbrify-span-x4.*` | CC0-1.0 | `PBRify-LICENSE.txt` | https://github.com/Kim2091/PBRify_Remix, `Extras/Old_Models` |
 | SQLite 3.51.3 | `bin/gatcha-runtime` | Dominio público | (no necesita) | https://sqlite.org |
 | Droid Sans (google/fonts `bfd28d00`) | `bin/font_ansi.bin`, generada con ella, y `bin/DroidSans.ttf` (letra del menú) | Apache-2.0 | `DroidSans-LICENSE.txt` y `bin/font_ansi-LICENSE.txt` | https://github.com/google/fonts |
 | LLVM 23.1.3 (clang, lld) | `toolchain/bin/clang*`, `toolchain/bin/lld`, `toolchain/bin/ld.lld`, `toolchain/lib/clang/23/include/` | Apache-2.0 WITH LLVM-exception | `LLVM-LICENSE.txt` | https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.3 |
@@ -42,16 +47,14 @@ textos de licencia que los paquetes no traen, en `packaging/licenses/FUENTES.md`
 Las bibliotecas del sistema que usa `gatcha-runtime` (libc, libstdc++, libpng, FreeType, Zstandard,
 Vulkan, PipeWire, X11, Wayland, etc.) no van en la release: son las de tu sistema.
 
-## Previstos para las texturas HD (todavía no van en la release)
+## Modelos de las texturas HD
 
-Amplían las texturas en la máquina del jugador, a partir de su disco. La release no llevará ninguna textura.
+`gatcha-texturas` amplía las texturas en la máquina del jugador, a partir de su disco. La release lleva los modelos, no texturas.
 
-| Componente | Uso | Licencia | Código fuente |
+| Modelo | Ficheros en `bin/modelos/` | Para qué se usa | Licencia |
 |---|---|---|---|
-| ncnn | Ejecuta los modelos con Vulkan | BSD-3-Clause | https://github.com/Tencent/ncnn |
-| bc7enc (richgel999/bc7enc_rdo) | Comprime las texturas generadas | MIT o dominio público | https://github.com/richgel999/bc7enc_rdo |
-| Real-CUGAN, modelo `models-se/up4x-no-denoise` | Lo dibujado: caras, paneles, rótulos | MIT, (c) 2022 bilibili | https://github.com/bilibili/ailab/tree/main/Real-CUGAN; pesos para ncnn, de https://github.com/nihui/realcugan-ncnn-vulkan (MIT, (c) 2019 nihui) |
-| 4x-PBRify_UpscalerSPANV4 | Cielos y superficies con grano, o todo si el jugador lo elige | CC0-1.0 | https://github.com/Kim2091/PBRify_Remix (`Extras/Old_Models`), convertido a ncnn |
+| Real-CUGAN `models-se/up4x-no-denoise` | `realcugan-se-x4.*` | Lo dibujado: caras, paneles, rótulos | MIT |
+| 4x-PBRify_UpscalerSPANV4 | `pbrify-span-x4.*` | Cielos y superficies con grano, o todo si el jugador elige «Solo PBRify» | CC0-1.0 |
 
 **Con qué se entrenó cada modelo**, según sus autores (consultado el 28-12-2026). No lo hemos podido comprobar:
 
@@ -62,7 +65,7 @@ Amplían las texturas en la máquina del jugador, a partir de su disco. La relea
   - La ficha de https://openmodeldb.info (`4x-PBRify_UpscalerSPANV4`): conjunto «ambientCG + UltraSharpV2», y en la descripción,
     texturas de sitios «like ambientCG and Polyhaven».
 
-El jugador puede elegir «Solo PBRify» y no usar Real-CUGAN.
+Con «Solo PBRify», Real-CUGAN no se usa.
 
 ## Solo para compilar (no van en la release)
 

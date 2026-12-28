@@ -131,4 +131,4 @@ La conversión de PBRify se repite con `tools/texturas-hd/convierte_pbrify.py` y
   desde el menú en 61,5 s (x2, con batería); después jugó, sin ficheros con error y con 9,2 MB en memoria. El proceso ocupaba 339 MB. No canceló a mitad:
   eso solo está probado en Windows y, sin el menú, en WSL.
 - **Falta probar:** cancelar y seguir desde el menú en la Deck, y la casilla y los ajustes dentro de RecompLauncher (necesitan una release).
-- **Para la release (fase 6):** la licencia de glslang, que va dentro de ncnn, y actualizar `THIRD-PARTY.md`.
+- **Para la release (fase 6):** hecho en la 0.1.3: licencias de glslang y de los modelos en `licenses/`, y `THIRD-PARTY.md` al día.
