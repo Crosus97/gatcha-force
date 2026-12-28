@@ -1,6 +1,6 @@
 # Menú de ajustes (#2): plan
 
-Fecha: 28/12/2026. **Plan, sin implementar.** Issue: https://github.com/Crosus97/gatcha-force/issues/2.
+Fecha: 28/12/2026. **Plan aprobado por el usuario, sin implementar.** Issue: https://github.com/Crosus97/gatcha-force/issues/2.
 El issue se escribió para ModernGekko; este plan es para el runtime nativo.
 
 ## Qué se podrá ajustar
@@ -18,7 +18,8 @@ Más adelante, cada uno con su issue: formato de imagen (#1), vibración (17.30)
 
 Fuera, y por qué:
 - **Límite de FPS:** falta entender antes el código de cámara y de dibujo (`docs/ROADMAP.md`, fase 5).
-- **Volumen de música y efectos:** el OPTION del juego ya tiene sonido y volumen.
+- **Volumen de música y efectos (#17, cerrado):** el OPTION del juego ya tiene BGM, SFX y VOICE por separado, y
+  funcionan en el runtime (`docs/RUNTIME-NATIVO.md`, 17.35).
 - **Saltar los logos:** cambia el arranque del juego; se estudia aparte.
 
 ## Dónde se guardan
@@ -32,8 +33,8 @@ Fuera, y por qué:
 
 ## Dentro del juego
 
-- **Abrir y cerrar:** pulsar y soltar Select (View en la Deck), o F2. Select + R1 sigue siendo los datos de rendimiento:
-  el menú solo se abre si no se ha pulsado nada más con Select. B también cierra.
+- **Abrir y cerrar:** Select (View en la Deck), al soltarlo y solo si no se ha pulsado otro botón mientras tanto; así
+  Select + R1 sigue siendo los datos de rendimiento y no abre el menú. En el PC, también Esc o F2. B también cierra.
 - **Manejo:** cruceta o stick para moverse y cambiar, A para aceptar. También teclado. El juego no ve esas pulsaciones,
   y al cerrar no recibe el botón hasta que se suelta.
 - **El juego se para** con el menú abierto. Es lo delicado: hay que parar a la vez el hilo del juego, su reloj y el

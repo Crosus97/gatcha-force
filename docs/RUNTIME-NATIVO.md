@@ -2101,6 +2101,19 @@ Comparación de x1 con x4 en tres fotogramas (número de jugadores, «SELECT A F
 
 **Pendiente:** medirlo en la Deck con `tools/deck/medida/gatcha-medida-textos.sh`.
 
+### 17.35 Volumen de música y efectos (28-12-2026)
+
+El menú OPTION del juego tiene BGM, SFX y VOICE por separado, con cinco niveles cada uno (#17). Comprobado en Windows
+con `--volcado-audio`, la misma semilla y el mismo recorrido, moviendo el cursor para que suenen efectos:
+
+| Comparación | Música | Seis efectos del cursor |
+|---|---|---|
+| BGM al máximo o al mínimo | 1,660 veces más alta al máximo | |
+| SFX al máximo o al mínimo, con BGM al mínimo | Idéntica (ganancia 1,000) | Lo único que cambia |
+
+- El nivel más bajo no es silencio: deja la música al 60 % de la amplitud.
+- VOICE se ve en el menú; su efecto no se ha medido.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |
