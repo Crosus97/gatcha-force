@@ -5,6 +5,9 @@
 
 #include <cinttypes>
 #include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
 
 #include "../ax/mixer.hpp"
 #include "../guest.hpp"
@@ -215,6 +218,35 @@ struct AxStats {
   uint64_t frames = 0, loud = 0;  // ciclos mezclados y ciclos con alguna muestra distinta de cero
 } ax_stats;
 
+// Lo que el juego pide y no está hecho: un aviso la primera vez, y el sonido sigue sin ese efecto.
+std::map<std::string, uint64_t> ax_missing;  // ciclos en que se ha pedido
+void ax_warn(const std::string& what) {
+  if (++ax_missing[what] > 1)
+    return;
+  std::printf("[audio] aviso: el juego pide %s, sin hacer: sigue sonando sin eso (ciclo %" PRIu64 ")\n", what.c_str(),
+              ax_stats.frames);
+  std::fflush(stdout);
+}
+
+// --prueba-ax: activa en la RAM lo que el juego no usa, desde los 20 s, para comprobar que solo avisa.
+void ax_force(Guest& g, uint32_t voices) {
+  if (g.ax_test.empty() || ax_stats.frames < 4000)
+    return;
+  const auto on = [&](const char* name) { return g.ax_test.find(name) != std::string::npos; };
+  if (on("dolby"))
+    g.write32(sda(g, -0x4EA0), 2);
+  if (on("aux"))
+    g.write32(sda(g, -0x4EE8), 0x80217300u);  // un callback que solo escribe en lo que recibe: __AXGetAuxAInput
+  for (uint32_t n = 0; voices != 0 && n < ax::kVoices; ++n, voices = g.read32(voices)) {
+    if (on("itd"))
+      g.write16(voices + 0x36, 1);
+    if (on("cambios") && ax_stats.frames % 200 == 0) {  // un cambio programado en una dirección que no existe
+      g.write16(voices + 0x44, 1);
+      g.write32(voices + 0x4E, 0x10000000u);
+    }
+  }
+}
+
 // void __AXOutNewFrame(u32 lessDspCycles) — 80217DD8: el ciclo de 5 ms de AX. El original manda al
 // DSP la lista de órdenes que construyó al final del ciclo anterior; aquí no hay lista ni correos:
 // el mezclador lee las voces en el mismo punto. En orden:
@@ -244,13 +276,15 @@ void AXOutNewFrame(Guest& g) {
   g.call(0x80219168u, {less_cycles});  // __AXSyncPBs
   g.call(0x8021855Cu);                 // __AXPrintStudio
 
-  // Lo que el juego puede activar y el mezclador no hace: en desarrollo se para (docs/ROADMAP.md:
-  // antes de la primera release tiene que ser un aviso y seguir sonando sin ese efecto).
+  const uint32_t voices = g.call(0x802193E0u);  // __AXGetPBs
+  ax_force(g, voices);
+  // Lo que el juego puede activar y el mezclador no hace. Con Dolby se mezcla en estéreo; de los canales
+  // auxiliares falta lo que vuelve de sus callbacks (reverberación, eco), y las voces suenan sin efecto.
   const uint32_t mode = g.read32(sda(g, -0x4EA0));  // AXSetMode (80217DC4)
   if (mode != 0)
-    g.stop(mode == 1 ? "AX: modo Dolby Surround sin hacer" : "AX: modo Dolby Pro Logic II sin hacer");
+    ax_warn(mode == 1 ? "modo Dolby Surround" : "modo Dolby Pro Logic II");
   if (g.read32(sda(g, -0x4EE8)) != 0 || g.read32(sda(g, -0x4EE4)) != 0)
-    g.stop("AX: canales auxiliares sin hacer");
+    ax_warn("canales auxiliares");
 
   // El búfer que nombraba la lista del ciclo anterior: el previo a r13-0x4E98 (80217E90-80217EDC;
   // la primera, en __AXOutInit, 802184A8-802184CC).
@@ -259,7 +293,7 @@ void AXOutNewFrame(Guest& g) {
   const bool compressor = g.read32(sda(g, -0x4EA4)) != 0;
   ax::Frame frame;
   frame.studio = g.call(0x80218550u);  // __AXGetStudio
-  frame.voices = g.call(0x802193E0u);  // __AXGetPBs
+  frame.voices = voices;
   frame.surround = kSurround;
   frame.output = kOutput + (index + buffers - 1) % buffers * kBlock;
   frame.compressor = compressor;       // 80217C40-80217CBC: umbral, pasos y tabla
@@ -267,9 +301,11 @@ void AXOutNewFrame(Guest& g) {
   frame.release = 10;
   frame.ramps = 0x803A5C80u;
   if (const ax::Missing missing = mixer.mix(g.ax_memory(), frame); missing != ax::Missing::kNone)
-    g.stop(std::string("AX: el mezclador no puede con ") + ax::missing_text(missing));
+    ax_warn(ax::missing_text(missing));
   ++ax_stats.frames;
-  const uint8_t* out = g.ptr(frame.output, kBlock);
+  uint8_t* out = g.ptr(frame.output, kBlock);
+  if (!mixer.output())
+    std::memset(out, 0, kBlock);  // silencio, y no lo que quedara del ciclo anterior
   for (uint32_t i = 0; i < kBlock; ++i)
     if (out[i] != 0) {
       ++ax_stats.loud;
@@ -331,6 +367,8 @@ std::span<const Native> audio_natives() { return kNatives; }
 
 void report_audio() {
   std::printf("  AX: %" PRIu64 " ciclos mezclados, %" PRIu64 " con sonido\n", ax_stats.frames, ax_stats.loud);
+  for (const auto& [what, cycles] : ax_missing)
+    std::printf("  AX sin hacer: %s, en %" PRIu64 " ciclos\n", what.c_str(), cycles);
 }
 
 }  // namespace gatcha::sdk

@@ -247,7 +247,7 @@ int main(int argc, char* argv[]) {
   std::string settings_file;
   std::optional<uint32_t> text_upscale_arg, resolution_arg;
   std::optional<bool> fullscreen_arg, osd_arg;
-  std::string sound_dump, times_path;
+  std::string sound_dump, times_path, ax_test;
   gatcha::TestPad test_pad;
   long pause_every = 0, pause_ms = 0;
   long stall_at = -1, stall_ms = 0, fast_until = 0, clock_test_s = 0;
@@ -291,6 +291,8 @@ int main(int argc, char* argv[]) {
         std::fprintf(stderr, "gatcha-runtime: --prueba-mando espera MS:BOTONES[:DURACIÓN]: %s\n", argv[i]);
         return 2;
       }
+    } else if (std::strcmp(argv[i], "--prueba-ax") == 0 && i + 1 < argc) {
+      ax_test = argv[++i];
     } else if (std::strcmp(argv[i], "--prueba-reloj") == 0 && i + 1 < argc) {
       clock_test_s = std::strtol(argv[++i], nullptr, 10);
     } else if (std::strcmp(argv[i], "--avance") == 0 && i + 1 < argc) {
@@ -439,6 +441,7 @@ int main(int argc, char* argv[]) {
   guest.fast_until = fast_until > 0 ? uint64_t(fast_until) : 0;
   guest.alarm_test = alarm_test;
   guest.clock_test_s = clock_test_s;
+  guest.ax_test = ax_test;
   guest.test_seed = seed;
   if (!times_path.empty() && !guest.time_frames_to(times_path))
     std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", times_path.c_str());

@@ -15,7 +15,8 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
 
 - [x] M0: el juego llega al título sin ModernGekko (25-12-2026).
 - [x] M1: sonido. El mezclador da las mismas muestras que ModernGekko, y suena bien en Windows y en la Deck.
-  - [ ] Canales auxiliares, Dolby y retardo entre oídos: hoy el runtime se para si el juego los pide. Tiene que ser un aviso.
+  - [x] Canales auxiliares, Dolby y retardo entre oídos: avisan en el registro y el juego sigue sonando sin ese efecto (17.38).
+        Sale en la versión siguiente a la 0.1.2.
 - [ ] M2: mandos y tarjeta de memoria.
   - [x] Mando en la Deck, teclado y tarjeta en la ranura A, con un `.gci` por partida.
   - [x] Importar partidas de Dolphin ([#15](https://github.com/Crosus97/gatcha-force/issues/15)). Sin probar: devolverlas a Dolphin.

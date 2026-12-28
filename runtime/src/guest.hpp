@@ -215,6 +215,7 @@ public:
   static constexpr double kSpinAuto = -1;
   double spin_wait_ms = 0;
   uint64_t fast_until = 0;  // --avance: sin esperas hasta ese fotograma
+  std::string ax_test;      // --prueba-ax: efectos de sonido que se fuerzan (dolby, aux, itd, cambios)
   long clock_test_s = 0;    // --prueba-reloj: el reloj arranca como si llevara estos segundos en marcha
   bool alarm_test = false;
   bool dvd_test = false;

@@ -256,8 +256,11 @@ Missing Mixer::mix(const Memory& memory, const Frame& f) {
   uint8_t* surround = at(memory, f.surround, kLrsSize);
   uint8_t* output = at(memory, f.output, kSamples * 4);
   const uint8_t* ramps = f.compressor ? at(memory, f.ramps, (kAttackRamps + f.release) * kRampSize) : nullptr;
-  if (!studio || !surround || !output || (f.compressor && !ramps) || !memory.aram)
+  if (!studio || !surround || !output || (f.compressor && !ramps) || !memory.aram) {
+    output_ = false;
     return Missing::kBadAddress;
+  }
+  output_ = true;
 
   // Canales: rampa que lleva a cero lo que dejaron las voces cortadas (SetupProcessing).
   for (uint32_t b = 0; b < kBuses; ++b) {
@@ -276,8 +279,10 @@ Missing Mixer::mix(const Memory& memory, const Frame& f) {
   uint32_t address = f.voices;
   for (uint32_t n = 0; address && n < kVoices; ++n) {
     uint8_t* const raw = at(memory, address, kVoiceSize);
-    if (!raw)
-      return Missing::kBadAddress;
+    if (!raw) {
+      missing = Missing::kBadAddress;
+      break;  // la lista acaba aquí: no se sabe cuál es la voz siguiente
+    }
     Voice v;
     uint16_t words[kVoiceWords];
     for (size_t i = 0; i < kVoiceWords; ++i)
@@ -290,8 +295,10 @@ Missing Mixer::mix(const Memory& memory, const Frame& f) {
       // Cambios programados para este milisegundo: parejas (palabra del bloque, valor).
       for (uint32_t k = v.updates.count[ms]; k > 0; --k, ++update) {
         const uint8_t* p = update < 32 ? at(memory, update_base + update * 4, 4) : nullptr;
-        if (!p || get16(p) >= kVoiceWords)
-          return Missing::kBadAddress;
+        if (!p || get16(p) >= kVoiceWords) {
+          missing = Missing::kBadAddress;
+          continue;
+        }
         std::memcpy(words, &v, sizeof v);
         words[get16(p)] = get16(p + 2);
         std::memcpy(&v, words, sizeof v);

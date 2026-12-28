@@ -42,9 +42,10 @@ const char* missing_text(Missing m);
 
 class Mixer {
 public:
-  // Mezcla un ciclo. Devuelve lo primero que se haya pedido y no esté hecho (el resto se mezcla
-  // igual); con una dirección fuera de la memoria no escribe nada.
+  // Mezcla un ciclo. Devuelve algo de lo que se haya pedido y no esté hecho; el resto se mezcla igual. De una voz o
+  // unos cambios fuera de la memoria se salta solo eso. Sin canales o sin salida no escribe nada: `output` false.
   Missing mix(const Memory& memory, const Frame& frame);
+  bool output() const { return output_; }
   // El compresor ha bajado el volumen en el último ciclo (lo usa la prueba).
   bool compressing() const { return compressing_; }
 
@@ -54,6 +55,7 @@ private:
   std::array<Bus, kBuses> bus_{};
   uint32_t compressor_pos_ = 0;
   bool compressing_ = false;
+  bool output_ = false;
 };
 
 }  // namespace gatcha::ax

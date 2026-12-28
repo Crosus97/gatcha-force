@@ -2188,6 +2188,21 @@ usa un mando virtual de SDL, que recorre el mismo camino que uno de verdad.
 **En la Deck (28-12-2026):** el usuario ha probado la versión de prueba y todo va bien. **Sin medir:** la memoria al subir la
 ampliación en pleno combate.
 
+### 17.38 Efectos de sonido sin hacer: aviso en vez de parada (28-12-2026)
+
+Los canales auxiliares, los modos Dolby y el retardo entre oídos cerraban el juego. Ahora se avisa una vez en el registro
+(`[audio] aviso: …`) y se sigue sonando sin ese efecto; el informe de salida cuenta en cuántos ciclos se han pedido. Lo mismo con
+el remuestreo polifásico (se usa el lineal), los formatos de muestra que no son de ARAM (silencio en esa voz) y las
+direcciones fuera de la memoria (se salta esa voz o ese cambio).
+
+- **Dolby:** se mezcla en estéreo. **Canales auxiliares:** falta lo que devuelven sus callbacks (reverberación, eco).
+- `--prueba-ax dolby,aux,itd,cambios` los fuerza en la RAM desde los 20 s.
+
+**Prueba (Windows, demo, 54 s, semilla 0x1234):** sin forzar, y con cada uno de los cuatro forzado, 0 cortes y el juego sigue. Desde
+los 34 s, el sonido es idéntico muestra a muestra al del ejecutable anterior. Entre los 26 y los 32 s también varían dos pasadas
+normales. El juego no ha pedido ninguno de estos efectos por su cuenta en lo que se ha jugado. **Sin probar:** el remuestreo
+polifásico y los formatos raros.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |
