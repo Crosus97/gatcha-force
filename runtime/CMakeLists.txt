@@ -69,10 +69,15 @@ target_link_libraries(gatcha-dol PRIVATE gatcha_disc)
 # --- Texturas HD (docs/TEXTURAS-HD.md) ------------------------------------------------------
 # gatcha-texturas: las saca del disco del jugador. Programa aparte: un fallo suyo no cierra el juego.
 find_package(Threads REQUIRED)
-add_library(gatcha_hd STATIC src/texturas/extract.cpp)
-target_link_libraries(gatcha_hd PUBLIC gatcha_disc PRIVATE xxHash::xxhash Threads::Threads)
+include(cmake/Ncnn.cmake)
+add_library(bc7enc STATIC third_party/bc7enc/bc7enc.cpp third_party/bc7enc/bc7decomp.cpp)
+target_include_directories(bc7enc SYSTEM PUBLIC third_party/bc7enc)
+add_library(gatcha_hd STATIC src/texturas/extract.cpp src/texturas/generate.cpp)
+target_link_libraries(gatcha_hd PUBLIC gatcha_disc PRIVATE ncnn bc7enc xxHash::xxhash Threads::Threads)
 add_executable(gatcha-texturas tools/gatcha_texturas.cpp)
 target_link_libraries(gatcha-texturas PRIVATE gatcha_hd)
+add_custom_command(TARGET gatcha-texturas POST_BUILD  # los modelos, junto al programa
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/modelos" "$<TARGET_FILE_DIR:gatcha-texturas>/modelos" VERBATIM)
 foreach (_t gatcha_hd gatcha-texturas)
   if (MSVC)
     target_compile_options(${_t} PRIVATE /W4 /utf-8)
