@@ -36,6 +36,10 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 `packaging/notas/0.1.2.md`): menú de ajustes dentro del juego y en RecompLauncher (#2) y textos nítidos (#3). El usuario ha
 jugado y guardado en la Deck con la versión de prueba.
 
+**0.1.3, preparada el 28-12-2026** (notas en `packaging/notas/0.1.3.md`): texturas HD (menú, casilla y ajustes de RecompLauncher) y efectos de
+sonido que ya no cierran el juego. `disc.cpp` no se toca sin querer: va en `gatcha-dol`, y si su ejecutable cambia, actualizar recompila el
+juego. Para comprobarlo, el `--prepare` de la versión anterior sobre los datos de la nueva tiene que decir `Already built`.
+
 Antes, el mismo día, la 0.1.1 (`a6c35ae`): traductor más rápido (17.33; `tools/verifica` hay que pasarlo con cada cambio del
 traductor), shaders en paralelo (17.31) y `prepare` en 7 min 29 s en la Deck. La 0.1.0, del 27-12, fue la primera con el
 runtime nativo (17.30).
@@ -142,6 +146,8 @@ el hilo principal se llama «Main thread».
     `-1227b` tienen el fallo del reloj;
   - `gatcha-medida.sh`, que es la entrada que hay en Steam: opening (150 s) y demo (110 s), sin tarjeta y con
     cronómetro. No sirve para jugar. Datos en `v.*` y `d.*`; los de la pasada anterior, en `antes/`;
+  - `gatcha-medida-textos.sh`, la otra entrada de Steam, con su guion original;
+  - `gatcha-medida-texturas.sh` y `hd/`: medida de las texturas HD. Sus paquetes x2 y x4, en `~/gatcha-force-dev/texturas-hd/`;
   - `gatcha-titulo.sh`, que no está en Steam, `lanza.sh` y `muestra.sh`;
   - `scripts-antes/`, los scripts sustituidos hoy, y los datos sueltos de las medidas del 26-12 y de hoy.
 - Lo de ModernGekko (`data-*` y `states/`), como cuenta `docs/HISTORIAL.md`.

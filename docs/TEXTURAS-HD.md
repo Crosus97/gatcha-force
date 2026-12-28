@@ -132,3 +132,5 @@ La conversión de PBRify se repite con `tools/texturas-hd/convierte_pbrify.py` y
   eso solo está probado en Windows y, sin el menú, en WSL.
 - **Falta probar:** cancelar y seguir desde el menú en la Deck, y la casilla y los ajustes dentro de RecompLauncher (necesitan una release).
 - **Para la release (fase 6):** hecho en la 0.1.3: licencias de glslang y de los modelos en `licenses/`, y `THIRD-PARTY.md` al día.
+- **Instalación limpia de la 0.1.3** (WSL, desde el `.tar.xz`, con HOME vacío y rutas con espacios): sin la casilla y con ella, el juego queda listo (unos
+  3 min 25 s). WSL no tiene gráfica con Vulkan: con la casilla lo avisa y sale con 0. En la Deck solo se ha probado generar, no el `prepare` entero con la casilla.
