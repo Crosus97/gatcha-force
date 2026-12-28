@@ -71,30 +71,18 @@ uint32_t texture_bytes(unsigned fmt, uint32_t w, uint32_t h, bool mips) {
 
 }  // namespace
 
-void GxBridge::emit_u16(uint16_t v) {
-  out_.push_back(uint8_t(v >> 8));
-  out_.push_back(uint8_t(v));
+void ByteBuffer::grow(size_t n) {
+  // Con 8 bytes de margen para append_be(). El tamaño de partida, el de un trozo.
+  capacity_ = std::max<size_t>(std::max(2 * capacity_, size_ + n + 8), 32 * 1024);
+  std::unique_ptr<uint8_t[]> bigger(new uint8_t[capacity_]);
+  if (size_ != 0)
+    std::memcpy(bigger.get(), data_.get(), size_);
+  data_ = std::move(bigger);
 }
-void GxBridge::emit_u32(uint32_t v) {
-  for (int s = 24; s >= 0; s -= 8)
-    out_.push_back(uint8_t(v >> s));
-}
-void GxBridge::emit_u64(uint64_t v) {
-  for (int s = 56; s >= 0; s -= 8)
-    out_.push_back(uint8_t(v >> s));
-}
+
 void GxBridge::emit_aurora(uint16_t sub) {
   emit_u8(kAuroraOpcode);
   emit_u16(sub);
-}
-
-// Sin medir el tiempo: son decenas de miles de escrituras por fotograma y mirar el reloj en cada una
-// costaba unos 4 ms por fotograma en la Deck (docs/RUNTIME-NATIVO.md, 17.22).
-void GxBridge::write(uint64_t value, unsigned size) {
-  for (int s = int(size) * 8 - 8; s >= 0; s -= 8)
-    in_.push_back(uint8_t(value >> s));
-  ++cur_.writes;
-  cur_.bytes += size;
 }
 
 void GxBridge::process() {
@@ -106,14 +94,14 @@ void GxBridge::process() {
     if (n == 0)
       break;  // orden a medias: se espera al resto
     if (dump_frames > 0 && closed_ < uint64_t(dump_frames))
-      raw_frame_.insert(raw_frame_.end(), in_.begin() + ptrdiff_t(in_pos_), in_.begin() + ptrdiff_t(in_pos_ + n));
+      raw_frame_.insert(raw_frame_.end(), in_.data() + in_pos_, in_.data() + in_pos_ + n);
     in_pos_ += n;
   }
   if (in_pos_ == in_.size()) {
     in_.clear();
     in_pos_ = 0;
   } else if (in_pos_ > (1u << 20)) {
-    in_.erase(in_.begin(), in_.begin() + ptrdiff_t(in_pos_));
+    in_.drop_front(in_pos_);
     in_pos_ = 0;
   }
   if (stream && dump_frames == 0 && out_.size() >= kPieceBytes)
@@ -137,50 +125,11 @@ void GxBridge::fail(const std::string& why, const uint8_t* p, size_t avail) {
   g_.stop(text);
 }
 
-// Bytes de un vértice con el formato `vat` (VertexLoaderBase.cpp: posición, normal, colores y
-// coordenadas de textura; los índices de matriz son 1 byte cada uno).
-size_t GxBridge::vertex_size(unsigned vat) const {
+// Bytes de un vértice con el formato `vat` y sitio de cada atributo indexado (VertexLoaderBase.cpp: posición,
+// normal, colores y coordenadas de textura; los índices de matriz son 1 byte cada uno).
+GxBridge::Layout GxBridge::make_layout(unsigned vat) const {
   const uint32_t a = vat_a_[vat], b = vat_b_[vat], c = vat_c_[vat];
-  size_t size = 0;
-  for (unsigned i = 0; i < 9; ++i)  // PosMatIdx y Tex0-7MatIdx (bits 0-8 de VCD_LO)
-    size += (vcd_lo_ >> i) & 1;
-  auto attr = [&](unsigned type, size_t direct, size_t index_count) {
-    if (type == 1)
-      size += direct;
-    else if (type == 2)
-      size += index_count;
-    else if (type == 3)
-      size += 2 * index_count;
-  };
-  // Posición: 2 o 3 componentes.
-  attr((vcd_lo_ >> 9) & 3, ((a & 1) ? 3 : 2) * comp_size((a >> 1) & 7), 1);
-  // Normal: 3 componentes, o 9 con NBT; con NBT e índices de 3 (bit 31 de VAT_A), 3 índices.
-  {
-    const bool nbt = (a >> 9) & 1, idx3 = (a >> 31) & 1;
-    attr((vcd_lo_ >> 11) & 3, (nbt ? 9 : 3) * comp_size((a >> 10) & 7), nbt && idx3 ? 3 : 1);
-  }
-  attr((vcd_lo_ >> 13) & 3, kColorSize[(a >> 14) & 7], 1);
-  attr((vcd_lo_ >> 15) & 3, kColorSize[(a >> 18) & 7], 1);
-  // Coordenadas de textura 0-7: 1 o 2 componentes.
-  const unsigned tex_elems[8] = {(a >> 21) & 1, b & 1, (b >> 9) & 1, (b >> 18) & 1,
-                                 (b >> 27) & 1, (c >> 5) & 1, (c >> 14) & 1, (c >> 23) & 1};
-  const unsigned tex_fmt[8] = {(a >> 22) & 7, (b >> 1) & 7, (b >> 10) & 7, (b >> 19) & 7,
-                               (b >> 28) & 7, (c >> 6) & 7, (c >> 15) & 7, (c >> 24) & 7};
-  for (unsigned t = 0; t < 8; ++t)
-    attr((vcd_hi_ >> (2 * t)) & 3, (tex_elems[t] ? 2 : 1) * comp_size(tex_fmt[t]), 1);
-  return size;
-}
-
-// Antes de un dibujo: las bases de los arrays indexados que use (con el tamaño hasta el mayor
-// índice del dibujo) y las texturas cambiadas.
-void GxBridge::before_draw(const uint8_t* p, unsigned vat, unsigned count) {
-  const uint32_t a = vat_a_[vat], b = vat_b_[vat], c = vat_c_[vat];
-  struct Attr {
-    unsigned array, type, indices;
-    uint32_t elem;
-  };
-  Attr attrs[12];
-  unsigned n = 0;
+  Layout out;
   size_t offset = 0;
   for (unsigned i = 0; i < 9; ++i)
     offset += (vcd_lo_ >> i) & 1;
@@ -202,33 +151,40 @@ void GxBridge::before_draw(const uint8_t* p, unsigned vat, unsigned count) {
       uint32_t((((c >> 5) & 1) ? 2 : 1) * comp_size((c >> 6) & 7)),
       uint32_t((((c >> 14) & 1) ? 2 : 1) * comp_size((c >> 15) & 7)),
       uint32_t((((c >> 23) & 1) ? 2 : 1) * comp_size((c >> 24) & 7))};
-  // Disposición del vértice: posiciones de cada atributo indexado.
-  size_t pos[12];
   for (unsigned i = 0; i < 12; ++i) {
     const unsigned t = types[i];
-    const unsigned indices = (i == 1 && nbt && idx3) ? 3 : 1;
-    pos[i] = offset;
+    // Normal con NBT e índices de 3 (bit 31 de VAT_A): 3 índices, y cada uno apunta a un vector.
+    const bool three = i == 1 && nbt && idx3;
+    const unsigned indices = three ? 3 : 1;
     if (t == 1) {
       offset += direct[i];
     } else if (t >= 2) {
-      // Con índices, un elemento del array: en NBT con 3 índices cada uno apunta a un vector.
-      const uint32_t elem = (i == 1 && nbt && idx3) ? direct[i] / 3 : direct[i];
-      attrs[n++] = {i, t, indices, elem};
+      out.attrs[out.indexed++] = {i, t, indices, three ? direct[i] / 3 : direct[i], offset};
       offset += (t == 2 ? 1 : 2) * indices;
     }
   }
-  const size_t vsize = offset;
-  for (unsigned k = 0; k < n; ++k) {
-    const Attr& at = attrs[k];
+  out.size = offset;
+  out.valid = true;
+  return out;
+}
+
+// Antes de un dibujo: las bases de los arrays indexados que use (con el tamaño hasta el mayor
+// índice del dibujo) y las texturas cambiadas.
+void GxBridge::before_draw(const uint8_t* p, const Layout& layout, unsigned count) {
+  for (unsigned k = 0; k < layout.indexed; ++k) {
+    const Layout::Attr& at = layout.attrs[k];
     uint32_t max_index = 0;
-    const size_t base = pos[at.array];
-    for (unsigned v = 0; v < count; ++v) {
-      const uint8_t* q = p + 3 + v * vsize + base;
-      for (unsigned j = 0; j < at.indices; ++j) {
-        const uint32_t idx = at.type == 2 ? q[j] : be16(q + 2 * j);
-        // El índice "todo unos" (0xFF o 0xFFFF) no dibuja el vértice (VertexLoaderBase).
-        if (idx != (at.type == 2 ? 0xFFu : 0xFFFFu))
-          max_index = std::max(max_index, idx);
+    // El índice "todo unos" (0xFF o 0xFFFF) no dibuja el vértice (VertexLoaderBase): no cuenta.
+    for (unsigned j = 0; j < at.indices; ++j) {
+      const uint8_t* q = p + 3 + at.pos + j * (at.type == 2 ? 1 : 2);
+      if (at.type == 2) {
+        for (unsigned v = 0; v < count; ++v, q += layout.size)
+          max_index = std::max<uint32_t>(max_index, *q == 0xFF ? 0 : *q);
+      } else {
+        for (unsigned v = 0; v < count; ++v, q += layout.size) {
+          const uint32_t idx = be16(q);
+          max_index = std::max<uint32_t>(max_index, idx == 0xFFFF ? 0 : idx);
+        }
       }
     }
     const uint32_t stride = array_stride_[at.array] & 0xFF;
@@ -359,11 +315,12 @@ size_t GxBridge::command(const uint8_t* p, size_t avail, bool dl) {
   if (op >= 0x80 && op < 0xC0) {
     if (avail < 3)
       return 0;
-    const unsigned vat = op & 7, count = be16(p + 1);
-    const size_t len = 3 + count * vertex_size(vat);
+    const Layout& format = layout(op & 7);
+    const unsigned count = be16(p + 1);
+    const size_t len = 3 + count * format.size;
     if (avail < len)
       return 0;
-    before_draw(p, vat, count);
+    before_draw(p, format, count);
     emit(p, len);
     return len;
   }
@@ -378,6 +335,9 @@ size_t GxBridge::command(const uint8_t* p, size_t avail, bool dl) {
       array_sent_[reg - 0xA0] = false;
       return 6;
     }
+    if (reg >= 0x50 && reg < 0xA0)  // VCD y VAT
+      for (Layout& l : layouts_)
+        l.valid = false;
     if (reg == 0x50) vcd_lo_ = v;
     else if (reg == 0x60) vcd_hi_ = v;
     else if (reg >= 0x70 && reg < 0x78) vat_a_[reg - 0x70] = v;

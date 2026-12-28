@@ -21,20 +21,71 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <cstring>
+#include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gatcha {
 
 class Guest;
 
+// Bytes que crecen por el final sin comprobar byte a byte ni poner a cero.
+class ByteBuffer {
+public:
+  const uint8_t* data() const { return data_.get(); }
+  size_t size() const { return size_; }
+  void clear() { size_ = 0; }
+  void append(const uint8_t* p, size_t n) {
+    std::memcpy(room(n), p, n);
+    size_ += n;
+  }
+  // Los `n` bytes bajos de `value` (1-8), el más alto primero.
+  void append_be(uint64_t value, size_t n) {
+    uint8_t* p = room(8);
+    value <<= 64 - 8 * n;
+    for (int i = 0; i < 8; ++i)  // los compiladores lo convierten en un bswap y una escritura
+      p[i] = uint8_t(value >> (56 - 8 * i));
+    size_ += n;
+  }
+  void drop_front(size_t n) {
+    std::memmove(data_.get(), data_.get() + n, size_ - n);
+    size_ -= n;
+  }
+  ByteBuffer() = default;
+  ByteBuffer(ByteBuffer&& o) noexcept { *this = std::move(o); }
+  ByteBuffer& operator=(ByteBuffer&& o) noexcept {
+    data_ = std::move(o.data_);
+    size_ = std::exchange(o.size_, 0);
+    capacity_ = std::exchange(o.capacity_, 0);
+    return *this;
+  }
+
+private:
+  uint8_t* room(size_t n) {
+    if (capacity_ - size_ < n)
+      grow(n);
+    return data_.get() + size_;
+  }
+  void grow(size_t n);
+  std::unique_ptr<uint8_t[]> data_;
+  size_t size_ = 0, capacity_ = 0;
+};
+
 class GxBridge {
 public:
   explicit GxBridge(Guest& g) : g_(g) {}
 
   // Hilo de la CPU: una escritura en la FIFO (1, 2, 4 u 8 bytes, big-endian).
-  void write(uint64_t value, unsigned size);
+  // Sin medir el tiempo: son decenas de miles de escrituras por fotograma y mirar el reloj en cada una
+  // costaba unos 4 ms por fotograma en la Deck (docs/RUNTIME-NATIVO.md, 17.22).
+  void write(uint64_t value, unsigned size) {
+    in_.append_be(value, size);
+    ++cur_.writes;
+    cur_.bytes += size;
+  }
   // Hilo de la CPU: procesa lo capturado (órdenes enteras).
   void process();
 
@@ -53,7 +104,7 @@ public:
   // Órdenes para aurora. Un fotograma llega en trozos, mientras el juego aún lo dibuja, para que
   // aurora vaya leyendo a la vez, como la GPU de la consola; el último lleva `last`.
   struct Piece {
-    std::vector<uint8_t> data;
+    ByteBuffer data;
     bool last = true;
     std::chrono::steady_clock::time_point closed{};  // en el último, cuándo se cerró el fotograma
   };
@@ -93,10 +144,11 @@ private:
   Guest& g_;
 
   // Lo capturado y aún no procesado.
-  std::vector<uint8_t> in_;
+  ByteBuffer in_;
   size_t in_pos_ = 0;
   // Fotograma en curso (traducido) y fotogramas completos.
-  std::vector<uint8_t> out_, raw_frame_;
+  ByteBuffer out_;
+  std::vector<uint8_t> raw_frame_;
   static constexpr size_t kMaxQueued = 3;  // fotogramas cerrados en cola
   static constexpr size_t kPieceBytes = 16 * 1024;
   size_t frames_waiting_ = 0;  // trozos `last` en la cola
@@ -141,16 +193,34 @@ private:
   // display list (no se anidan).
   size_t command(const uint8_t* p, size_t avail, bool dl);
   void call_display_list(uint32_t addr, uint32_t size);
-  size_t vertex_size(unsigned vat) const;
-  void before_draw(const uint8_t* p, unsigned vat, unsigned count);
+  // Disposición de un vértice con un formato: se calcula al cambiar VCD o VAT, no en cada dibujo.
+  struct Layout {
+    struct Attr {
+      unsigned array, type, indices;
+      uint32_t elem;
+      size_t pos;
+    };
+    bool valid = false;
+    size_t size = 0;
+    unsigned indexed = 0;
+    std::array<Attr, 12> attrs;
+  };
+  std::array<Layout, 8> layouts_{};
+  const Layout& layout(unsigned vat) {
+    if (!layouts_[vat].valid)
+      layouts_[vat] = make_layout(vat);
+    return layouts_[vat];
+  }
+  Layout make_layout(unsigned vat) const;
+  void before_draw(const uint8_t* p, const Layout& layout, unsigned count);
   void send_array(unsigned idx, uint32_t size);
   void send_textures();
   void close_frame();
-  void emit(const uint8_t* p, size_t n) { out_.insert(out_.end(), p, p + n); }
-  void emit_u8(uint8_t v) { out_.push_back(v); }
-  void emit_u16(uint16_t v);
-  void emit_u32(uint32_t v);
-  void emit_u64(uint64_t v);
+  void emit(const uint8_t* p, size_t n) { out_.append(p, n); }
+  void emit_u8(uint8_t v) { out_.append_be(v, 1); }
+  void emit_u16(uint16_t v) { out_.append_be(v, 2); }
+  void emit_u32(uint32_t v) { out_.append_be(v, 4); }
+  void emit_u64(uint64_t v) { out_.append_be(v, 8); }
   void emit_aurora(uint16_t sub);
   [[noreturn]] void fail(const std::string& why, const uint8_t* p, size_t avail);
 };

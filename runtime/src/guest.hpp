@@ -226,7 +226,15 @@ private:
   // Base de tiempo (TBL/TBU) a 40,5 MHz con el reloj del host (sin tiempo virtual, 17.1).
   void set_timebase(uint64_t value);
 
-  const SdkHook* find_hook(uint32_t address) const;
+  const SdkHook* find_hook(uint32_t address) const {
+    const uint32_t i = (address - kTextStart) / 4;
+    return i < hook_index_.size() && hook_index_[i] != 0 ? hook_at(hook_index_[i] - 1) : nullptr;
+  }
+  static const SdkHook* hook_at(size_t i);
+  // Por instrucción del código del juego desde kTextStart: 1 + el gancho que empieza ahí, o 0. Se pregunta
+  // varios miles de veces por fotograma.
+  static constexpr uint32_t kTextStart = 0x80003100;
+  std::vector<uint16_t> hook_index_;
   void dispatch_once();
   void step();
 

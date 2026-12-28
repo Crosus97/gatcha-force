@@ -186,6 +186,9 @@ Guest::Guest() : natives_(std::size(kHooks), nullptr), ram_(kMem1Size, 0), hook_
     }
     natives_[size_t(it - std::begin(kHooks))] = n.fn;
   }
+  hook_index_.assign((kHooks[std::size(kHooks) - 1].address - kTextStart) / 4 + 1, 0);  // van por orden de dirección
+  for (size_t i = 0; i < std::size(kHooks); ++i)
+    hook_index_[(kHooks[i].address - kTextStart) / 4] = uint16_t(i + 1);
   ctx_.ram = ram_.data();
   ctx_.ram_size = kMem1Size;
   ctx_.external_user_data = this;
@@ -1665,11 +1668,7 @@ void Guest::stop(const std::string& reason) {
 
 // ---- Lo que pide el código traducido --------------------------------------------------------
 
-const SdkHook* Guest::find_hook(uint32_t address) const {
-  const auto it = std::lower_bound(std::begin(kHooks), std::end(kHooks), address,
-                                   [](const SdkHook& h, uint32_t a) { return h.address < a; });
-  return it != std::end(kHooks) && it->address == address ? it : nullptr;
-}
+const SdkHook* Guest::hook_at(size_t i) { return &kHooks[i]; }
 
 bool Guest::on_host_call(CPUState* cpu, u32 address) {
   Guest& g = from(cpu);
