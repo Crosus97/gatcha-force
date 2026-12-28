@@ -300,7 +300,7 @@ dist: moderngekko launcher dolrecomp-patched
 #                licencias. No necesita la ISO ni ModernGekko.
 # make tarball   lo mismo y dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 # Los símbolos se quedan en build/release, para leer la pila de los informes de fallo.
-VERSION ?= 0.1.1
+VERSION ?= 0.1.2
 TARBALL := dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 REL     := dist/nativo/gatcha-force
 RELB    := build/release

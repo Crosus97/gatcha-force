@@ -269,8 +269,9 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 **Lo siguiente, en este orden:**
 1. **Textos (#3): escalador hecho y medido en la Deck, sin coste apreciable** (`docs/RUNTIME-NATIVO.md`, 17.34). «Fuente moderna»: investigada, sin implementar
    (`docs/ANALISIS.md`, «Fuente moderna»). Tipografía elegida: Lilita One; será una opción del menú (#2).
-2. **Menú de ajustes (#2)** (`docs/MENU-AJUSTES.md`): fases 1 y 2 hechas (17.36 y 17.37). Falta
-   probarlas en la Deck; si va bien, versión 0.1.2.
+2. **Menú de ajustes (#2)** (`docs/MENU-AJUSTES.md`): fases 1 y 2 hechas (17.36 y 17.37). El usuario
+   ha probado el menú en la Deck el 28-12-2026 y va bien. Van en la **0.1.2, preparada y sin publicar**
+   (`packaging/notas/0.1.2.md`). Faltan los ajustes dentro de RecompLauncher y la fase 3, la fuente moderna.
 3. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
 
 **Para más adelante, aprobado por el usuario como idea: retratos de borgs en alta resolución.** Son dibujos pequeños (casi todos C8, de 72x96 a
@@ -296,6 +297,9 @@ hilos. `lib/ModernGekko` sale modificado: es su parche.
 **Restos de las pruebas de la 0.1.1 en la Deck.** Borrarlos solo cuando el usuario confirme que la partida carga:
 - el acceso de Steam «Gatcha Force 0.1.1 (prueba).sh»;
 - `~/gatcha-force-perfil/` (1,2 GB): módulos, resultados y copias de la partida.
+
+De la 0.1.2, borrables tras publicarla y con su permiso: `~/gatcha-force-012/` y su acceso de Steam. Ojo: si ha jugado ahí,
+su partida es distinta de la instalada.
 
 Las copias de seguridad de `~/gatcha-force-copias/` se quedan: `20261227-193142-antes-de-0.1.0`,
 `20261228-035057-accesos-steam` (listas de accesos de Steam) y `20261228-040009-antes-de-partida-0355` (la partida del

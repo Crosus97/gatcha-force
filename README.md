@@ -28,7 +28,7 @@ El diseño está en `docs/RUNTIME-NATIVO.md`. Está en desarrollo, en `runtime/`
 
 Para montar el entorno de desarrollo en otra máquina: `docs/ENTORNO.md`.
 
-**Estado actual: 0.1.1 (alfa).** Lleva el runtime nativo, que llegó con la 0.1.0. Las 0.0.x iban sobre
+**Estado actual: 0.1.2 (alfa).** Lleva el runtime nativo, que llegó con la 0.1.0. Las 0.0.x iban sobre
 [ModernGekko](https://github.com/ExpansionPak/ModernGekko), que reutiliza el núcleo de Dolphin; ahora
 solo sirve de referencia para las pruebas y no va en la release.
 
@@ -62,6 +62,8 @@ Las dependencias de compilación están en `docs/ENTORNO.md`.
 Mando en el puerto 1, por posición de los botones: abajo→A, derecha→B, izquierda→X, arriba→Y (en los de
 Xbox y en la Steam Deck coinciden las letras), START→START, RB/R1→Z, gatillos→L/R, stick izquierdo→stick,
 stick derecho→stick C, cruceta→cruceta. **Select + R1** enseña los datos de rendimiento (F1 en el teclado).
+
+**Menú de ajustes:** pulsa y suelta Select (View en la Deck), o Esc o F2. El juego se para mientras está abierto.
 
 Teclado: WASD palanca, flechas cruceta, TFGH palanca C, K o espacio A, J B, L X, I Y, U L, O R, P Z,
 Intro START.

@@ -2185,7 +2185,8 @@ usa un mando virtual de SDL, que recorre el mismo camino que uno de verdad.
 - `gatcha-prueba-ajustes` cubre Select solo, repetición, palanca y botones que el juego no debe ver (Windows y Linux).
 - Linux (WSL): 89 pausas, 0 cortes; el menú abre, cambia y cierra.
 
-**Sin probar:** en la Deck, con un mando de verdad, y la memoria al subir la ampliación en pleno combate.
+**En la Deck (28-12-2026):** el usuario ha probado la versión de prueba y todo va bien. **Sin medir:** la memoria al subir la
+ampliación en pleno combate.
 
 ### 17.6 Hitos rehechos
 

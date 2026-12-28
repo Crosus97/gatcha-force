@@ -1,6 +1,6 @@
 # Menú de ajustes (#2): plan
 
-Fecha: 28/12/2026. **Plan aprobado por el usuario. Fases 1 y 2 hechas** (`docs/RUNTIME-NATIVO.md`, 17.36 y 17.37), sin probar en la Deck. Issue: https://github.com/Crosus97/gatcha-force/issues/2.
+Fecha: 28/12/2026. **Plan aprobado por el usuario. Fases 1 y 2 hechas** (`docs/RUNTIME-NATIVO.md`, 17.36 y 17.37); el menú, probado en la Deck. Issue: https://github.com/Crosus97/gatcha-force/issues/2.
 El issue se escribió para ModernGekko; este plan es para el runtime nativo.
 
 ## Qué se podrá ajustar
