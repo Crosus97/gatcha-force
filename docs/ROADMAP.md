@@ -16,7 +16,7 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
 - [x] M0: el juego llega al título sin ModernGekko (25-12-2026).
 - [x] M1: sonido. El mezclador da las mismas muestras que ModernGekko, y suena bien en Windows y en la Deck.
   - [x] Canales auxiliares, Dolby y retardo entre oídos: avisan en el registro y el juego sigue sonando sin ese efecto (17.38).
-        Sale en la 0.1.3.
+        Publicado en la 0.1.3.
 - [ ] M2: mandos y tarjeta de memoria.
   - [x] Mando en la Deck, teclado y tarjeta en la ranura A, con un `.gci` por partida.
   - [x] Importar partidas de Dolphin ([#15](https://github.com/Crosus97/gatcha-force/issues/15)). Sin probar: devolverlas a Dolphin.
@@ -32,11 +32,11 @@ Se trabaja en la rama **`runtime/m0`** y se integra en `main`. Para montar otra 
 `docs/RUNTIME-NATIVO.md`, 17.25 a 17.38. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
 parte de M2. Se han jugado combates en el PC y en la Deck.
 
-**Última release: 0.1.2 (alfa), publicada el 28-12-2026** (tag `v0.1.2`, commit `af7373d`; notas en
+**0.1.2 (alfa), publicada el 28-12-2026** (tag `v0.1.2`, commit `af7373d`; notas en
 `packaging/notas/0.1.2.md`): menú de ajustes dentro del juego y en RecompLauncher (#2) y textos nítidos (#3). El usuario ha
 jugado y guardado en la Deck con la versión de prueba.
 
-**0.1.3, preparada el 28-12-2026** (notas en `packaging/notas/0.1.3.md`): texturas HD (menú, casilla y ajustes de RecompLauncher) y efectos de
+**Última release: 0.1.3 (alfa), publicada el 28-12-2026** (tag `v0.1.3`; notas en `packaging/notas/0.1.3.md`): texturas HD (menú, casilla y ajustes de RecompLauncher) y efectos de
 sonido que ya no cierran el juego. `disc.cpp` no se toca sin querer: va en `gatcha-dol`, y si su ejecutable cambia, actualizar recompila el
 juego. Para comprobarlo, el `--prepare` de la versión anterior sobre los datos de la nueva tiene que decir `Already built`.
 
@@ -45,7 +45,7 @@ traductor), shaders en paralelo (17.31) y `prepare` en 7 min 29 s en la Deck. La
 runtime nativo (17.30).
 
 **Falta que el usuario confirme:**
-- [ ] que un ajuste cambiado en la ficha de RecompLauncher se aplica en el juego (0.1.2 instalada);
+- [ ] que un ajuste cambiado en la ficha de RecompLauncher se aplica en el juego, y que la casilla «Make HD textures» funciona (0.1.3);
 - [ ] que no hay bajadas en un combate tan cargado como el de la 0.1.0 (17-20 ms por fotograma). `registros/` lo dice.
 
 **Hecho el 27-12-2026:**
@@ -90,7 +90,7 @@ desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de t
 - [x] Texturas, fases 1 y 2: `gatcha-texturas` las saca del disco y las genera; probado en Windows y en Linux.
 - [x] Texturas, fase 3: se cargan en el juego. En la Deck, 59,8 FPS con ellas y sin ellas, y 36 MB a x4.
 - [x] Texturas, fase 4: menú, probado en Windows y en la Deck, y RecompLauncher, que solo se puede probar con una release.
-- [ ] Texturas, fase 6: va en la 0.1.3, preparada y sin publicar (`packaging/notas/0.1.3.md`).
+- [x] Texturas, fase 6: publicada en la 0.1.3 (`packaging/notas/0.1.3.md`).
 - [ ] Texturas, fase 5, exportar e importar: aplazada por el usuario (28-12-2026). La Deck las genera en unos 2 minutos.
 - [x] Miniaturas: comparados cuatro borgs. La postura original no sale de ninguna animación probada. Decidido: escalador de IA en las 160. Rehacerlas desde el
       modelo 3D queda para más adelante.
