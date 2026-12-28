@@ -1,8 +1,8 @@
 diff --git a/include/aurora/texture.hpp b/include/aurora/texture.hpp
-index 6c68778..e03f44b 100644
+index 6c68778..bfb0b35 100644
 --- a/include/aurora/texture.hpp
 +++ b/include/aurora/texture.hpp
-@@ -91,6 +91,17 @@ void unregister_replacements(const ReplacementGroup& group);
+@@ -91,6 +91,20 @@ void unregister_replacements(const ReplacementGroup& group);
  void unregister_replacements(const ReplacementKey& key);
  void clear_replacements();
  
@@ -11,6 +11,9 @@ index 6c68778..e03f44b 100644
 +  uint64_t bytes = 0;     // what they take
 +  uint64_t evictions = 0; // dropped to stay within the budget, since startup
 +  size_t failed = 0;      // files that could not be loaded
++  uint64_t loads = 0;     // full textures loaded since startup
++  double load_ms = 0;     // total time from the first use to being ready
++  double load_max_ms = 0;
 +};
 +
 +/// Gatcha Force: GPU memory allowed for replacements (4 GiB by default). The least recently used go first. Any thread.
@@ -21,7 +24,7 @@ index 6c68778..e03f44b 100644
  void reload_replacement_directory(const std::filesystem::path& root, ReplacementGroup& group,
                                    ReplacementOptions options = {});
 diff --git a/lib/gfx/texture_replacement.cpp b/lib/gfx/texture_replacement.cpp
-index 03dda46..df1b3d5 100644
+index 03dda46..5b4eb92 100644
 --- a/lib/gfx/texture_replacement.cpp
 +++ b/lib/gfx/texture_replacement.cpp
 @@ -19,6 +19,7 @@
@@ -41,15 +44,41 @@ index 03dda46..df1b3d5 100644
  constexpr uint64_t kReplacementWildcardTextureHash = kWildcardTextureHash;
  constexpr uint64_t kReplacementWildcardTlutHash = kWildcardTlutHash;
  
-@@ -138,6 +139,7 @@ absl::flat_hash_set<uint64_t> s_failedIds;
+@@ -138,6 +139,11 @@ absl::flat_hash_set<uint64_t> s_failedIds;
  absl::flat_hash_set<TextureSourceKey, SourceKeyHash> s_reportedMisses;
  std::list<ReplacementKey> s_replacementLru;
  uint64_t s_replacementCacheBytes = 0;
 +uint64_t s_replacementEvictions = 0;
++// Guarded by s_jobMutex.
++absl::flat_hash_map<uint64_t, std::chrono::steady_clock::time_point> s_loadStarts;
++uint64_t s_loads = 0;
++double s_loadMs = 0, s_loadMaxMs = 0;
  uint64_t s_nextRegistrationId = 1;
  uint64_t s_nextSequence = 1;
  uint32_t s_sourceEntryCount = 0;
-@@ -1034,11 +1036,12 @@ void touch_cached_replacement(decltype(s_cacheByKey)::iterator it) noexcept {
+@@ -894,6 +900,7 @@ void queue_full_load(const EntryLoadSnapshot& entry) {
+     it->second = priority;
+     return;
+   }
++  s_loadStarts[entry.id] = std::chrono::steady_clock::now();
+   s_highPriorityJobs.push_back({.tier = Tier::Full, .entry = entry});
+   s_jobCv.notify_one();
+ }
+@@ -917,6 +924,13 @@ void queue_thumbnail_load(const EntryLoadSnapshot& entry) {
+ void finish_full_load(uint64_t id) {
+   std::lock_guard lock{s_jobMutex};
+   s_pendingFullLoads.erase(id);
++  if (const auto it = s_loadStarts.find(id); it != s_loadStarts.end()) {
++    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - it->second).count();
++    s_loadStarts.erase(it);
++    ++s_loads;
++    s_loadMs += ms;
++    s_loadMaxMs = std::max(s_loadMaxMs, ms);
++  }
+ }
+ 
+ uint64_t pending_full_load_count() {
+@@ -1034,11 +1048,12 @@ void touch_cached_replacement(decltype(s_cacheByKey)::iterator it) noexcept {
  }
  
  void evict_replacement_cache_if_needed() noexcept {
@@ -63,15 +92,26 @@ index 03dda46..df1b3d5 100644
      if (id != 0) {
        gx::texture::invalidate_replacement(id);
        gx::texture::invalidate_bindings();
-@@ -1569,6 +1572,13 @@ void unregister_replacements(const ReplacementKey& key) {
+@@ -1569,6 +1584,24 @@ void unregister_replacements(const ReplacementKey& key) {
    }
  }
  
 +void set_replacement_cache_budget(uint64_t bytes) noexcept { s_replacementCacheBudgetBytes = bytes; }
 +
 +ReplacementCacheStats replacement_cache_stats() noexcept {
-+  std::lock_guard lk(s_registryMutex);
-+  return {.textures = s_cacheByKey.size(), .bytes = s_replacementCacheBytes, .evictions = s_replacementEvictions, .failed = s_failedIds.size()};
++  ReplacementCacheStats stats;
++  {
++    std::lock_guard lk(s_registryMutex);
++    stats.textures = s_cacheByKey.size();
++    stats.bytes = s_replacementCacheBytes;
++    stats.evictions = s_replacementEvictions;
++    stats.failed = s_failedIds.size();
++  }
++  std::lock_guard lock{s_jobMutex};
++  stats.loads = s_loads;
++  stats.load_ms = s_loadMs;
++  stats.load_max_ms = s_loadMaxMs;
++  return stats;
 +}
 +
  void clear_replacements() {

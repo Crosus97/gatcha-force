@@ -46,8 +46,8 @@ void Pack::report() {
   if (s.bytes == reported_)
     return;
   reported_ = s.bytes;
-  std::printf("[texturas] %zu en memoria, %.1f MB, %llu descartadas, %zu con error\n", s.textures, double(s.bytes) / 1e6,
-              (unsigned long long)s.evictions, s.failed);
+  std::printf("[texturas] %zu en memoria, %.1f MB, %llu descartadas, %zu con error; tardan %.0f ms de media y %.0f como mucho\n", s.textures,
+              double(s.bytes) / 1e6, (unsigned long long)s.evictions, s.failed, s.loads ? s.load_ms / double(s.loads) : 0, s.load_max_ms);
   std::fflush(stdout);
 }
 
