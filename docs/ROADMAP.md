@@ -267,21 +267,8 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 - [ ] Build de pruebas: sin empezar.
 
 **Lo siguiente, en este orden:**
-1. **Textos (#3): investigar sin implementar.** Todo a partir de la ISO del jugador, sin fuentes ni texturas de terceros
-   que sustituyan a las del juego. Hay que responder:
-   1. cómo dibuja el juego sus textos: qué texturas de letras (formato, tamaño, ficheros de la ISO) y cuántas fuentes;
-   2. a qué resolución dibujamos y si aurora permite subir la interna;
-   3. opciones con capturas de prueba: mejor filtrado, escalador (xBRZ u otro con licencia libre) en la máquina del
-      jugador, o vectores calcados de las originales. Recomendación, cuánto lleva y si afecta a la Deck.
-
-   Solo está empezada. Pistas, sin comprobar todavía en el runtime nativo:
-   - `docs/ANALISIS.md`, «Dónde están»: una textura de letras sueltas C4 de 240x168 y textos ya dibujados en texturas
-     C4 y C8, vistos con ModernGekko en LOAD BOX DATA;
-   - aurora trae sustitución de texturas (`lib/aurora/include/aurora/texture.hpp`), con la clave por contenido;
-   - `VISetFrameBufferScale`: su valor por defecto en aurora es 0, que según su cabecera es el tamaño de la ventana.
-
-   Siguiente paso: volcar las texturas de cada pantalla en `GxBridge::send_textures` (cambio temporal, fuera del repo)
-   y buscar sus bytes en `afs_data.afs`.
+1. **Textos (#3): investigado, sin implementar** (`docs/ANALISIS.md`, «Textos»). Propuesta, pendiente de que el
+   usuario decida: escalador propio de bordes al cargar cada textura de texto, y medirlo en la Deck.
 2. **Menú de ajustes (#2).**
 3. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
 

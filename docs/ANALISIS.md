@@ -879,6 +879,68 @@ con redibujar las letras y los colores de las bases.
 Pendiente: el HUD de combate ("NO AMMO!" con la B roja, la X gris, "CHARGE B"). No se llegó
 a un combate en esta prueba.
 
+## Textos (investigación, #3)
+
+Fecha: 28/12/2026. Solo investigación: no hay nada implementado. Las texturas se volcaron desde el puente GX
+con un cambio temporal que no está en el repo, y sus bytes se buscaron en `afs_data.afs`. Recorrido: avisos de
+tarjeta, título, menú, historia nueva y continuada, VERSUS, CHALLENGE con combate, EDIT FORCE, OPTION e
+intercambio. El juego entero no se ha recorrido.
+
+### Cómo se dibujan
+
+**Letras sueltas (mensajes, diálogos y nombres).** Una sola fuente en hojas C4 con paleta RGB5A3, en celdas de
+24x24, 10 por fila. Cada letra es un cuadrado de 24x24 unidades de pantalla (640x480), o sea, un texel por píxel
+de la consola, con avance de 10 y filtro bilineal. La letra lleva relleno blanco y borde negro con
+suavizado; el color lo pone el juego al dibujar.
+
+| Entrada de `afs_data.afs` | Letras | Tabla de caracteres |
+|---|---|---|
+| 483 y 2853 (la misma hoja, 240x168) | 60 | 0x1A000 y 0x800 |
+| 2851 (240x216) | 89 | 0x800 |
+| 2852 | 100 | 0x800 |
+| 2854 (240x240, diálogos de la historia) | 90 | 0x800 |
+| 2855 | 89 | 0x800 |
+| 2856 (240x216) | 89 | 0x800 |
+
+- La tabla es un número de letras (32 bits) y sus códigos Shift-JIS, en el orden de la hoja. El dibujo de la «e»,
+  la «A», el «0» y la «?» es idéntico byte a byte en las siete entradas, y no aparece en ninguna otra.
+- 2852 y 2855 no se han visto en pantalla: se sabe de ellas por la tabla y por esas letras.
+- Los nombres de jugador se componen en la RAM (C8, 288x144): esa textura no está en el disco.
+
+**Rótulos ya dibujados.** Palabras y cifras enteras en texturas de menús y HUD, sin comprimir:
+- C4 e IA4 en blanco y negro, que el juego colorea: 482, 2498-2500, 2503-2505, 2707-2710, 2720, 2721, 2726-2728.
+- C8 en color, con el degradado incluido: «LOAD BOX DATA» y similares (2498).
+- Son dibujos hechos con otros tipos de letra; el de OPTION (2728) es pixelado a propósito.
+- Los títulos de capítulo (IA4, 432x480) no están tal cual en el AFS: comprimidos o compuestos, sin averiguar.
+
+**Fuente del sistema** (512x264 I4, la nuestra de Droid Sans): se dibuja en los fotogramas 68 a 249, en el arranque.
+
+### Resolución
+
+aurora dibuja a la resolución de la ventana con proporción 4:3: 1067x800 en una de 1280x800, 1333x1000 en una
+de 1440x1000. `VISetFrameBufferScale(n)` la fija en n veces 640x480 (probado: 1 da 640x480 y 4 da 2560x1920).
+Subirla suaviza los bordes de los modelos y no mejora las letras: el límite es la textura.
+
+### Opciones probadas
+
+Capturas de la ventana a 1280x800 en los mismos fotogramas. Sustitución con `aurora/texture.hpp`, 38 texturas a x4.
+
+| Opción | Resultado |
+|---|---|
+| Filtro bicúbico en el shader | Algo más definido; sigue borroso |
+| Filtro bilineal nítido en el shader | Más contraste, con dientes de sierra |
+| xBRZ x4 (GPL-3.0) | Mejora poco: está pensado para píxeles sin suavizar, y estas letras lo están |
+| Escalador propio de bordes x4 (bicúbico y contraste local en 3x3) | Letras y contornos limpios, también en rótulos en color y HUD |
+| Vectores calcados (potrace, GPL-2.0-or-later) | A 1280x800, casi igual que el anterior. Solo vale para letras en blanco y negro: rompería degradados y dibujos |
+
+- Las 38 texturas a x4 ocupan 157 MB en RGBA8 (9,8 MB las originales); a x2 serían 39 MB.
+- Tiempo hasta un fotograma fijo sin esperas, en el portátil: sin cambios, 6,6 s; con el escalador, 6,2 s. Las
+  repeticiones no valen: algo ajeno al juego limitó todas a 17,9 s, también la original.
+- **Sin medir:** la GPU, y cualquier cosa en la Deck.
+
+**Propuesta:** el escalador propio, dentro del runtime y al cargar cada textura, no en `prepare`: así cubre los
+nombres y los títulos, que no están en el disco tal cual. x2 en la Deck, más en pantallas grandes.
+
 ## Release 0.0.3
 
 `GatchaForce-0.0.3-Linux-x64.tar.xz`: 105.862.640 bytes, sha256 `a1ce109d…`, 2974 entradas
