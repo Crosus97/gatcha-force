@@ -279,6 +279,27 @@ Rgba color16(uint32_t format, uint32_t v) {  // IA8, RGB565 y RGB5A3, también e
   return format == 1 ? rgb565(v) : rgb5a3(v);
 }
 
+// Busca un fichero de la FST por su nombre, sin carpeta. No va en Disc a propósito: gatcha-dol lleva disc.cpp, y si su
+// ejecutable cambia, --prepare compila el juego otra vez (tools_identity en launcher/main.cpp).
+bool find_file(std::span<const uint8_t> fst, const std::string& name, uint64_t& start, uint64_t& size) {
+  const auto word = [&](size_t o) {
+    return uint32_t(fst[o]) << 24 | uint32_t(fst[o + 1]) << 16 | uint32_t(fst[o + 2]) << 8 | fst[o + 3];
+  };
+  if (fst.size() < 12)
+    return false;
+  const size_t names = size_t(word(8)) * 12;
+  for (size_t e = 12; e < names && names <= fst.size(); e += 12) {
+    const size_t at = names + (word(e) & 0xFFFFFFu);
+    if (fst[e] != 0 || at + name.size() >= fst.size() || fst[at + name.size()] != 0 ||
+        std::memcmp(&fst[at], name.data(), name.size()) != 0)
+      continue;
+    start = word(e + 4);
+    size = word(e + 8);
+    return true;
+  }
+  return false;
+}
+
 }  // namespace
 
 size_t unpack(Bytes in, std::vector<uint8_t>& out) {
@@ -323,7 +344,7 @@ size_t unpack(Bytes in, std::vector<uint8_t>& out) {
 std::vector<Texture> extract(const Disc& disc, unsigned threads, const std::function<bool(size_t, size_t)>& progress,
                              std::string& error) {
   uint64_t base = 0, afs_size = 0;
-  if (!disc.find("afs_data.afs", base, afs_size)) {
+  if (!find_file(disc.fst(), "afs_data.afs", base, afs_size)) {
     error = "el disco no contiene afs_data.afs";
     return {};
   }

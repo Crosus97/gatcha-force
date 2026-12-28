@@ -98,16 +98,6 @@ const Disc::FstFile* Disc::file_at(uint64_t offset) const {
   return nullptr;
 }
 
-bool Disc::find(const std::string& name, uint64_t& start, uint64_t& size) const {
-  for (const FstFile& f : files_)
-    if (f.name == name) {
-      start = f.start;
-      size = f.size;
-      return true;
-    }
-  return false;
-}
-
 std::string Disc::name_at(uint64_t offset) const {
   const FstFile* f = file_at(offset);
   return f ? f->name : std::string("?");

@@ -34,9 +34,6 @@ public:
   // disco entero).
   bool read(uint64_t offset, std::vector<uint8_t>& out, std::string& error) const;
 
-  // Busca un fichero de la FST por su nombre, sin carpeta.
-  bool find(const std::string& name, uint64_t& start, uint64_t& size) const;
-
   // Fichero de la FST que contiene un desplazamiento del disco (para el registro de lecturas):
   // su nombre (o "?" si no es de ningún fichero) y dónde empieza.
   std::string name_at(uint64_t offset) const;
