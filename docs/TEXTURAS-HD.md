@@ -127,5 +127,8 @@ La conversión de PBRify se repite con `tools/texturas-hd/convierte_pbrify.py` y
 - **Release de prueba en Linux** (`make release`, sin publicar): `gatcha-texturas` ocupa 8,8 MB y los modelos, 3,7. En WSL, sin gráfica: `--prepare
   --texturas-hd` deja el juego listo y dice por qué no hay texturas (código 0); suelto, sale con 1. En la Deck, `gatcha-force --texturas-hd` las
   genera (x2 automático, 195 MB) y las deja puestas en los ajustes.
-- **Falta probar:** el menú en la Deck, y la casilla y los ajustes dentro de RecompLauncher (necesitan una release).
+- **El menú en la Deck, probado por el usuario** (28-12-2026, modo juego): se lee bien. Quitó y puso las texturas, cambió a «Solo PBRify» y las generó enteras
+  desde el menú en 61,5 s (x2, con batería); después jugó, sin ficheros con error y con 9,2 MB en memoria. El proceso ocupaba 339 MB. No canceló a mitad:
+  eso solo está probado en Windows y, sin el menú, en WSL.
+- **Falta probar:** cancelar y seguir desde el menú en la Deck, y la casilla y los ajustes dentro de RecompLauncher (necesitan una release).
 - **Para la release (fase 6):** la licencia de glslang, que va dentro de ncnn, y actualizar `THIRD-PARTY.md`.
