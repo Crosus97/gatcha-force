@@ -1,0 +1,78 @@
+# Menú de ajustes (#2): plan
+
+Fecha: 28/12/2026. **Plan, sin implementar.** Issue: https://github.com/Crosus97/gatcha-force/issues/2.
+El issue se escribió para ModernGekko; este plan es para el runtime nativo.
+
+## Qué se podrá ajustar
+
+| Ajuste | Valores (por defecto, en negrita) | Cuándo se aplica | Qué falta |
+|---|---|---|---|
+| Letra de los textos | **Original nítida** (escalador), Moderna (Lilita One), Original sin mejorar | Al momento | La moderna (fase 3) |
+| Ampliación de textos (avanzado) | **Automática**, x2, x3, x4 | Al momento | Nada: es `--escalado-textos` |
+| Resolución interna | **La de la ventana**, x1 a x4 de 640x480 | Al momento | Conectar `VISetFrameBufferScale` (probado, `docs/ANALISIS.md`) |
+| Pantalla completa | **Sí** en la Deck; en Windows, **no** | Al momento | Conectarlo |
+| Datos de rendimiento | **No**, Sí | Al momento | Nada: ya existe (F1, Select + R1) |
+
+Más adelante, cada uno con su issue: formato de imagen (#1), vibración (17.30), mandos e iconos (#5) y guardado moderno
+(#4). El menú no enseña un ajuste hasta que funciona.
+
+Fuera, y por qué:
+- **Límite de FPS:** falta entender antes el código de cámara y de dibujo (`docs/ROADMAP.md`, fase 5).
+- **Volumen de música y efectos:** el OPTION del juego ya tiene sonido y volumen.
+- **Saltar los logos:** cambia el arranque del juego; se estudia aparte.
+
+## Dónde se guardan
+
+- Un solo fichero, `{data}/config/ajustes.ini`, que leen y escriben el runtime y RecompLauncher (`config` y `settings` de
+  `recomplauncher.json`, que admite INI). Sin `--datos`, en la carpeta de datos del usuario.
+- El runtime lo lee al arrancar y lo escribe al cambiar algo, en un temporal que luego sustituye al bueno. Conserva las
+  claves que no conoce. Un valor que no vale se ignora, se avisa en el registro y se usa el de por defecto.
+- Una opción de la línea de órdenes manda sobre el fichero y no se guarda.
+- Con guion o semilla (pruebas y medidas) no se lee, para que los resultados se puedan repetir.
+
+## Dentro del juego
+
+- **Abrir y cerrar:** pulsar y soltar Select (View en la Deck), o F2. Select + R1 sigue siendo los datos de rendimiento:
+  el menú solo se abre si no se ha pulsado nada más con Select. B también cierra.
+- **Manejo:** cruceta o stick para moverse y cambiar, A para aceptar. También teclado. El juego no ve esas pulsaciones,
+  y al cerrar no recibe el botón hasta que se suelta.
+- **El juego se para** con el menú abierto. Es lo delicado: hay que parar a la vez el hilo del juego, su reloj y el
+  sonido, y seguir sin salto de tiempo. Se para en `PADRead`, que ya es nativa y se llama en cada fotograma.
+- **Imagen:** el último fotograma con el menú encima, como ya hace el aviso de los shaders (`aurora/0001`). Un cambio de
+  letra se ve al cerrar el menú, porque no se puede volver a dibujar un fotograma ya hecho; el menú enseña una muestra.
+- Se dibuja con ImGui, que ya está en el runtime, con letra grande para la pantalla de la Deck. Textos en español o en
+  inglés según el sistema.
+
+## Fuente moderna: Lilita One
+
+Elegida por el usuario el 28/12/2026 (comparación en `docs/ANALISIS.md`, «Fuente moderna»). Nunca es el valor por defecto.
+
+- **Mensajes y diálogos:** al cargar una hoja de 24x24, se dibuja cada letra con Lilita One a la escala de la
+  ampliación, con la misma celda, línea base y centro, estrechada a x0,7 y con su borde negro.
+- Qué letra va en cada celda se lee de la tabla que acompaña a cada hoja **en la ISO del jugador** (entradas 483 y
+  2851-2856). En el repo no se guarda.
+- **Cifras del combate:** las tres filas de la textura IA4 de vida, munición y energía.
+- Lo que no tenga dibujo en la tipografía, los rótulos ya dibujados y los nombres siguen con el escalador.
+- La tipografía va sin modificar en la release (28 KB, tiene tildes, «ñ», «¿» y «¡»), con su `OFL.txt` en `licenses/`.
+  Se dibuja con stb_truetype, que ya usa `gatcha-fontgen`.
+- Fila para `packaging/THIRD-PARTY.md`, que se añade al entrar en la release: Lilita One, Juan Montoreano, SIL OFL 1.1,
+  https://github.com/google/fonts/tree/main/ofl/lilitaone.
+
+## Fases
+
+Cada fase se puede publicar sola.
+
+1. **Fichero de ajustes y RecompLauncher.** Lectura y escritura, y los ajustes que ya funcionan en `recomplauncher.json`.
+   Pruebas: fichero que falta, roto o con claves desconocidas; cambio en el lanzador que llega al juego.
+2. **Menú dentro del juego.** Primero la pausa, sola. Pruebas: 100 pausas en la demo sin cortes de sonido y con el mismo
+   resultado que sin pausas (misma semilla); pausa en vídeo, combate y guardado; Windows y Deck.
+3. **Fuente moderna.** Pruebas: las mismas capturas de la investigación, todas las hojas (2852 y 2855 no se han visto en
+   pantalla) y el cambio de letra en marcha.
+4. **Los demás ajustes**, según se cierren sus issues.
+
+## Riesgos
+
+- **Pausar mientras se guarda.** Si la pausa puede dejar una partida a medias, el menú espera a que acabe.
+- **Select ya lo usa alguien.** En el mando de GameCube no existe, así que el juego no lo ve; falta comprobar los mandos
+  que ya tengan algo asignado ahí.
+- **Memoria al cambiar de ampliación.** Las texturas de antes y las nuevas conviven un rato; se mide en la Deck a x4.

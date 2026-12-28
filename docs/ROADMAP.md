@@ -269,11 +269,11 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 **Lo siguiente, en este orden:**
 1. **Textos (#3): escalador hecho** (`docs/RUNTIME-NATIVO.md`, 17.34). Falta medirlo en la Deck
    (`tools/deck/medida/gatcha-medida-textos.sh`). «Fuente moderna»: investigada, sin implementar
-   (`docs/ANALISIS.md`, «Fuente moderna»); falta que el usuario elija tipografía. Sería una opción del menú (#2).
-2. **Menú de ajustes (#2).**
+   (`docs/ANALISIS.md`, «Fuente moderna»). Tipografía elegida: Lilita One; será una opción del menú (#2).
+2. **Menú de ajustes (#2): plan hecho** (`docs/MENU-AJUSTES.md`), sin implementar.
 3. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
 
-**Idea para más adelante: retratos de borgs en alta resolución.** Son dibujos pequeños (casi todos C8, de 72x96 a
+**Para más adelante, aprobado por el usuario como idea: retratos de borgs en alta resolución.** Son dibujos pequeños (casi todos C8, de 72x96 a
 184x320) y el escalador no los toca. Se podrían volver a fotografiar en la máquina del jugador: dibujar el modelo 3D
 del borg, que está en su ISO, en la misma postura y a más resolución. Sin comprobar: si cada retrato sale de un modelo
 del disco, y con qué postura, cámara y luces.
