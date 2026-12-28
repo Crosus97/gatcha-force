@@ -367,7 +367,7 @@ int play(const Options& o) {
   std::vector<std::string> args = {part("bin/gatcha-runtime"), "--iso", fs::absolute(iso).string(), "--modulo",
                                    module.string(), "--datos", o.data.string(), "--espera-activa", "auto"};
   if (const char* mode = std::getenv("RECOMPLAUNCHER_MODE"); mode && std::strcmp(mode, "bigpicture") == 0)
-    args.push_back("--pantalla-completa");
+    args.push_back("--pantalla-completa-auto");
   args.insert(args.end(), o.rest.begin(), o.rest.end());
   std::vector<char*> argv;
   for (auto& a : args)

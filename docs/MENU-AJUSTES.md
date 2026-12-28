@@ -1,6 +1,6 @@
 # Menú de ajustes (#2): plan
 
-Fecha: 28/12/2026. **Plan aprobado por el usuario, sin implementar.** Issue: https://github.com/Crosus97/gatcha-force/issues/2.
+Fecha: 28/12/2026. **Plan aprobado por el usuario. Fase 1 hecha** (`docs/RUNTIME-NATIVO.md`, 17.36). Issue: https://github.com/Crosus97/gatcha-force/issues/2.
 El issue se escribió para ModernGekko; este plan es para el runtime nativo.
 
 ## Qué se podrá ajustar

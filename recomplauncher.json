@@ -23,6 +23,62 @@
     "args": ["--iso={input:game}", "--data", "{data}"],
     "opens": "game"
   },
+  "config": [
+    { "format": "ini", "file": [{ "path": "{data}/config/ajustes.ini" }] }
+  ],
+  "settings": [
+    {
+      "id": "resolution",
+      "label": "Resolution",
+      "help": "What the game draws at. Automatic matches your screen; higher values smooth the edges.",
+      "group": "Graphics",
+      "choices": [
+        { "label": "Automatic", "set": { "Pantalla/resolucion": "auto" } },
+        { "label": "640x480 (GameCube)", "set": { "Pantalla/resolucion": "1" } },
+        { "label": "1280x960", "set": { "Pantalla/resolucion": "2" } },
+        { "label": "1920x1440", "set": { "Pantalla/resolucion": "3" } },
+        { "label": "2560x1920", "set": { "Pantalla/resolucion": "4" } }
+      ],
+      "defaults": { "Pantalla/resolucion": "auto" }
+    },
+    {
+      "id": "fullscreen",
+      "label": "Fullscreen",
+      "help": "Automatic: fullscreen in Big Picture, a window otherwise.",
+      "group": "Graphics",
+      "choices": [
+        { "label": "Automatic", "set": { "Pantalla/completa": "auto" } },
+        { "label": "On", "set": { "Pantalla/completa": "si" } },
+        { "label": "Off", "set": { "Pantalla/completa": "no" } }
+      ],
+      "defaults": { "Pantalla/completa": "auto" }
+    },
+    {
+      "id": "text",
+      "label": "Sharp Text",
+      "help": "Redraws the edges of the game's own text, menus and HUD. Automatic follows the resolution.",
+      "group": "Graphics",
+      "choices": [
+        { "label": "Automatic", "set": { "Textos/ampliacion": "auto" } },
+        { "label": "Off", "set": { "Textos/ampliacion": "1" } },
+        { "label": "2x", "set": { "Textos/ampliacion": "2" } },
+        { "label": "3x", "set": { "Textos/ampliacion": "3" } },
+        { "label": "4x", "set": { "Textos/ampliacion": "4" } }
+      ],
+      "defaults": { "Textos/ampliacion": "auto" }
+    },
+    {
+      "id": "performance",
+      "label": "Performance Overlay",
+      "help": "FPS and frame times. In the game: F1, or Select + R1.",
+      "group": "Graphics",
+      "choices": [
+        { "label": "Off", "set": { "Pantalla/rendimiento": "no" } },
+        { "label": "On", "set": { "Pantalla/rendimiento": "si" } }
+      ],
+      "defaults": { "Pantalla/rendimiento": "no" }
+    }
+  ],
   "saves": ["{data}/user/GC"],
   "system": {
     "linux": { "glibc": "2.38" }

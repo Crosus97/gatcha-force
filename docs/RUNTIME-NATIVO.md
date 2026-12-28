@@ -2099,7 +2099,22 @@ Tiempos con otra compilación en marcha a la vez, así que son un máximo. Cada 
 Comparación de x1 con x4 en tres fotogramas (número de jugadores, «SELECT A FORCE» y combate): cambian el 4,1, 3,0 y
 1,2 % de los píxeles, todos en textos, iconos y HUD. El borg de «SELECT A FORCE» no cambia.
 
-**Pendiente:** medirlo en la Deck con `tools/deck/medida/gatcha-medida-textos.sh`.
+**En la Deck** (28-12-2026, modo juego, `gatcha-medida-textos.sh`; demo de combate, cuatro pasadas seguidas):
+
+| Pasada | Escalador | Trabajo del juego (media / p95) | aurora | GPU | Potencia |
+|---|---|---|---|---|---|
+| t1 | No | 6,25 / 6,86 ms | 0,39 ms | 14 % a 498 MHz | 3,5 W |
+| tA | x2 | 9,92 / 11,41 ms | 0,43 ms | 12 % a 363 MHz | 6,8 W |
+| tB | x2 | 9,61 / 10,72 ms | 0,44 ms | 10 % a 335 MHz | 6,9 W |
+| t2 | No | 9,50 / 10,89 ms | 0,44 ms | 9 % a 363 MHz | 6,9 W |
+
+- Con t2, la comparable, no hay diferencia fuera de lo que varían tA y tB entre sí. Las cuatro van a 60 FPS (59,8 y
+  59,9) y sin cortes de sonido.
+- 8 texturas, 4,0 MB y 25 ms en total; la más lenta, 6,4 ms. Ningún fotograma pasa de 25 ms por ampliar: los tres
+  con más trabajo de aurora (lecturas 968, 2251 y 4161) duran lo mismo o casi en t2.
+- **t1 no es comparable:** en ella no saltó la espera activa automática, que en las otras tres mantiene el procesador a
+  3,5 GHz. Tampoco tiene los picos de las lecturas 4161, 4374 y 5313, que sí salen en las otras tres, con y sin
+  escalador. Es una pista para esos picos, sin investigar.
 
 ### 17.35 Volumen de música y efectos (28-12-2026)
 
@@ -2113,6 +2128,28 @@ con `--volcado-audio`, la misma semilla y el mismo recorrido, moviendo el cursor
 
 - El nivel más bajo no es silencio: deja la música al 60 % de la amplitud.
 - VOICE se ve en el menú; su efecto no se ha medido.
+
+### 17.36 Fichero de ajustes (28-12-2026)
+
+Fase 1 de `docs/MENU-AJUSTES.md`. `runtime/src/settings.cpp` lee `{data}/config/ajustes.ini`, el mismo fichero que
+escribe RecompLauncher (`config` y `settings` de `recomplauncher.json`). Sin `--datos`, está en la carpeta de datos del
+usuario.
+
+| Clave | Valores |
+|---|---|
+| `[Pantalla] resolucion` | `auto` o de 1 a 4 veces 640x480 |
+| `[Pantalla] completa` | `auto`, `si`, `no`. `auto`: completa solo desde Big Picture |
+| `[Pantalla] rendimiento` | `si`, `no`. Se guarda también al cambiarlo con F1 o Select + R1 |
+| `[Textos] ampliacion` | `auto` o de 1 (sin ampliar) a 4 |
+
+La línea de órdenes manda sobre el fichero y no se guarda. Con guion o semilla no se lee, salvo con `--ajustes FICHERO`.
+
+**Pruebas:**
+- `gatcha-prueba-ajustes` (`tools/ajustes`), en Linux también con ASan y UBSan: fichero que falta, vacío, con basura,
+  demasiado grande o ilegible, claves desconocidas y repetidas, valores que no valen, CRLF y BOM.
+- Windows: resolución x1, x4 y automática distintas en captura; un valor malo se avisa y se ignora; F1 dos veces guarda
+  `si` y `no` y deja lo demás como estaba.
+- `recomplauncher.json` cumple el esquema publicado. **Sin probar dentro de RecompLauncher** ni en la Deck.
 
 ### 17.6 Hitos rehechos
 

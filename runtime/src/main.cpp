@@ -35,6 +35,11 @@
 //   --importar FICHERO  antes de empezar, copia a la tarjeta la partida de un .gci o una .raw de Dolphin
 //   --modulo FICHERO  módulo del juego (solo en la release, que lo lleva aparte)
 //   --pantalla-completa
+//   --pantalla-completa-auto  completa, salvo que los ajustes digan que no (la pasa el lanzador en Big Picture)
+//   --ajustes FICHERO  ajustes del jugador (docs/MENU-AJUSTES.md); por defecto, config/ajustes.ini en la carpeta de
+//                     datos. Lo que se pida aquí manda sobre él y no se guarda. Con guion o semilla no se lee
+//                     ni se escribe, salvo que se pida con esta opción
+//   --resolucion N    resolución interna: auto (la de la ventana) o de 1 a 4 veces 640x480
 //   --escalado-textos N  amplía al cargarlas las texturas de textos, menús y HUD: auto (por defecto, según la
 //                     altura de la imagen), 1 (sin ampliar) o de 2 a 4
 //   --osd             empieza con los datos de rendimiento en pantalla (F1, o Select + R1 en el mando)
@@ -58,6 +63,7 @@
 #include <dolphin/gx.h>
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/pad.h>
+#include <dolphin/vi.h>
 
 #if GATCHA_HAVE_MODULE
 #include "crash.hpp"
@@ -65,6 +71,7 @@
 #include "guest.hpp"
 #include "module_loader.hpp"
 #include "osd.hpp"
+#include "settings.hpp"
 #include "text_textures.hpp"
 
 #include <SDL3/SDL_filesystem.h>
@@ -83,6 +90,7 @@
 #include <algorithm>
 #include <vector>
 #include <chrono>
+#include <optional>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -214,8 +222,10 @@ int main(int argc, char* argv[]) {
   gatcha::Osd osd;
   std::string log_dir, profile_path;
   std::string card_dir, data_dir, import_from, module_path;
-  bool fullscreen = false;
-  uint32_t text_upscale = 0;  // 0: automático
+  bool fullscreen_auto = false;
+  std::string settings_file;
+  std::optional<uint32_t> text_upscale_arg, resolution_arg;
+  std::optional<bool> fullscreen_arg, osd_arg;
   std::string sound_dump, times_path;
   long stall_at = -1, stall_ms = 0, fast_until = 0, clock_test_s = 0;
 #endif
@@ -265,21 +275,24 @@ int main(int argc, char* argv[]) {
     } else if (std::strcmp(argv[i], "--modulo") == 0 && i + 1 < argc) {
       module_path = argv[++i];
     } else if (std::strcmp(argv[i], "--pantalla-completa") == 0) {
-      fullscreen = true;
-    } else if (std::strcmp(argv[i], "--escalado-textos") == 0 && i + 1 < argc) {
-      const char* v = argv[++i];
-      if (std::strcmp(v, "auto") == 0) {
-        text_upscale = 0;
-      } else if (v[0] >= '1' && v[0] <= '4' && v[1] == '\0') {
-        text_upscale = uint32_t(v[0] - '0');
-      } else {
-        std::fprintf(stderr, "gatcha-runtime: --escalado-textos espera auto o un número de 1 a 4: %s\n", v);
+      fullscreen_arg = true;
+    } else if (std::strcmp(argv[i], "--pantalla-completa-auto") == 0) {
+      fullscreen_auto = true;
+    } else if (std::strcmp(argv[i], "--ajustes") == 0 && i + 1 < argc) {
+      settings_file = argv[++i];
+    } else if ((std::strcmp(argv[i], "--escalado-textos") == 0 || std::strcmp(argv[i], "--resolucion") == 0) &&
+               i + 1 < argc) {
+      const char* name = argv[i];
+      uint32_t n = 0;
+      if (!gatcha::parse_scale(argv[++i], n)) {
+        std::fprintf(stderr, "gatcha-runtime: %s espera auto o un número de 1 a 4: %s\n", name, argv[i]);
         return 2;
       }
+      (std::strcmp(name, "--resolucion") == 0 ? resolution_arg : text_upscale_arg) = n;
     } else if (std::strcmp(argv[i], "--perfil") == 0 && i + 1 < argc) {
       profile_path = argv[++i];
     } else if (std::strcmp(argv[i], "--osd") == 0) {
-      osd.visible = true;
+      osd_arg = true;
     } else if (std::strcmp(argv[i], "--registro") == 0 && i + 1 < argc) {
       log_dir = argv[++i];
     } else if (std::strcmp(argv[i], "--sin-tarjeta") == 0) {
@@ -362,6 +375,34 @@ int main(int argc, char* argv[]) {
     if (log_dir.empty())
       log_dir = as_text(as_path(data_dir) / "registros");
   }
+  // Las pruebas con guion o semilla no dependen de los ajustes de quien las lanza.
+  std::filesystem::path settings_path = as_path(settings_file);
+  if (settings_path.empty() && pad_script.empty() && seed == 0) {
+    if (!data_dir.empty()) {
+      settings_path = as_path(data_dir) / "config" / "ajustes.ini";
+    } else if (char* pref = SDL_GetPrefPath(nullptr, "Gatcha Force")) {
+      settings_path = as_path(pref) / "ajustes.ini";
+      SDL_free(pref);
+    }
+  }
+  gatcha::Settings settings;
+  if (!settings_path.empty()) {
+    std::vector<std::string> notices;
+    settings = gatcha::load_settings(settings_path, notices);
+    for (const std::string& line : notices)
+      std::fprintf(stderr, "[ajustes] %s\n", line.c_str());
+  }
+  using Fullscreen = gatcha::Settings::Fullscreen;
+  const bool fullscreen =
+      fullscreen_arg.value_or(settings.fullscreen == Fullscreen::kAuto ? fullscreen_auto
+                                                                       : settings.fullscreen == Fullscreen::kYes);
+  const uint32_t text_upscale = text_upscale_arg.value_or(settings.text_upscale);
+  const uint32_t resolution = resolution_arg.value_or(settings.resolution);
+  osd.visible = osd_arg.value_or(settings.osd);
+  bool osd_saved = osd.visible;
+  std::printf("[ajustes] %s: textos x%u, resolución x%u (0: automático), pantalla completa %s, rendimiento %s\n",
+              settings_path.empty() ? "sin fichero" : as_text(settings_path).c_str(), text_upscale, resolution,
+              fullscreen ? "sí" : "no", osd.visible ? "sí" : "no");
   guest.fast_until = fast_until > 0 ? uint64_t(fast_until) : 0;
   guest.alarm_test = alarm_test;
   guest.clock_test_s = clock_test_s;
@@ -447,6 +488,7 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
   aurora::set_pipeline_notice(&gatcha::draw_pipeline_notice);
   aurora::set_texture_upscale_c8(gatcha::kTextTexturesC8);
+  VISetFrameBufferScale(float(resolution));  // 0: la de la ventana
 #endif
   std::printf("gatcha-runtime: backend %s, ventana %ux%u\n", backend_name(info.backend), info.windowSize.width,
               info.windowSize.height);
@@ -504,6 +546,12 @@ int main(int argc, char* argv[]) {
     }
 #if GATCHA_HAVE_MODULE
     update_pads(guest, osd);
+    if (osd.visible != osd_saved) {
+      osd_saved = osd.visible;
+      if (std::string why; !settings_path.empty() &&
+                           !gatcha::save_setting(settings_path, "Pantalla", "rendimiento", osd_saved ? "si" : "no", why))
+        std::fprintf(stderr, "[ajustes] no se guardan: %s\n", why.c_str());
+    }
     aurora::set_texture_upscale(text_upscale != 0 ? text_upscale : texture_upscale_for(aurora_get_window_size().fb_height));
 #endif
 #if GATCHA_HAVE_MODULE
