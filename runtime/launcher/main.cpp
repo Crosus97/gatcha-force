@@ -270,7 +270,7 @@ int prepare(const Options& o) {
   progress(0.04, "Traduciendo el código del juego a C");
   const unsigned jobs = std::max(1u, std::thread::hardware_concurrency());
   run_or_fail({part("bin/dolrecomp"), "-j" + std::to_string(jobs), "--backend=c", "--cpu", "gekko", "--gamecube",
-               "--c-direct-calls", "--entry-hooks", part("module/GG4E08-hooks.txt"), (dol / "main.dol").string(),
+               "--c-direct-calls", "--c-reduced-entries", "--entry-hooks", part("module/GG4E08-hooks.txt"), (dol / "main.dol").string(),
                out.string()},
               "DolRecomp");
 
@@ -279,11 +279,14 @@ int prepare(const Options& o) {
   const fs::path gen = out / "generated", source = part("module");
   std::vector<fs::path> sources;
   std::error_code ec;
-  for (fs::directory_iterator it(gen / "chunks", ec), end; !ec && it != end; it.increment(ec))
-    if (it->path().extension() == ".c")
-      sources.push_back(it->path());
-  if (sources.empty())
-    fail("DolRecomp no ha generado código.");
+  for (const char* folder : {"chunks", "chunks_reserve"}) {
+    const size_t before = sources.size();
+    for (fs::directory_iterator it(gen / folder, ec), end; !ec && it != end; it.increment(ec))
+      if (it->path().extension() == ".c")
+        sources.push_back(it->path());
+    if (sources.size() == before)
+      fail("DolRecomp no ha generado código.");
+  }
   // Los más grandes primero: alguno tarda minutos y no puede quedarse solo para el final.
   std::sort(sources.begin(), sources.end(), [](const fs::path& a, const fs::path& b) {
     const auto x = fs::file_size(a), y = fs::file_size(b);
@@ -298,18 +301,21 @@ int prepare(const Options& o) {
     std::ofstream ninja(build / "build.ninja");
     ninja << "# Generado por gatcha-force --prepare\n"
           << "cc =" << arg(part("toolchain/bin/clang")) << arg("--sysroot=" + part("toolchain/sysroot")) << "\n"
-          << "cflags = -O3 -std=gnu11 -fPIC -fvisibility=hidden -ffp-contract=off -fno-fast-math -DNDEBUG"
+          << "opt = -O3\n"
+          << "cflags = -std=gnu11 -fPIC -fvisibility=hidden -ffp-contract=off -fno-fast-math -DNDEBUG"
           << " -DDOLRECOMP_NO_MEM_WRITE_JOURNAL -DGATCHA_MODULE_SHARED"
           << arg("-DDOLRECOMP_CPU_HEADER=\"core/cpu.h\"") << arg("-I" + gen.string()) << arg("-I" + dol.string())
           << arg("-I" + (source / "GXRuntime/include").string()) << arg("-I" + source.string()) << "\n"
           << "ldflags = -shared -fuse-ld=lld -nostdlib -Wl,-soname," << kModule << "\n"
-          << "rule cc\n  command = $cc $cflags -c $in -o $out\n  description = CC $out\n"
+          << "rule cc\n  command = $cc $opt $cflags -c $in -o $out\n  description = CC $out\n"
           << "rule link\n  command = $cc $ldflags -o $out @$out.rsp\n"
           << "  rspfile = $out.rsp\n  rspfile_content = $in\n  description = LINK $out\n";
     std::string objects;
     for (size_t i = 0; i < sources.size(); ++i) {
       const std::string name = "obj/" + std::to_string(i) + "_" + sources[i].stem().string() + ".o";
       ninja << "build " << name << ": cc " << ninja_path(sources[i].string()) << "\n";
+      if (sources[i].parent_path().filename() == "chunks_reserve")
+        ninja << "  opt = -O1\n";  // la copia de reserva casi no se ejecuta
       objects += " " + name;
     }
     ninja << "build " << kModule << ".tmp: link" << objects << "\n";

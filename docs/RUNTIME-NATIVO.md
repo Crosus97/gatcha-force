@@ -2019,7 +2019,37 @@ mismos fotogramas.
 
 Perfil del mismo combate, versión anterior: ninguna función del juego pasa del 1,1 %. Matrices y vectores del SDK,
 10,1 % con sus ayudas. Versiones SSE2 de `ps_madd` y familia (idénticas bit a bit en 240 millones de casos) no dan
-ganancia medible aquí (8,52 ms de media), así que no están incluidas.
+ganancia medible aquí (8,52 ms de media). En la Deck, con más carga, sí: ver 17.33.
+
+### 17.33 Traductor: menos entradas y `pc` bajo demanda (28-12-2026)
+
+Perfil en la Deck (demo, lecturas 4400-5389, 3,5 GHz): memoria 20,6 % del tiempo, coma flotante 20,1, instrucciones
+propias del juego 19,7, saltos y despachos 17,0, runtime 12,3, guardar `pc` 5,4, otros 4,9. Ninguna función destaca:
+la mejora tenía que venir del traductor.
+
+**Opción `--c-reduced-entries` de DolRecomp** (`patches/DolRecomp/0004`, `patches/runtime-GXRuntime/0005`):
+- **Entradas.** Antes se podía entrar en una función por cualquiera de sus instrucciones, y el compilador no podía tener
+  los registros del juego en los del procesador. Ahora solo por 83.056 de 701.464: destinos de `bl` y de saltos hacia
+  atrás o a otro bloque, vueltas de llamada, y toda constante del DOL que sea una dirección de código.
+- **Copia de reserva.** Cada bloque lleva otra versión con todas las entradas, compilada con `-O1`. Si se salta a una
+  dirección no prevista, se sigue por ella. El registro nombra cada dirección la primera vez
+  (`[módulo] entrada por la copia de reserva en …`) y, al cerrar, las veces de cada una.
+- **`pc`** solo se guarda donde se lee. En un informe de fallo puede ser el de una instrucción anterior.
+- **RAM:** una sola comparación por acceso. Lo demás, incluida la FIFO de GX (0xCC008000), va por la función de siempre.
+- **Matrices:** `ps_madd` y familia con SSE2 (`patches/runtime-GXRuntime/0004`).
+
+**Prueba:** `tools/verifica` ejecuta cada tramo con los dos módulos desde el mismo estado y compara registros, escrituras
+en la RAM (orden y valor), datos de la FIFO y contactos con el runtime. Módulo de la 0.1.0 contra el nuevo, en Linux:
+
+| | Hasta la lectura | Tramos | Escrituras | Diferencias |
+|---|---|---|---|---|
+| Demo | 5527 | 161 millones | 1.174 millones | 0 |
+| Combate del guion | 4931 | 118 millones | 851 millones | 0 |
+| Opening (`op.sfd` entero) | 9056 | 67 millones | 567 millones | 0 |
+
+- No se compara `pc` al entrar en una función del SDK sustituida: nadie lo lee y el módulo nuevo no lo guarda.
+- La reserva se compara compilada con `-O0`: con `-O1` y el diario de escrituras, clang agota la memoria.
+- Entradas inesperadas: 8 direcciones, una vez cada una, las mismas en las tres pruebas.
 
 ### 17.6 Hitos rehechos
 

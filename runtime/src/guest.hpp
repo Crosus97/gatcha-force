@@ -231,6 +231,9 @@ private:
     return i < hook_index_.size() && hook_index_[i] != 0 ? hook_at(hook_index_[i] - 1) : nullptr;
   }
   static const SdkHook* hook_at(size_t i);
+  void report_reserve(bool summary);
+  uint32_t reserve_seen_ = 0;   // direcciones ya apuntadas
+  uint32_t reserve_total_ = 0;  // entradas en la última consulta
   // Por instrucción del código del juego desde kTextStart: 1 + el gancho que empieza ahí, o 0. Se pregunta
   // varios miles de veces por fotograma.
   static constexpr uint32_t kTextStart = 0x80003100;

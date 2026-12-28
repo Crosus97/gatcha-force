@@ -36,6 +36,7 @@ constexpr SdkHook kHooks[] = {
 };
 
 constexpr uint32_t kMem1Size = 0x01800000;  // 24 MiB (GC_MAIN_RAM_SIZE)
+static_assert(kMem1Size == GXRT_MEM1_SIZE);  // el módulo la lleva como constante
 constexpr uint32_t kTimebaseHz = 40500000;  // bus 162 MHz / 4 (Boot_BS2Emu.cpp, PresetTimeBaseTicks)
 
 uint32_t be32(std::span<const uint8_t> b, size_t at) {
@@ -1539,6 +1540,8 @@ void Guest::dispatch_once() {
     ctx_.timebase = timebase_now();
     if (stop_requested.load(std::memory_order_relaxed))
       stop("ventana cerrada");
+    if (gatcha_module_reserve_total() != reserve_total_)
+      report_reserve(false);
   }
   ctx_.downcount = 0;
   ++dispatches_;
@@ -1653,6 +1656,7 @@ void Guest::stop(const std::string& reason) {
   report_vi();
   report_threads();
   report_gx();
+  report_reserve(true);
   std::printf("  funciones del SDK enganchadas que se han llamado:\n");
   for (size_t i = 0; i < std::size(kHooks); ++i)
     if (hook_calls_[i])
@@ -1667,6 +1671,20 @@ void Guest::stop(const std::string& reason) {
 }
 
 // ---- Lo que pide el código traducido --------------------------------------------------------
+
+// Entradas por la copia de reserva del módulo: cada dirección, la primera vez; al salir, cuántas de cada una.
+void Guest::report_reserve(bool summary) {
+  u32 address = 0, count = 0;
+  if (summary) {
+    std::printf("  entradas por la copia de reserva del módulo: %u\n", gatcha_module_reserve_total());
+    for (u32 i = 0; gatcha_module_reserve_entry(i, &address, &count); ++i)
+      std::printf("    %08X  %u\n", address, count);
+    return;
+  }
+  reserve_total_ = gatcha_module_reserve_total();
+  for (; gatcha_module_reserve_entry(reserve_seen_, &address, &count); ++reserve_seen_)
+    std::printf("[módulo] entrada por la copia de reserva en %08X\n", address);
+}
 
 const SdkHook* Guest::hook_at(size_t i) { return &kHooks[i]; }
 

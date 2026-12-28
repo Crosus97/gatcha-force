@@ -99,7 +99,7 @@ if (GATCHA_ISO)
     COMMAND gatcha-dol "${GATCHA_ISO}" "${_gen}/dol"
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${_gen}/dolrecomp-output"
     COMMAND "${GATCHA_DOLRECOMP_EXE}" -j${_cores} --backend=c --cpu gekko --gamecube --c-direct-calls
-            --entry-hooks "${GATCHA_HOOKS}" "${_gen}/dol/main.dol" "${_gen}/dolrecomp-output"
+            --c-reduced-entries --entry-hooks "${GATCHA_HOOKS}" "${_gen}/dol/main.dol" "${_gen}/dolrecomp-output"
     COMMAND ${CMAKE_COMMAND} -E touch "${_gen}/generated.stamp"
     DEPENDS gatcha-dol gatcha_dolrecomp "${GATCHA_DOLRECOMP_EXE}" "${GATCHA_HOOKS}" "${GATCHA_ISO}"
     COMMENT "Traduciendo main.dol del disco del jugador con DolRecomp"

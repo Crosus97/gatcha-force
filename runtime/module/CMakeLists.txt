@@ -21,9 +21,18 @@ if (_n EQUAL 0)
   message(FATAL_ERROR "No hay chunks en ${GENERATED_DIR}/chunks")
 endif ()
 message(STATUS "gg4e08: ${_n} chunks")
+# La copia de reserva casi no se ejecuta (dolrecomp --c-reduced-entries): con menos optimización compila antes.
+file(GLOB _reserve CONFIGURE_DEPENDS "${GENERATED_DIR}/chunks_reserve/*.c")
+list(SORT _reserve)
+if (MSVC AND CMAKE_C_COMPILER_ID STREQUAL "Clang")
+  set_source_files_properties(${_reserve} PROPERTIES COMPILE_OPTIONS "/clang:-O1")
+elseif (NOT MSVC)
+  set_source_files_properties(${_reserve} PROPERTIES COMPILE_OPTIONS "-O1")
+endif ()
 
 add_library(gg4e08_module STATIC
   ${_chunks}
+  ${_reserve}
   module_glue.c
   ${GXRUNTIME_DIR}/src/core/cpu.c
   ${GXRUNTIME_DIR}/src/core/cpu_exception.c

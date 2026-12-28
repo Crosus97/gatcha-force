@@ -718,6 +718,60 @@ void ppc_tlbie(CPUState* cpu, u32 ea, u32 cia);
 void ppc_fpscr_updated(CPUState* cpu);
 void ppc_memory_fence(void);
 
+/* Gatcha Force (patches/runtime-GXRuntime/0005): what the reduced-entry chunks use (dolrecomp --c-reduced-entries).
+ * - One comparison for cached MEM1. Anything else (uncached mirror, the write-gather FIFO, hardware, the last
+ *   8 bytes) goes out of line to the functions above.
+ * - ctx->pc is only written on that path: `cia` is the address of the instruction, a constant in each block (0
+ *   where the block has already stored it).
+ * - A store with a live lwarx reservation also takes the slow path, which clears it if it has to. */
+#define GXRT_MEM1_SIZE 0x01800000u
+#if defined(DOLRECOMP_MEM_CIA)
+void dolrecomp_reserve_entry(u32 address);
+static inline u8 gxrt_read_u8(const u8* p) { return *p; }
+static inline void gxrt_write_u8(u8* p, u8 v) { *p = v; }
+#define GXRT_MEM_AT(bits, type, get, put) \
+static GXRT_SLOW type gxrt_read##bits##_out(CPUState* cpu, u32 cia, u32 addr) { \
+    if (cia != 0) \
+        cpu->pc = cia; \
+    return mem_read##bits(cpu, addr); \
+} \
+static GXRT_SLOW void gxrt_write##bits##_out(CPUState* cpu, u32 cia, u32 addr, type value) { \
+    if (cia != 0) \
+        cpu->pc = cia; \
+    mem_write##bits(cpu, addr, value); \
+} \
+static GXRT_INLINE type mem_read##bits##_at(CPUState* cpu, u32 cia, u32 addr) { \
+    const u32 offset = addr - 0x80000000u; \
+    if (GXRT_LIKELY(offset <= GXRT_MEM1_SIZE - 8u)) \
+        return get(cpu->ram + offset); \
+    return gxrt_read##bits##_out(cpu, cia, addr); \
+} \
+static GXRT_INLINE void mem_write##bits##_at(CPUState* cpu, u32 cia, u32 addr, type value) { \
+    const u32 offset = addr - 0x80000000u; \
+    if (GXRT_LIKELY(offset <= GXRT_MEM1_SIZE - 8u && !cpu->reserve_valid)) { \
+        PPC_MEM_WRITE_JOURNAL(offset, bits / 8); \
+        put(cpu->ram + offset, value); \
+        return; \
+    } \
+    gxrt_write##bits##_out(cpu, cia, addr, value); \
+}
+GXRT_MEM_AT(8, u8, gxrt_read_u8, gxrt_write_u8)
+GXRT_MEM_AT(16, u16, read_be16, write_be16)
+GXRT_MEM_AT(32, u32, read_be32, write_be32)
+GXRT_MEM_AT(64, u64, read_be64, write_be64)
+#undef GXRT_MEM_AT
+static const u32 cia = 0;
+#define mem_read8(cpu, addr) mem_read8_at(cpu, cia, addr)
+#define mem_read16(cpu, addr) mem_read16_at(cpu, cia, addr)
+#define mem_read32(cpu, addr) mem_read32_at(cpu, cia, addr)
+#define mem_read64(cpu, addr) mem_read64_at(cpu, cia, addr)
+#define mem_write8(cpu, addr, value) mem_write8_at(cpu, cia, addr, value)
+#define mem_write16(cpu, addr, value) mem_write16_at(cpu, cia, addr, value)
+#define mem_write32(cpu, addr, value) mem_write32_at(cpu, cia, addr, value)
+#define mem_write64(cpu, addr, value) mem_write64_at(cpu, cia, addr, value)
+#endif
+
+
 /* Gatcha Force (patches/DolRecomp/GXRuntime/0002): the generated code calls these
  * names; the runtime sources that define them set GXRUNTIME_NO_INLINE_FP_ALIASES. */
 #define ppc_psq_load_inline gxrt_psq_load
@@ -729,6 +783,12 @@ void ppc_memory_fence(void);
 #define ppc_ps_add_op gxrt_ps_add_sse2
 #define ppc_ps_sub_op gxrt_ps_sub_sse2
 #define ppc_ps_mul_op gxrt_ps_mul_sse2
+#define ppc_ps_muls0 gxrt_ps_muls0_sse2
+#define ppc_ps_muls1 gxrt_ps_muls1_sse2
+#define ppc_ps_sum0 gxrt_ps_sum0_sse2
+#define ppc_ps_madd_op gxrt_ps_madd_sse2
+#define ppc_ps_madds0 gxrt_ps_madds0_sse2
+#define ppc_ps_madds1 gxrt_ps_madds1_sse2
 #endif
 
 #ifdef __cplusplus

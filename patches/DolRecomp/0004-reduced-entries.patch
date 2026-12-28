@@ -1,0 +1,590 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d65d556..89782ee 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -183,11 +183,12 @@ endif()
+ 
+ add_library(dr_analysis STATIC
+     src/analysis/embedded_data.c
++    src/analysis/entry_points.c
+     src/analysis/smc.c
+     src/analysis/symbol_map.c
+ )
+ target_include_directories(dr_analysis PUBLIC ${DOLRECOMP_SRC})
+-target_link_libraries(dr_analysis PUBLIC dr_frontend)
++target_link_libraries(dr_analysis PUBLIC dr_frontend dr_backend)
+ 
+ add_library(dr_backend STATIC
+     src/backend/c_cfg.c
+diff --git a/src/analysis/entry_points.c b/src/analysis/entry_points.c
+new file mode 100644
+index 0000000..629ecfc
+--- /dev/null
++++ b/src/analysis/entry_points.c
+@@ -0,0 +1,127 @@
++#include "analysis/entry_points.h"
++
++#include "backend/c_cfg.h"
++#include "frontend/decoder.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++typedef struct {
++    const LoadedCodeSection* sections;
++    u32 section_count;
++    u8** marks; // one byte per instruction of each section
++} Marker;
++
++static void mark(Marker* m, u32 address) {
++    if (address & 3u)
++        return;
++    for (u32 s = 0; s < m->section_count; ++s) {
++        u32 offset = address - m->sections[s].address;
++        if (offset < (m->sections[s].size & ~3u)) {
++            m->marks[s][offset / 4u] = 1;
++            return;
++        }
++    }
++}
++
++static u32 word_at(const u8* p) {
++    return (u32)p[0] << 24 | (u32)p[1] << 16 | (u32)p[2] << 8 | p[3];
++}
++
++static void mark_words(Marker* m, const u8* data, u32 size) {
++    for (u32 i = 0; i + 4u <= size; i += 4u)
++        mark(m, word_at(data + i));
++}
++
++static void mark_code(Marker* m, const LoadedCodeSection* section) {
++    u32 high[32]; // what the last lis left in each register
++    bool known[32] = {false};
++    for (u32 i = 0; i < section->size / 4u; ++i) {
++        u32 address = section->address + i * 4u;
++        PPCInst inst = ppc_decode(word_at(section->data + i * 4u), address);
++        switch (inst.op) {
++        case PPC_OP_ADDIS:
++            if (inst.rA == 0) {
++                high[inst.rD] = (u32)(u16)inst.simm << 16;
++                known[inst.rD] = true;
++            }
++            break;
++        case PPC_OP_ADDI:
++            if (inst.rA != 0 && known[inst.rA])
++                mark(m, high[inst.rA] + (u32)(s32)inst.simm);
++            break;
++        case PPC_OP_ORI:
++            if (known[inst.rS])
++                mark(m, high[inst.rS] | inst.uimm);
++            break;
++        case PPC_OP_B:
++        case PPC_OP_BC:
++            // Calls, and loops that run out of budget, leave with pc = target.
++            if (inst.lk || inst.branch_target <= address)
++                mark(m, inst.branch_target);
++            else if ((inst.branch_target - section->address) / 4u / 4096u != i / 4096u)
++                mark(m, inst.branch_target);
++            break;
++        default:
++            break;
++        }
++        // The address after a call is where it returns to; after any other
++        // exit, usually the next function.
++        if (inst.lk || (c_cfg_instruction_ends_block(&inst) && inst.op != PPC_OP_BC))
++            mark(m, address + 4u);
++    }
++}
++
++int entry_points_build(EntryPoints* out, const LoadedCodeSection* sections,
++                       u32 section_count, const DataBlock* data, u32 data_count) {
++    memset(out, 0, sizeof(*out));
++    Marker m = {sections, section_count, (u8**)calloc(section_count + 1u, sizeof(u8*))};
++    int ok = m.marks != NULL;
++    for (u32 s = 0; ok && s < section_count; ++s) {
++        m.marks[s] = (u8*)calloc(sections[s].size / 4u + 1u, 1u);
++        ok = m.marks[s] != NULL;
++    }
++    if (ok) {
++        for (u32 s = 0; s < section_count; ++s) {
++            mark_code(&m, &sections[s]);
++            mark_words(&m, sections[s].data, sections[s].size);
++        }
++        for (u32 d = 0; d < data_count; ++d)
++            mark_words(&m, data[d].data, data[d].size);
++
++        u32 total = 0, count = 0;
++        for (u32 s = 0; s < section_count; ++s)
++            for (u32 i = 0; i < sections[s].size / 4u; ++i, ++total)
++                count += m.marks[s][i];
++        out->addresses = (u32*)malloc((count + 1u) * sizeof(u32));
++        ok = out->addresses != NULL;
++        // Sections come in no particular order: pick the lowest one each time.
++        for (u32 done = 0, last = 0; ok && done < section_count; ++done) {
++            u32 next = section_count;
++            for (u32 s = 0; s < section_count; ++s)
++                if ((done == 0 || sections[s].address > last) &&
++                    (next == section_count || sections[s].address < sections[next].address))
++                    next = s;
++            if (next == section_count)
++                break;
++            last = sections[next].address;
++            for (u32 i = 0; i < sections[next].size / 4u; ++i)
++                if (m.marks[next][i])
++                    out->addresses[out->count++] = last + i * 4u;
++        }
++        if (ok)
++            printf("entry points: %u of %u instructions\n", out->count, total);
++    }
++    for (u32 s = 0; m.marks && s < section_count; ++s)
++        free(m.marks[s]);
++    free(m.marks);
++    if (!ok)
++        fprintf(stderr, "error: out of memory\n");
++    return ok;
++}
++
++void entry_points_free(EntryPoints* points) {
++    free(points->addresses);
++    memset(points, 0, sizeof(*points));
++}
+diff --git a/src/analysis/entry_points.h b/src/analysis/entry_points.h
+new file mode 100644
+index 0000000..5d99786
+--- /dev/null
++++ b/src/analysis/entry_points.h
+@@ -0,0 +1,27 @@
++#ifndef DOLRECOMP_ANALYSIS_ENTRY_POINTS_H
++#define DOLRECOMP_ANALYSIS_ENTRY_POINTS_H
++
++#include "analysis/code_section.h"
++#include "common/types.h"
++
++// Guest addresses at which execution can plausibly enter a chunk from outside
++// (--c-reduced-entries, Gatcha Force, patches/DolRecomp): return addresses,
++// branch targets that go through the dispatcher, whatever follows an
++// unconditional exit, and every code address found in the data or built with
++// lis + addi/ori. It does not have to be complete: an address that is missing
++// runs in the reserve copy of its chunk.
++typedef struct {
++    u32* addresses; // sorted, unique
++    u32 count;
++} EntryPoints;
++
++typedef struct {
++    const u8* data;
++    u32 size;
++} DataBlock;
++
++int entry_points_build(EntryPoints* out, const LoadedCodeSection* sections,
++                       u32 section_count, const DataBlock* data, u32 data_count);
++void entry_points_free(EntryPoints* points);
++
++#endif
+diff --git a/src/app/cli.c b/src/app/cli.c
+index 9d17f42..cccc753 100644
+--- a/src/app/cli.c
++++ b/src/app/cli.c
+@@ -18,6 +18,7 @@ void print_usage(const char* argv0) {
+     fprintf(stderr, "  --backend c|llvm               Select generated-code backend (default: c)\n");
+     fprintf(stderr, "  --state-in-memory              Keep non-native guest state in CPUState\n");
+     fprintf(stderr, "  --c-direct-calls               C backend: call other chunks directly on bl\n");
++    fprintf(stderr, "  --c-reduced-entries            C backend: enter chunks only at likely entry points\n");
+     fprintf(stderr, "  --entry-hooks <path>           C backend: host_call check at these entry addresses\n");
+     fprintf(stderr, "  --targets <set>                host, x86-64-v2, x86-64-v3, aarch64, aarch64-a57\n");
+     fprintf(stderr, "  --semantics exact|fast         PowerPC floating-point semantics (default: exact)\n");
+@@ -195,6 +196,11 @@ int parse_cli(int argc, char** argv, CliOptions* opts) {
+             continue;
+         }
+ 
++        if (strcmp(arg, "--c-reduced-entries") == 0) {
++            opts->c_reduced_entries = 1;
++            continue;
++        }
++
+         if (strcmp(arg, "--c-direct-calls") == 0) {
+             opts->c_direct_calls = 1;
+             continue;
+diff --git a/src/app/cli.h b/src/app/cli.h
+index c9b12c0..cc78d40 100644
+--- a/src/app/cli.h
++++ b/src/app/cli.h
+@@ -34,6 +34,7 @@ typedef struct {
+     int lockstep_instrumentation;
+     int c_direct_calls;
+     const char* entry_hooks_path;
++    int c_reduced_entries;
+ } CliOptions;
+ 
+ void print_usage(const char* argv0);
+diff --git a/src/app/pipeline.c b/src/app/pipeline.c
+index 16a9b71..8e430fa 100644
+--- a/src/app/pipeline.c
++++ b/src/app/pipeline.c
+@@ -14,6 +14,7 @@
+ #include "backend/symbols.h"
+ #include "analysis/code_section.h"
+ #include "analysis/embedded_data.h"
++#include "analysis/entry_points.h"
+ #include "analysis/smc.h"
+ #ifdef DOLRECOMP_ENABLE_LLVM
+ #include "ir/dolir_builder.h"
+@@ -1264,6 +1265,12 @@ int emit_code_sections_split(const LoadedCodeSection* sections,
+ 
+     if (!make_dir_tree(chunks_dir))
+         return 0;
++    if (options->c_reduced_entries) {
++        char reserve_dir[1200];
++        snprintf(reserve_dir, sizeof(reserve_dir), "%s_reserve", chunks_dir);
++        if (!make_dir_tree(reserve_dir))
++            return 0;
++    }
+ 
+     FILE* manifest = fopen(output_path, "w");
+     if (!manifest) {
+@@ -1447,6 +1454,20 @@ int emit_code_sections_split(const LoadedCodeSection* sections,
+                 return 0;
+             }
+ 
++            // --c-reduced-entries: chunks_reserve/, next to chunks/.
++            if (options->c_reduced_entries &&
++                (snprintf(job->reserve_path, sizeof(job->reserve_path), "%s_reserve/%s",
++                          chunks_dir, chunk_name) >= (int)sizeof(job->reserve_path))) {
++                fprintf(stderr, "error: chunk path is too long\n");
++                smc_analysis_free(&smc);
++                function_list_free(&funcs);
++                free(chunk_jobs);
++                free(insts);
++                fclose(header);
++                fclose(manifest);
++                return 0;
++            }
++
+             emit_chunk_prototype(header, func_addr);
+             if (!function_list_add(&funcs, func_addr, func_addr + chunk_count * 4u)) {
+                 smc_analysis_free(&smc);
+@@ -1593,9 +1614,26 @@ int emit_dol_split(const DOLFile* dol, const char* output_path,
+         section->embedded_data_mode = EMBEDDED_DATA_DOL;
+     }
+ 
+-    return emit_code_sections_split(sections, section_count, output_path, cpu,
+-                                    dol->header.entry_point, jobs,
+-                                    local_chunks_dir, symbols, options);
++    // --c-reduced-entries (Gatcha Force, patches/DolRecomp): see entry_points.h.
++    EntryPoints entries = {0};
++    if (options->c_reduced_entries) {
++        DataBlock data[DOL_NUM_DATA];
++        u32 data_count = 0;
++        for (u32 i = 0; i < DOL_NUM_DATA; i++) {
++            const u8* bytes = dol->header.data_sizes[i] ? dol_get_data_section(dol, (int)i) : NULL;
++            if (bytes)
++                data[data_count++] = (DataBlock){bytes, dol->header.data_sizes[i]};
++        }
++        if (!entry_points_build(&entries, sections, section_count, data, data_count))
++            return 0;
++        emit_set_entry_points(entries.addresses, entries.count);
++    }
++    int ok = emit_code_sections_split(sections, section_count, output_path, cpu,
++                                      dol->header.entry_point, jobs,
++                                      local_chunks_dir, symbols, options);
++    emit_set_entry_points(NULL, 0);
++    entry_points_free(&entries);
++    return ok;
+ }
+ 
+ int emit_rpx_split(const RPXFile* rpx, const char* output_path,
+diff --git a/src/backend/c_cfg.c b/src/backend/c_cfg.c
+index 3bd8850..20e07cb 100644
+--- a/src/backend/c_cfg.c
++++ b/src/backend/c_cfg.c
+@@ -201,6 +201,37 @@ static bool instruction_is_pc_transparent(const PPCInst* inst) {
+     }
+ }
+ 
++static bool instruction_is_outlinable(const PPCInst* inst);
++
++// The generated C for these never reads ctx->pc, except a memory access that
++// misses RAM, which takes the address from `cia` (--c-reduced-entries).
++bool c_cfg_instruction_needs_pc(const PPCInst* inst) {
++    if (inst->embedded_data || instruction_is_pc_transparent(inst) || instruction_is_outlinable(inst))
++        return false;
++    switch (inst->op) {
++    case PPC_OP_BCLR:
++    case PPC_OP_BCCTR:
++    case PPC_OP_LMW:
++    case PPC_OP_STMW:
++        return false;
++    case PPC_OP_PSQ_L:
++    case PPC_OP_PSQ_LU:
++    case PPC_OP_PSQ_ST:
++    case PPC_OP_PSQ_STU:
++    case PPC_OP_PSQ_LX:
++    case PPC_OP_PSQ_LUX:
++    case PPC_OP_PSQ_STX:
++    case PPC_OP_PSQ_STUX:
++        return true;
++    default:
++        return !ppc_op_uses_fpu(inst->op);
++    }
++}
++
++bool c_cfg_instruction_ends_block(const PPCInst* inst) {
++    return instruction_ends_block(inst);
++}
++
+ static bool instruction_is_outlinable(const PPCInst* inst) {
+     if (instruction_is_pc_transparent(inst))
+         return true;
+diff --git a/src/backend/c_cfg.h b/src/backend/c_cfg.h
+index 4f732f2..ba2d225 100644
+--- a/src/backend/c_cfg.h
++++ b/src/backend/c_cfg.h
+@@ -19,6 +19,9 @@ bool c_function_cfg_build(CFunctionCFG* cfg, const PPCInst* insts, u32 count,
+                           u32 function_address);
+ void c_function_cfg_destroy(CFunctionCFG* cfg);
+ 
++bool c_cfg_instruction_needs_pc(const PPCInst* inst);
++bool c_cfg_instruction_ends_block(const PPCInst* inst);
++
+ bool c_function_cfg_contains(const CFunctionCFG* cfg, u32 function_address,
+                              u32 address);
+ bool c_function_cfg_can_loop_directly(const CFunctionCFG* cfg,
+diff --git a/src/backend/codegen.c b/src/backend/codegen.c
+index 39ed6a2..f1e5d40 100644
+--- a/src/backend/codegen.c
++++ b/src/backend/codegen.c
+@@ -25,29 +25,38 @@ typedef struct {
+ #endif
+ } WorkerQueue;
+ 
+-int emit_chunk_file(const ChunkJob* job) {
+-    FILE* chunk = fopen(job->path, "w");
++static int emit_chunk_as(const ChunkJob* job, const char* path, EmitMode mode) {
++    FILE* chunk = fopen(path, "w");
+     if (!chunk) {
+-        fprintf(stderr, "error: can't open output '%s'\n", job->path);
++        fprintf(stderr, "error: can't open output '%s'\n", path);
+         return 0;
+     }
+ 
+     fprintf(chunk, "// DolRecomp output\n");
++    if (mode == EMIT_REDUCED)
++        fprintf(chunk, "#define DOLRECOMP_MEM_CIA 1\n");
+     fprintf(chunk, "#include \"../%s\"\n\n", job->include_name);
+-    if (!emit_function(chunk, job->insts, job->count, job->func_addr)) {
++    if (!emit_function_as(chunk, job->insts, job->count, job->func_addr, mode)) {
+         fclose(chunk);
+-        remove(job->path);
++        remove(path);
+         return 0;
+     }
+ 
+     if (fclose(chunk) != 0) {
+-        fprintf(stderr, "error: failed writing '%s'\n", job->path);
++        fprintf(stderr, "error: failed writing '%s'\n", path);
+         return 0;
+     }
+ 
+     return 1;
+ }
+ 
++int emit_chunk_file(const ChunkJob* job) {
++    if (!job->reserve_path[0])
++        return emit_chunk_as(job, job->path, EMIT_ALL_ENTRIES);
++    return emit_chunk_as(job, job->path, EMIT_REDUCED) &&
++           emit_chunk_as(job, job->reserve_path, EMIT_RESERVE);
++}
++
+ int queue_init(WorkerQueue* queue, const void* jobs, size_t job_size,
+                u32 job_count, ParallelJobFunction function, void* user) {
+     queue->jobs = (const unsigned char*)jobs;
+diff --git a/src/backend/codegen.h b/src/backend/codegen.h
+index 8cacd0a..acf41f4 100644
+--- a/src/backend/codegen.h
++++ b/src/backend/codegen.h
+@@ -15,6 +15,7 @@ typedef struct {
+     u32 func_addr;
+     char path[1200];
+     char include_name[512];
++    char reserve_path[1200]; // --c-reduced-entries: the copy with every entry
+ } ChunkJob;
+ 
+ typedef int (*ParallelJobFunction)(const void* job, void* user);
+diff --git a/src/backend/emitter.c b/src/backend/emitter.c
+index 078c66c..14b7acb 100644
+--- a/src/backend/emitter.c
++++ b/src/backend/emitter.c
+@@ -343,13 +343,25 @@ void emit_set_entry_hooks(const u32* sorted_addresses, u32 count) {
+     g_entry_hook_count = count ? count : 0;
+ }
+ 
+-static bool is_entry_hook(u32 addr) {
+-    u32 lo = 0, hi = g_entry_hook_count;
++// Entry points (--c-reduced-entries, Gatcha Force, patches/DolRecomp). A label
++// that the chunk's switch can reach is a merge point where every guest register
++// has to be back in CPUState, so with one per instruction the C compiler cannot
++// keep anything in host registers. Same lifetime rules as the tables above.
++static const u32* g_entry_points = NULL;
++static u32 g_entry_point_count = 0;
++
++void emit_set_entry_points(const u32* sorted_addresses, u32 count) {
++    g_entry_points = count ? sorted_addresses : NULL;
++    g_entry_point_count = count;
++}
++
++static bool sorted_contains(const u32* sorted, u32 count, u32 addr) {
++    u32 lo = 0, hi = count;
+     while (lo < hi) {
+         u32 mid = lo + (hi - lo) / 2u;
+-        if (g_entry_hooks[mid] == addr)
++        if (sorted[mid] == addr)
+             return true;
+-        if (g_entry_hooks[mid] < addr)
++        if (sorted[mid] < addr)
+             lo = mid + 1u;
+         else
+             hi = mid;
+@@ -357,6 +369,10 @@ static bool is_entry_hook(u32 addr) {
+     return false;
+ }
+ 
++static bool is_entry_hook(u32 addr) {
++    return sorted_contains(g_entry_hooks, g_entry_hook_count, addr);
++}
++
+ // The chunk whose func_<start>() covers `addr`, or 0 if none does. Chunks tile
+ // the text sections but the first one does not start on the common stride, so
+ // this binary-searches rather than dividing.
+@@ -1920,26 +1936,52 @@ void emit_instruction(FILE* out, const PPCInst* inst) {
+     emit_instruction_with_range(out, inst, 0, (u32)-1, false, false);
+ }
+ 
++// One instruction and, before it, the store of its address in ctx->pc and the
++// cycles of the block that starts there, if any. With
++// --c-reduced-entries that store only stays where something can read it: an
++// access that misses RAM gets the address from `cia` instead (mem_*_at()).
++static void emit_step(FILE* out, const PPCInst* inst, const CFunctionCFG* cfg,
++                      u32 index, u32 cycles, u32 func_start, u32 func_end,
++                      bool direct_backedge, bool route_local_returns,
++                      EmitMode mode) {
++    bool on_demand = mode == EMIT_REDUCED && !c_cfg_instruction_needs_pc(inst);
++    if (on_demand)
++        fprintf(out, "    { const u32 cia = 0x%08Xu; (void)cia;\n", inst->address);
++    else if (cfg->materialize_pc[index])
++        fprintf(out, "    ctx->pc = 0x%08Xu;\n", inst->address);
++    if (cycles)
++        fprintf(out, "    ctx->downcount -= %u;\n", cycles);
++    emit_instruction_with_range(out, inst, func_start, func_end,
++                                direct_backedge, route_local_returns);
++    if (on_demand)
++        fprintf(out, "    }\n");
++}
++
+ static void emit_counted_loop(FILE* out, const PPCInst* insts,
+                               const CFunctionCFG* cfg, u32 function_address,
+-                              u32 function_end, u32 first, u32 last) {
++                              u32 function_end, u32 first, u32 last,
++                              EmitMode mode) {
+     u32 loop_address = insts[first].address;
+     u32 continuation = insts[last].address + 4u;
+ 
+-    fprintf(out, "static void loop_%08X(CPUState* ctx) {\n", loop_address);
++    fprintf(out, "static void loop_%08X(CPUState* %sctx) {\n", loop_address,
++            mode == EMIT_REDUCED ? "__restrict " : "");
+     fprintf(out, "label_%08X:\n", loop_address);
+     fprintf(out, "    ctx->downcount -= %u;\n", cfg->block_cycles[first]);
+     for (u32 i = first; i <= last; ++i) {
+-        if (cfg->materialize_pc[i])
+-            fprintf(out, "    ctx->pc = 0x%08Xu;\n", insts[i].address);
+-        emit_instruction_with_range(out, &insts[i], function_address,
+-                                    function_end, i == last, false);
++        emit_step(out, &insts[i], cfg, i, 0, function_address, function_end,
++                  i == last, false, mode);
+     }
+     fprintf(out, "    ctx->pc = 0x%08Xu;\n", continuation);
+     fprintf(out, "}\n\n");
+ }
+ 
+ bool emit_function(FILE* out, const PPCInst* insts, u32 count, u32 func_addr) {
++    return emit_function_as(out, insts, count, func_addr, EMIT_ALL_ENTRIES);
++}
++
++bool emit_function_as(FILE* out, const PPCInst* insts, u32 count, u32 func_addr,
++                      EmitMode mode) {
+     u32 func_end = func_addr + count * 4u;
+     CFunctionCFG cfg;
+     if (!c_function_cfg_build(&cfg, insts, count, func_addr)) {
+@@ -1956,16 +1998,29 @@ bool emit_function(FILE* out, const PPCInst* insts, u32 count, u32 func_addr) {
+     for (u32 i = 0; i < count; ++i) {
+         if (cfg.loop_ends[i] != UINT32_MAX)
+             emit_counted_loop(out, insts, &cfg, func_addr, func_end, i,
+-                              cfg.loop_ends[i]);
++                              cfg.loop_ends[i], mode);
+     }
+ 
+-    fprintf(out, "void func_%08X(CPUState* ctx) {\n", func_addr);
++    // __restrict: guest RAM never overlaps CPUState, so a store to RAM does not
++    // force the registers to be read again.
++    if (mode == EMIT_REDUCED)
++        fprintf(out, "void func_%08X_reserve(CPUState* ctx);\n", func_addr);
++    fprintf(out, "void func_%08X%s(CPUState* %sctx) {\n", func_addr,
++            mode == EMIT_RESERVE ? "_reserve" : "",
++            mode == EMIT_REDUCED ? "__restrict " : "");
+     fprintf(out, "    switch (ctx->pc) {\n");
+     for (u32 i = 0; i < count; i++) {
++        if (mode == EMIT_REDUCED && i != 0 && !is_entry_hook(insts[i].address) &&
++            !sorted_contains(g_entry_points, g_entry_point_count, insts[i].address))
++            continue;
+         fprintf(out, "    case 0x%08Xu: goto label_%08X;\n",
+                 insts[i].address, insts[i].address);
+     }
+-    fprintf(out, "    default: return;\n");
++    if (mode == EMIT_REDUCED)
++        fprintf(out, "    default: dolrecomp_reserve_entry(ctx->pc); func_%08X_reserve(ctx); return;\n",
++                func_addr);
++    else
++        fprintf(out, "    default: return;\n");
+     fprintf(out, "    }\n");
+ 
+     for (u32 i = 0; i < count; i++) {
+@@ -1988,14 +2043,10 @@ bool emit_function(FILE* out, const PPCInst* insts, u32 count, u32 func_addr) {
+             fprintf(out, "    return;\n");
+             continue;
+         }
+-        if (cfg.materialize_pc[i])
+-            fprintf(out, "    ctx->pc = 0x%08Xu;\n", insts[i].address);
+-        if (cfg.leaders[i] && cfg.block_cycles[i] != 0)
+-            fprintf(out, "    ctx->downcount -= %u;\n", cfg.block_cycles[i]);
+-        emit_instruction_with_range(
+-            out, &insts[i], func_addr, func_end,
+-            c_function_cfg_can_loop_directly(&cfg, insts, func_addr, i),
+-            has_local_returns);
++        emit_step(out, &insts[i], &cfg, i,
++                  cfg.leaders[i] ? cfg.block_cycles[i] : 0, func_addr, func_end,
++                  c_function_cfg_can_loop_directly(&cfg, insts, func_addr, i),
++                  has_local_returns, mode);
+     }
+ 
+     fprintf(out, "    ctx->pc = 0x%08Xu;\n", func_end);
+diff --git a/src/backend/emitter.h b/src/backend/emitter.h
+index a3d5d71..cb881fd 100644
+--- a/src/backend/emitter.h
++++ b/src/backend/emitter.h
+@@ -22,9 +22,16 @@ void emit_header_for_cpu(FILE* out, DolRecompCPU cpu);
+ // runtime that validates mutable guest code there. Call before worker emission;
+ // passing count == 0 restores the safe return-to-chassis form.
+ void emit_set_chunk_table(const u32* starts, u32 count);
++void emit_set_entry_points(const u32* sorted_addresses, u32 count);
+ void emit_set_entry_hooks(const u32* sorted_addresses, u32 count);
+ 
+ // emit a single recompiled function as C code
++typedef enum {
++    EMIT_ALL_ENTRIES, // func_X(), enterable at every instruction
++    EMIT_REDUCED,     // func_X(), only at the entry points; the rest goes to the reserve
++    EMIT_RESERVE,     // func_X_reserve(), enterable at every instruction
++} EmitMode;
++bool emit_function_as(FILE* out, const PPCInst* insts, u32 count, u32 func_addr, EmitMode mode);
+ bool emit_function(FILE* out, const PPCInst* insts, u32 count, u32 func_addr);
+ 
+ // emit a single instruction as C code
