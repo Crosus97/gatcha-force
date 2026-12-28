@@ -13,6 +13,13 @@ El issue se escribió para ModernGekko; este plan es para el runtime nativo.
 | Pantalla completa | **Sí** en la Deck; en Windows, **no** | Al momento | Conectarlo |
 | Datos de rendimiento | **No**, Sí | Al momento | Nada: ya existe (F1, Select + R1) |
 
+**Texturas HD** (pedido por el usuario el 28-12-2026; entra con su implementación, `docs/ANALISIS.md`):
+
+| Ajuste | Valores (por defecto, en negrita) |
+|---|---|
+| Texturas HD | **No**, Sí. Si no están generadas, ofrece «Generar texturas HD» |
+| Modelo de las texturas HD | **Mezcla** (Real-CUGAN y PBRify), Solo PBRify. Cambiarlo obliga a generarlas otra vez |
+
 Más adelante, cada uno con su issue: formato de imagen (#1), vibración (17.30), mandos e iconos (#5) y guardado moderno
 (#4). El menú no enseña un ajuste hasta que funciona.
 

@@ -42,6 +42,27 @@ textos de licencia que los paquetes no traen, en `packaging/licenses/FUENTES.md`
 Las bibliotecas del sistema que usa `gatcha-runtime` (libc, libstdc++, libpng, FreeType, Zstandard,
 Vulkan, PipeWire, X11, Wayland, etc.) no van en la release: son las de tu sistema.
 
+## Previstos para las texturas HD (todavía no van en la release)
+
+Amplían las texturas en la máquina del jugador, a partir de su disco. La release no llevará ninguna textura.
+
+| Componente | Uso | Licencia | Código fuente |
+|---|---|---|---|
+| ncnn | Ejecuta los modelos con Vulkan | BSD-3-Clause | https://github.com/Tencent/ncnn |
+| Real-CUGAN, modelo `models-se/up4x-no-denoise` | Lo dibujado: caras, paneles, rótulos | MIT, (c) 2022 bilibili | https://github.com/bilibili/ailab/tree/main/Real-CUGAN; pesos para ncnn, de https://github.com/nihui/realcugan-ncnn-vulkan (MIT, (c) 2019 nihui) |
+| 4x-PBRify_UpscalerSPANV4 | Cielos y superficies con grano, o todo si el jugador lo elige | CC0-1.0 | https://github.com/Kim2091/PBRify_Remix (`Extras/Old_Models`), convertido a ncnn |
+
+**Con qué se entrenó cada modelo**, según sus autores (consultado el 28-12-2026). No lo hemos podido comprobar:
+
+- **Real-CUGAN:** su README dice «trained in a million scale anime dataset» y «million scale high quality patch training set». No
+  publica las imágenes ni dice de dónde salen. La licencia MIT es del código y los pesos; de las imágenes no dice nada.
+- **PBRify SPANV4:** las fuentes no coinciden.
+  - El README del repositorio: «trained exclusively on high quality CC0 content from ambientCG».
+  - La ficha de https://openmodeldb.info (`4x-PBRify_UpscalerSPANV4`): conjunto «ambientCG + UltraSharpV2», y en la descripción,
+    texturas de sitios «like ambientCG and Polyhaven».
+
+El jugador puede elegir «Solo PBRify» y no usar Real-CUGAN.
+
 ## Solo para compilar (no van en la release)
 
 | Componente | Uso | Licencia |

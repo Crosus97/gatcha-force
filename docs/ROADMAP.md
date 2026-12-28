@@ -79,10 +79,14 @@ desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de t
 `docs/ANALISIS.md` («Texturas: inventario y ampliación», «Miniaturas de los borgs» y «Textos del juego y traducción»):
 - [x] Texturas: inventario (2421), escaladores comparados en el juego, licencias y regla automática. El usuario eligió Real-CUGAN. Propuesta:
       Real-CUGAN para lo dibujado y PBRify SPANV4 para cielos y grano, generadas una vez y guardadas, con exportar e importar.
-- [ ] Texturas: medir en la Deck (muestra en `build/texturas-hd/muestra-deck.tgz`, a `~/gatcha-force-dev`), elegir compresor BC7 y que el
-      usuario decida sobre el entrenamiento dudoso de Real-CUGAN.
-- [x] Miniaturas: comparados cuatro borgs. La postura original no sale de ninguna animación probada. Propuesta: escalador de IA.
-- [x] Traducción: cuadros medidos y tres modelos probados. Propuesta: Firefox Translations con glosario propio.
+- [x] Texturas: decidida la mezcla (Real-CUGAN y PBRify SPANV4), con «Solo PBRify» en el menú. Probado con la biblioteca ncnn, de una en una y
+      comprobando cada salida: 1484 de 1484. Licencias y entrenamiento en `packaging/THIRD-PARTY.md`.
+- [ ] Texturas: medir en la Deck (`build/texturas-hd/muestra-deck.tgz`, a `~/gatcha-force-dev`); después, plan de implementación, con el
+      compresor BC7. El ajuste del menú entra con la implementación.
+- [x] Miniaturas: comparados cuatro borgs. La postura original no sale de ninguna animación probada. Decidido: escalador de IA en las 160. Rehacerlas desde el
+      modelo 3D queda para más adelante.
+- [x] Traducción: cuadros medidos y tres modelos probados. Decidido: Firefox Translations con glosario.
+      Probado el proceso completo, con los nombres sacados de la ISO y la letra que se estrecha sola.
 
 El encargo:
 1. **Texturas HD.** Extraerlas de la ISO, ampliarlas en la máquina del jugador con un escalador de licencia libre (comparar uno

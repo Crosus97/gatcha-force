@@ -1064,12 +1064,21 @@ Mtexel con el borde, a x4, en el portátil (NVIDIA T600), con lectura y guardado
 | Modelo | Tiempo en el portátil | Error al volver al tamaño original (RMS, mediana / p95) | En el juego |
 |---|---|---|---|
 | `animevideov3` | 29 s | 6,4 / 14,4 | Borra el grano de madera y hormigón |
-| Real-CUGAN `models-se`, `-n 0` | 28 s la mitad; unos 56 s todo (estimado) | 6,9 / 17,1 | El mejor en caras, paneles, rótulos y libros. Inventa círculos y bordes en los cielos y motas en el grano |
+| Real-CUGAN `models-se`, `-n 0` | 28 s la mitad, con el programa oficial | 6,9 / 17,1 | El mejor en caras, paneles, rótulos y libros. Inventa círculos y bordes en los cielos y motas en el grano |
 | PBRify SPANV4 (ncnn de Python) | 31 s | 5,5 / 14,1 | Conserva el grano y los cielos; algo sucio en líneas dibujadas, como los ojos |
-| Mezcla de los dos últimos, con el color corregido | sin medir junta | 2,8 / 6,4 | La mejor de las probadas |
+| **Mezcla de los dos últimos, con el color corregido (elegida)** | **67 s** todo, con comprobación | 2,8 / 6,3 | La mejor de las probadas |
+| Solo PBRify, con el color corregido | 48 s todo, con comprobación | 2,1 / 5,1 | Opción del menú |
 
 - **El programa oficial de Real-CUGAN (2022) se cae** con carpetas (fallo de segmentación) y deja PNG vacíos o cortados. Las
-  mismas texturas, de una en una, salen bien. Causa sin averiguar. Integrar ncnn como biblioteca o comprobar cada fichero.
+  mismas texturas, de una en una, salen bien. Causa sin averiguar.
+- **Con la biblioteca ncnn, de una en una, no se cae.** Prototipo (`build/prototipos/texturas-hd/genera.py`, fuera de git): las 1484 en los dos modos,
+  sin repetir ninguna, y un repaso aparte de los 2968 ficheros da todos válidos. Por cada textura:
+  - la red tiene que acabar sin error, con el tamaño exacto y sin valores no finitos; si falla, se repite hasta 3 veces;
+  - se escribe en un temporal, se vuelve a leer del disco y se compara texel a texel;
+  - reducida, se tiene que parecer a la original (RMS de 16 o menos y color de 6 o menos);
+  - solo entonces toma su nombre definitivo. Si algo falla, el juego usa la textura original.
+- Real-CUGAN x4 con ncnn: borde reflejado de 19, más el lado que falte para ser par, y al resultado se le suma la entrada ampliada x4 sin
+  suavizar. PBRify solo tiene x4: a x2 se reduce el resultado.
 - **Regla automática.** Se mira, en bloques de 3x3 de los texels opacos, la diferencia de luminancia: *grano* es la fracción
   entre 4 y 48, y *borde*, la fracción de 48 o más.
   - Máscaras I4 e I8 (humo): original. Textos C4 e IA4: el escalador actual.
@@ -1079,7 +1088,7 @@ Mtexel con el borde, a x4, en el portátil (NVIDIA T600), con lectura y guardado
     RMS > 16 o desvío de color > 6, se queda el original (0 casos).
 - **Licencias y entrenamiento:**
   - Real-CUGAN: programa y pesos, MIT (https://github.com/nihui/realcugan-ncnn-vulkan, https://github.com/bilibili/ailab).
-    Entrenado con parches de anime de un conjunto privado: **origen dudoso**.
+    Entrenado con un millón de recortes de anime **que no publica ni dice de dónde salen**. Aceptado por el usuario el 28-12-2026.
   - Real-ESRGAN: programa MIT, modelos BSD-3-Clause (https://github.com/xinntao/Real-ESRGAN). `animevideov3` no documenta sus imágenes: misma duda.
   - `4x-PBRify_UpscalerSPANV4`: CC0-1.0 (https://github.com/Kim2091/PBRify_Remix). Su README dice que se entrenó solo con contenido CC0 de
     ambientCG, pero su ficha de https://openmodeldb.info añade el conjunto UltraSharpV2. Es la más clara, con esa contradicción por
@@ -1095,9 +1104,8 @@ Mtexel con el borde, a x4, en el portátil (NVIDIA T600), con lectura y guardado
   reparte, porque deriva del juego.
 - x2 en la Deck y x4 en pantallas grandes; BC7 con mipmaps. El escalador clásico, de reserva sin Vulkan.
 
-**Muestra para la Deck:** 148 texturas (1 de cada 10), los dos programas de Linux y `mide.sh`. En el portátil: Real-CUGAN 8,2 s a x2 y
-8,8 s a x4 (un lote de cuatro se cayó: 139 de 148); `animevideov3`, 21,4 s a x2 y 6,9 s a x4 (a x2 tarda más; sin explicar).
-Falta medir en la Deck. Los programas de Linux cargan sus bibliotecas en WSL.
+**Muestra para la Deck:** `build/texturas-hd/muestra-deck.tgz` (73 MB), con el prototipo, su propio Python y 148 texturas (1 de cada 10). En el portátil:
+mezcla 6,3 s y solo PBRify 4,0 s. En WSL funciona con el procesador (6 texturas por modo). Falta medir en la Deck.
 
 ## Miniaturas de los borgs (28-12-2026)
 
@@ -1117,7 +1125,7 @@ Sin implementar. Son 160, en C8, dentro de la entrada 2497: 103 de 128x96, 34 de
 - **Faltan piezas:** no se han colocado la del hombro de 501 ni las luces rojas de 539.
 - **Con el escalador de IA** la postura, el encuadre y los colores son los originales, y mejora sobre todo el contorno.
 
-**Propuesta:** usar el escalador de IA para las 160. Dibujarlas desde el modelo da más nitidez, pero exige retocar la postura de cada
+**Decidido por el usuario el 28-12-2026:** el escalador de IA para las 160. Dibujarlas desde el modelo da más nitidez, pero exige retocar la postura de cada
 una a mano (guardando solo ángulos, que no son datos del juego). Queda como mejora posterior.
 
 ## Textos del juego y traducción (#21; 28-12-2026)
@@ -1167,9 +1175,22 @@ disco en ASCII. Los códigos con parámetro pueden colar alguna letra suelta en 
 - **Calidad:** se entiende, pero hay fallos. Firefox: «G Red es tu pareja», «GRASH» por «G CRASH». OPUS `en-es`: se come «Gotcha Borg» en una frase.
   `tc-big`: «Una mano de combate de tipo Muerte Borg». Los tres dejan signos de apertura sin poner y calcan expresiones.
 
-**Propuesta:** Firefox Translations, por tamaño, tiempo y resultado parecido. Hace falta un glosario nuestro que proteja nombres, armas y
-los códigos de color, corregir los signos de apertura y partir las líneas de nuevo. Las pocas que no caben se resuelven bajando el
-interlineado. La traducción se genera en la máquina del jugador y no se reparte.
+**Decidido por el usuario el 28-12-2026:** Firefox Translations con glosario. La traducción se genera en la máquina del jugador y no se reparte.
+
+**Proceso probado** (`build/prototipos/traduccion/`, fuera de git) con las 207 descripciones y los 491 diálogos:
+1. **Nombres protegidos.** La lista se saca de la ISO, no del repositorio: borgs, tribus y personajes de las cadenas del DOL, y armas y movimientos de la
+   entrada 2852. Solo se añaden a mano «Gotcha Borg», «Gotcha Force» y «Death Force». Cada uno se cambia por un nombre inventado que el
+   traductor respeta, y se repone al final. De 560 apariciones se conservan todas; sin protección, 307. Otros marcadores probados (`[0]`, `<x0/>`) también valen, pero la
+   frase sale peor.
+2. **Glosario de palabras corrientes**, nuestro: por ejemplo, «partner» pasa a «teammate» antes de traducir, y así no sale «pareja».
+3. **Colores.** `8002` los marca: `FFFF` lo cierra. Hay 16 tramos, todos con nombres o botones; se añaden solos a la lista protegida.
+4. **Signos de apertura**, añadidos por frase: no queda ninguna exclamación ni pregunta sin abrir.
+5. **Líneas partidas de nuevo.** A 24 letras no cabe una descripción de las 207 (12 líneas). **Solución automática:** estrechar la letra solo en esa ficha, a pasos de un
+   2 %, hasta que quepa. Con un 4 % (25 letras) caben todas. Si algún día no bastara con un 20 %, abreviaturas del glosario y, en último
+   caso, el texto original. Maqueta: `build/traduccion/maqueta-descripciones.png`.
+
+**Fallos que quedan:** el género de los borgs femeninos («Battle Girl fue entrenado»), alguna palabra inventada («succionadorá») y calcos del inglés.
+No se corrigen frase a frase, porque eso sería escribir la traducción a mano.
 
 ## Release 0.0.3
 
