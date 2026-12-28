@@ -28,7 +28,7 @@ El diseño está en `docs/RUNTIME-NATIVO.md`. Está en desarrollo, en `runtime/`
 
 Para montar el entorno de desarrollo en otra máquina: `docs/ENTORNO.md`.
 
-**Estado actual: 0.1.0 (alfa).** Es la primera versión con el runtime nativo. Las 0.0.x iban sobre
+**Estado actual: 0.1.1 (alfa).** Lleva el runtime nativo, que llegó con la 0.1.0. Las 0.0.x iban sobre
 [ModernGekko](https://github.com/ExpansionPak/ModernGekko), que reutiliza el núcleo de Dolphin; ahora
 solo sirve de referencia para las pruebas y no va en la release.
 

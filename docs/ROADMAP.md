@@ -233,15 +233,17 @@ parte de M2. Se ha jugado un combate del modo historia en el PC.
 `packaging/notas/0.1.0.md`. Probada en la Deck: `prepare` en unos 12 minutos, sin cierres, sonido bien y partida cargada. Baja a
 30-40 FPS en combates cargados. Falta guardar.
 
-**Para la 0.1.1 (sin publicar):** shaders en paralelo con el icono «Preparando gráficos» (17.31) y un runtime un 6 % más
-barato en combate (17.32, medido en WSL). Ninguna de las dos cosas está medida en la Deck.
+**0.1.1 (alfa), preparada y sin publicar:** shaders en paralelo con el icono «Preparando gráficos» (17.31), runtime más
+barato (17.32) y traductor con menos entradas y matrices SSE2 (17.33). En la Deck, la demo baja de 11,96 a 8,21 ms por
+fotograma y `prepare` tarda 7 min 29 s; en una sesión jugada no hay bajadas sostenidas. Notas en
+`packaging/notas/0.1.1.md`. **Después:** textos (#3) y menú.
 
 **Hecho el 27-12-2026:**
 
 | Qué | Estado |
 |---|---|
 | Fotograma por trozos | Dibuja lo mismo que entero (17.25). `--espera-activa auto` por defecto en Linux |
-| Tarjeta de memoria | Ranura A, un `.gci` por partida (17.26). Guarda y carga en Windows; en Linux (WSL) guarda. Importa `.gci` y `.raw` (17.30), y carga una partida de ModernGekko. **Sin probar:** en la Deck |
+| Tarjeta de memoria | Ranura A, un `.gci` por partida (17.26). Guarda y carga en Windows; en Linux (WSL) guarda. Importa `.gci` y `.raw` (17.30), y carga una partida de ModernGekko. En la Deck guarda (28-12-2026); falta volver a cargar esa partida |
 | Reloj del juego | Desbordaba a los 455 s. Corregido |
 | Sonido mono y fecha de las partidas | Corregidos. La SRAM se guarda en `sram.bin` |
 | Coma flotante por parejas | SSE2 en línea y FPRF aplazado, igual bit a bit (17.29) |

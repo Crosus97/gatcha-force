@@ -2051,6 +2051,27 @@ en la RAM (orden y valor), datos de la FIFO y contactos con el runtime. Módulo 
 - La reserva se compara compilada con `-O0`: con `-O1` y el diario de escrituras, clang agota la memoria.
 - Entradas inesperadas: 8 direcciones, una vez cada una, las mismas en las tres pruebas.
 
+**Medidas**, 0.1.0 contra el paquete 0.1.1 (shaders en paralelo, 17.32 y esta sección). Deck enchufada, en modo
+escritorio, pasadas alternadas; trabajo del hilo del juego por lectura del mando:
+
+| | 0.1.0 | 0.1.1 |
+|---|---|---|
+| Deck, demo: media | 11,96 ms (12,08, 11,95 y 11,86) | 8,21 ms (7,99, 8,22 y 8,43) |
+| Deck, demo: p95 | 13,3 a 13,8 ms | 9,3 a 10,4 ms |
+| Deck, combate del guion: media | 8,63 ms (8,68 y 8,58) | 7,85 ms (7,83 y 7,87) |
+| Deck, `prepare` | unos 12 min | 7 min 29 s |
+| Módulo del juego | unos 70 MB | 112 MB |
+
+**Sesión jugada en la Deck** (modo juego, 294 s, dos combates; registro por segundo): el trabajo del juego no pasa de
+10,7 ms de media en ningún segundo (en la sesión de la 0.1.0, 17-20 ms en el combate cargado; no es el mismo combate).
+8 segundos por debajo de 55 FPS, ninguno seguido de otro: 7 por shaders nuevos y uno por el propio juego; el peor
+fotograma, 282 ms. 0 cortes de sonido, y la partida se guarda. Entradas inesperadas: las mismas 8.
+
+- El combate del guion no es comparable del todo: con la 0.1.1 la carga es tan baja que la espera activa automática no
+  salta y el procesador va a unos 2,3 GHz, no a 3,5.
+- `prepare` en la Deck: nunca menos de 6,1 GB de memoria libre. En el portátil (WSL), 3 min 20 s.
+- Windows (clang-cl), demo, una pasada: 6,85 y 4,62 ms. «Antes» es el ejecutable anterior a esta sección.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |
