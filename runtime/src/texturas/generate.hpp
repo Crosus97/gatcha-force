@@ -19,7 +19,7 @@ struct Options {
   Model model = Model::Mix;
   unsigned scale = 4;            // 2 o 4
   unsigned threads = 0;          // 0: los del equipo
-  int gpu = -2;                  // -2: la mejor; -1: procesador (solo pruebas)
+  int gpu = -1;                  // -1: la mejor
   size_t limit = 0;              // 0: todas (pruebas)
   bool keep_raw = false;         // guarda además .rgba x4 sin comprimir (pruebas)
 };

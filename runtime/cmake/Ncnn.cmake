@@ -13,7 +13,7 @@ foreach (_o NCNN_OPENMP NCNN_INSTALL_SDK NCNN_C_API NCNN_PIXEL NCNN_PIXEL_ROTATE
          NCNN_SHARED_LIB NCNN_AVX NCNN_FMA NCNN_F16C NCNN_AVX2 NCNN_AVX512 NCNN_XOP)
   set(${_o} OFF CACHE BOOL "" FORCE)
 endforeach ()
-set(_keep AbsVal BinaryOp Clip Concat Convolution Crop Deconvolution Flatten Gemm HardSwish InnerProduct Input Interp Mish Packing Padding
+set(_keep AbsVal BinaryOp Clip Concat Convolution Crop Deconvolution Flatten HardSwish InnerProduct Input Interp Mish Packing Padding
   PixelShuffle Pooling ReLU Reshape Sigmoid Split Swish UnaryOp Cast Noop)
 FetchContent_MakeAvailable(ncnn)  # solo descarga: SOURCE_SUBDIR no existe
 file(STRINGS "${ncnn_SOURCE_DIR}/src/CMakeLists.txt" _layers REGEX "^ncnn_add_layer\\(")

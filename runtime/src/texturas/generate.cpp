@@ -62,9 +62,8 @@ class Network {
 public:
   bool load(const fs::path& models, const char* name, int gpu, bool cugan, std::string& error) {
     cugan_ = cugan;
-    net_.opt.use_vulkan_compute = gpu >= 0;
-    if (gpu >= 0)
-      net_.set_vulkan_device(gpu);
+    net_.opt.use_vulkan_compute = true;
+    net_.set_vulkan_device(gpu);
     std::vector<uint8_t> param;
     // De memoria: así valen las rutas con tildes en Windows.
     if (!read_file(models / (std::string(name) + ".param"), param) || !read_file(models / (std::string(name) + ".bin"), weights_)) {
@@ -417,14 +416,13 @@ Status generate(const std::vector<Texture>& textures, uint64_t disc_id, const Op
 
   GpuInstance instance;
   int gpu = options.gpu;
-  if (gpu == -2)
-    gpu = ncnn::get_gpu_count() > 0 ? ncnn::get_default_gpu_index() : -3;
-  if (gpu < -1 || gpu >= ncnn::get_gpu_count() || (options.gpu == -2 && ncnn::get_gpu_info(gpu).type() == 3)) {  // 3: por software
+  if (gpu < 0 && ncnn::get_gpu_count() > 0)
+    gpu = ncnn::get_default_gpu_index();
+  if (gpu < 0 || gpu >= ncnn::get_gpu_count() || (options.gpu < 0 && ncnn::get_gpu_info(gpu).type() == 3)) {  // 3: por software
     error = "no hay una tarjeta gráfica con Vulkan";
     return Status::NoGpu;
   }
-  if (gpu >= 0)
-    std::printf("gráfica: %s\n", ncnn::get_gpu_info(gpu).device_name());
+  std::printf("gráfica: %s\n", ncnn::get_gpu_info(gpu).device_name());
 
   Network pbrify;
   auto cugan = std::make_unique<Network>();
