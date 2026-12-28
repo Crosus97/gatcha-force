@@ -124,3 +124,8 @@ La conversión de PBRify se repite con `tools/texturas-hd/convierte_pbrify.py` y
   generación falla, el juego queda instalado igual. Ya instalado, se generan desde el menú del juego: RecompLauncher no admite botones propios.
 - **Suelto:** `gatcha-force --texturas-hd --iso <iso> --data <dir>`.
 - **Probado en Windows** con el mando virtual: generar entero, cambiar de modelo, cancelar, seguir y cerrar la ventana a mitad.
+- **Release de prueba en Linux** (`make release`, sin publicar): `gatcha-texturas` ocupa 8,8 MB y los modelos, 3,7. En WSL, sin gráfica: `--prepare
+  --texturas-hd` deja el juego listo y dice por qué no hay texturas (código 0); suelto, sale con 1. En la Deck, `gatcha-force --texturas-hd` las
+  genera (x2 automático, 195 MB) y las deja puestas en los ajustes.
+- **Falta probar:** el menú en la Deck, y la casilla y los ajustes dentro de RecompLauncher (necesitan una release).
+- **Para la release (fase 6):** la licencia de glslang, que va dentro de ncnn, y actualizar `THIRD-PARTY.md`.
