@@ -81,12 +81,12 @@ desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de t
       Real-CUGAN para lo dibujado y PBRify SPANV4 para cielos y grano, generadas una vez y guardadas, con exportar e importar.
 - [x] Texturas: decidida la mezcla (Real-CUGAN y PBRify SPANV4), con «Solo PBRify» en el menú. Probado con la biblioteca ncnn, de una en una y
       comprobando cada salida: 1484 de 1484. Licencias y entrenamiento en `packaging/THIRD-PARTY.md`.
-- [ ] Texturas: medir en la Deck (`build/texturas-hd/muestra-deck.tgz`, a `~/gatcha-force-dev`); después, plan de implementación, con el
-      compresor BC7. El ajuste del menú entra con la implementación.
+- [x] Texturas: medidas en la Deck (unos 2 min la mezcla, sin comprimir) y elegido el compresor (bc7enc).
+- [ ] Texturas: **que el usuario apruebe el plan** (`docs/TEXTURAS-HD.md`, 6 fases). El ajuste del menú entra en la fase 4.
 - [x] Miniaturas: comparados cuatro borgs. La postura original no sale de ninguna animación probada. Decidido: escalador de IA en las 160. Rehacerlas desde el
       modelo 3D queda para más adelante.
 - [x] Traducción: cuadros medidos y tres modelos probados. Decidido: Firefox Translations con glosario.
-      Probado el proceso completo, con los nombres sacados de la ISO y la letra que se estrecha sola.
+      Probado el proceso completo, con los nombres y el género sacados de la ISO y la letra que se estrecha sola.
 
 El encargo:
 1. **Texturas HD.** Extraerlas de la ISO, ampliarlas en la máquina del jugador con un escalador de licencia libre (comparar uno
@@ -118,12 +118,11 @@ sale cada shader (#12; en la sesión de la 0.1.1, la peor de 0,28 s) y las líne
 hilos. `lib/ModernGekko` sale modificado: es su parche.
 
 **Restos de pruebas en la Deck:**
-- `~/gatcha-force-012/` y su acceso de Steam: **borrarlos en cuanto la Deck responda** (autorizado el 28-12-2026; estaba apagada).
-  Su partida ya está en la instalación.
+- `~/gatcha-force-012/` y su acceso de Steam: borrados el 28-12-2026. Su partida era idéntica a la de la instalación.
 - el acceso de Steam «Gatcha Force 0.1.1 (prueba).sh» y `~/gatcha-force-perfil/` (1,2 GB): preguntar antes.
 
 Las copias de seguridad de `~/gatcha-force-copias/` se quedan: `20261227-193142-antes-de-0.1.0`,
-`20261228-035057-accesos-steam` y `20261228-151331-accesos-steam` (listas de accesos de Steam),
+`20261228-035057-accesos-steam`, `20261228-151331-accesos-steam` y `20261228-181308-accesos-steam` (listas de accesos de Steam),
 `20261228-152721-antes-de-partida-0.1.2` (la de las 04:58, y la de la prueba, de las 15:25) y `20261228-040009-antes-de-partida-0355` (la partida del
 27-12 a las 20:59).
 

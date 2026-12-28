@@ -49,6 +49,7 @@ Amplían las texturas en la máquina del jugador, a partir de su disco. La relea
 | Componente | Uso | Licencia | Código fuente |
 |---|---|---|---|
 | ncnn | Ejecuta los modelos con Vulkan | BSD-3-Clause | https://github.com/Tencent/ncnn |
+| bc7enc (richgel999/bc7enc_rdo) | Comprime las texturas generadas | MIT o dominio público | https://github.com/richgel999/bc7enc_rdo |
 | Real-CUGAN, modelo `models-se/up4x-no-denoise` | Lo dibujado: caras, paneles, rótulos | MIT, (c) 2022 bilibili | https://github.com/bilibili/ailab/tree/main/Real-CUGAN; pesos para ncnn, de https://github.com/nihui/realcugan-ncnn-vulkan (MIT, (c) 2019 nihui) |
 | 4x-PBRify_UpscalerSPANV4 | Cielos y superficies con grano, o todo si el jugador lo elige | CC0-1.0 | https://github.com/Kim2091/PBRify_Remix (`Extras/Old_Models`), convertido a ncnn |
 

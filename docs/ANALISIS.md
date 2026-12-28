@@ -1105,7 +1105,8 @@ Mtexel con el borde, a x4, en el portátil (NVIDIA T600), con lectura y guardado
 - x2 en la Deck y x4 en pantallas grandes; BC7 con mipmaps. El escalador clásico, de reserva sin Vulkan.
 
 **Muestra para la Deck:** `build/texturas-hd/muestra-deck.tgz` (73 MB), con el prototipo, su propio Python y 148 texturas (1 de cada 10). En el portátil:
-mezcla 6,3 s y solo PBRify 4,0 s. En WSL funciona con el procesador (6 texturas por modo). Falta medir en la Deck.
+mezcla 6,3 s y solo PBRify 4,0 s. **En la Deck, 12,2 y 11,8 s la mezcla, y 6,5 y 6,3 s solo PBRify**; todas las salidas, válidas. Compresor BC7 y
+plan: `docs/TEXTURAS-HD.md`.
 
 ## Miniaturas de los borgs (28-12-2026)
 
@@ -1189,7 +1190,14 @@ disco en ASCII. Los códigos con parámetro pueden colar alguna letra suelta en 
    2 %, hasta que quepa. Con un 4 % (25 letras) caben todas. Si algún día no bastara con un 20 %, abreviaturas del glosario y, en último
    caso, el texto original. Maqueta: `build/traduccion/maqueta-descripciones.png`.
 
-**Fallos que quedan:** el género de los borgs femeninos («Battle Girl fue entrenado»), alguna palabra inventada («succionadorá») y calcos del inglés.
+6. **Género, automático.** El nombre inventado es de mujer o de hombre, y el traductor concuerda solo («Battle Girl fue entrenada»). Sale de:
+   - **la ISO:** los pronombres de cada descripción (27 con «she/her», 134 con «he/his», 46 sin nada) y de los diálogos («that girl named Orochi»);
+   - **el glosario:** las palabras GIRL, WITCH, NURSE, VALKRIE y HONEY, y los personajes Mana y Usagi, que la ISO no aclara (fuentes:
+     https://www.tvtropes.org/pmwiki/pmwiki.php/VideoGame/GotchaForce y https://strategywiki.org/wiki/Gotcha_Force/Characters).
+   - Sin nombre en la frase, se añade «female» al sustantivo y se quita «femenina» del resultado. Los plurales llevan un nombre plural.
+   - Resultado, leídas las 27: el sujeto concuerda en 26. Falla la 118 («Un robot Gotcha Borg creado… Está equipada»). Los 560 nombres se siguen conservando.
+
+**Fallos que quedan:** alguna concordancia suelta, el masculino por defecto en las 46 sin pronombres y calcos del inglés.
 No se corrigen frase a frase, porque eso sería escribir la traducción a mano.
 
 ## Release 0.0.3
