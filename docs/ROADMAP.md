@@ -74,9 +74,15 @@ runtime nativo (17.30).
    la fuente moderna.
 3. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
 
-**Bloque pedido por el usuario el 28-12-2026: investigar y proponer, sin implementar.** Va antes que la fase 3 del menú. Solo
-está hecho el paso común, abrir los ficheros del disco (`tools/afs.py`; `docs/ANALISIS.md`, «Paquetes y compresión de
-afs_data.afs»). Todo se genera desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de terceros.
+**Bloque pedido por el usuario el 28-12-2026: investigar y proponer, sin implementar.** Va antes que la fase 3 del menú. Todo se genera
+desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de terceros. Resultados del 28-12-2026 en
+`docs/ANALISIS.md` («Texturas: inventario y ampliación», «Miniaturas de los borgs» y «Textos del juego y traducción»):
+- [x] Texturas: inventario (2421), escalador clásico comparado en el juego, tamaños y tiempo en el PC.
+- [ ] Texturas: escalador de IA, compresor BC7 y tiempos en la Deck.
+- [ ] Miniaturas: contadas; falta saber cómo se colocaron y compararlas con el modelo dibujado.
+- [ ] Traducción: textos localizados y decodificados (unas 11.000 palabras); falta medir los cuadros y probar un traductor.
+
+El encargo:
 1. **Texturas HD.** Extraerlas de la ISO, ampliarlas en la máquina del jugador con un escalador de licencia libre (comparar uno
    clásico y uno de IA que funcione en la Deck por Vulkan) y guardarlas como pack en formato Dolphin que cargue aurora.
    Decir cuántas hay, cuánto tardaría en la Deck y en el PC y cuánto ocuparía. Capturas antes/después de escenarios y robots,

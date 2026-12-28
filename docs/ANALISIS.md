@@ -989,8 +989,8 @@ comprimidas `STIH` miden justo lo que dice su cabecera. Dos versiones del descom
 
 | Primeros bytes | Piezas | Únicas | Qué es |
 |---|---|---|---|
-| `00000100` | 2392 | 2252 | Sin confirmar. Parece un modelo: tabla de jerarquía y, desde 0x100, números en coma flotante |
-| `0020af30` | 1282 | 860 | TPL, el contenedor de texturas del SDK. Cuántas imágenes lleva cada uno: sin contar |
+| `00000100` | 2392 | 2252 | Modelo: tabla de jerarquía y, desde 0x100, un archivo HSD completo. Las 2392 se leen así |
+| `0020af30` | 1282 | 860 | TPL, el contenedor de texturas del SDK. Inventario más abajo |
 | cabecera HSD | 531 | 423 | Archivos HSD |
 | `00000040` | 293 | 105 | Sin confirmar. Tabla de punteros; ¿animaciones? |
 | `STIH` | 177 | 50 | Sin averiguar |
@@ -999,6 +999,98 @@ Los paquetes de 14 piezas (209, desde el 485) llevan juntos parámetros, una pie
 TPL. Tienen aspecto de ser un borg cada uno; sin confirmar.
 
 La detección de HSD es por la forma de la cabecera (tamaños coherentes), así que su número puede variar.
+
+## Texturas: inventario y ampliación (28-12-2026)
+
+Investigación, sin implementar. Inventario: `tools/texturas.py ISO` (solo cuenta; no escribe datos del juego).
+
+**2421 texturas únicas, 57,6 millones de texels.** Únicas por formato, tamaño, datos y paleta usada:
+
+| Dónde | Texturas | Mtexel | Qué son |
+|---|---|---|---|
+| Modelos (`00000100`) | 874 | 18,8 | Casi todas CMPR: tornillos, caras, paneles y brillos de los borgs |
+| Escenarios (entradas 443-481) | 259 | 6,4 | Suelos, cielos, objetos, plantas |
+| Otras de escenas 3D | 61 | 2,8 | Menú principal, cajas, efectos |
+| Ilustraciones | 160 | 8,8 | Personajes, retratos, fondos |
+| Miniaturas de borgs (entrada 2497) | 161 | 1,9 | 160 borgs y una hoja de 400x400 |
+| Textos (C4 e IA4) | 906 | 18,9 | De ellas, 828 son nombres de borg de 448x64 y 224x32. Ya las cubre el escalador (17.34) |
+
+**Cobertura.** Con una compilación temporal que activa el volcado de aurora (`allowTextureDumps`), tres demos
+(semillas 0x1234, 0x2222 y 0x3333) dibujaron 107, 95 y 102 texturas: todas están en el inventario menos una, nuestra fuente
+del sistema. No se ha recorrido el juego entero. Un pack que pinta de magenta todo el inventario confirma qué lleva
+textura: el escenario entero y parte de los borgs; el resto de los borgs son piezas de color liso, sin nada que ampliar.
+
+**El pack funciona sin tocar aurora:** `load_replacement_directory` con PNG llamados como en Dolphin. Con pack, aurora usa
+mipmaps aunque la textura original no los tenga (`get_descriptor` en `lib/gfx/texture.cpp`), y solo 49 de las 2421 los
+tienen: el pack debería llevarlos, para que el detalle nuevo no parpadee a lo lejos.
+
+**Escalador clásico** (el de 17.34, x4, sobre todo el inventario; en las que se repiten, borde rellenado con el lado opuesto):
+- Tiempo: 4,57 s a x4 y 2,33 s a x2, en un hilo, sin leer ni guardar ficheros (WSL, i7-12800H). En la Deck, sin medir.
+- Bien: caras y paneles de borgs, rótulos, libros, tejas, madera, hojas.
+- Mal: nubes, hormigón y máscaras de humo salen a manchas con borde, y el degradado de las miniaturas de borgs, a parches.
+- Transparencias y costuras: ningún fallo en las capturas hechas. No es una revisión de las 2421.
+
+**Tamaño a x4, sin los textos** (38,7 Mtexel):
+
+| | Disco | Por combate |
+|---|---|---|
+| PNG, compresión mínima (medido) | 453 MB | 107-119 MB de memoria gráfica (RGBA8) |
+| BC7, 1 byte por texel (calculado) | 590 MB; 790 con mipmaps | 27-30 MB; 36-40 con mipmaps |
+
+A x2, la cuarta parte. aurora lee BC7 en DDS. Falta elegir compresor BC7 y medirlo.
+
+**Escalador de IA: sin probar.** Candidatos con Vulkan (ncnn) y versión para Linux y Windows: Real-ESRGAN (código y modelos en
+un repositorio BSD-3-Clause) y Real-CUGAN (MIT). upscayl-ncnn es AGPL-3.0. Falta descargarlos, comparar la calidad y medir
+el tiempo en el PC y en la Deck.
+
+**Propuesta:** un paso opcional que genere el pack en la máquina del jugador, con el clásico para lo dibujado (borgs,
+rótulos, objetos) y uno suave para lo orgánico (cielos, suelos, humo), con mipmaps y BC7. La IA solo si gana con claridad
+al clásico en lo orgánico y en las ilustraciones.
+
+## Miniaturas de los borgs (28-12-2026)
+
+Sin implementar. Son 160, en C8, dentro de la entrada 2497: 103 de 128x96, 34 de 72x96, 21 de 96x128 y 2 de 96x72.
+- Las 160 tienen transparencia parcial. En 55 el dibujo llega al borde de la imagen: están recortadas, así que un
+  dibujo nuevo tendría que respetar ese encuadre.
+- Con el escalador clásico mejoran los contornos y empeora el sombreado.
+- El modelo de cada borg es un HSD normal (arriba), así que se puede dibujar con el código del juego.
+- **Sin averiguar:** qué miniatura es de cada borg, con qué postura, cámara y luz se hicieron, y si alguna lleva efectos que
+  no están en el modelo. La comparación con el modelo dibujado está sin hacer.
+
+## Textos del juego y traducción (#21; 28-12-2026)
+
+Solo investigación.
+
+**Formato** (pieza 0 de las entradas 2851-2856): un puntero a la lista de secciones, el número de letras y la tabla de
+caracteres (Shift-JIS de ancho completo). Cada sección es una lista de punteros a mensajes. Un mensaje son tres enteros
+de 16 bits (letras, líneas y anchura; deducido de los valores) y después códigos de 16 bits:
+- el índice de la letra en la tabla; `FFFE`, espacio; `1000`, salto de línea; `1001`, fin;
+- `8000`, `8002` y `8003`, órdenes con un parámetro. `8002` rodea nombres destacados; parece el color, sin confirmar.
+
+| Entrada | Qué hay | Mensajes | Palabras | Línea más larga |
+|---|---|---|---|---|
+| 2851 (y 2853, repetida) | Tarjeta de memoria e intercambio | 61 | 567 | 45 |
+| 2852 | Descripciones de los borgs | 207 | 5705 | 24 |
+| 2852 | Nombres de armas y movimientos | 1030 (366 distintos) | 1162 | 23 |
+| 2854 | Diálogos de la historia | 491 | 3406 | 41 |
+| 2855 | Explicaciones de la historia | 32 | 237 | 40 |
+
+Unas 11.000 palabras. Además, en el DOL hay 287 cadenas de ancho completo (nombres de borg y similares) y los avisos del
+disco en ASCII. Los códigos con parámetro pueden colar alguna letra suelta en el recuento.
+
+- **Caben más letras, no líneas más largas sin más:** los mensajes van por puntero, así que pueden crecer si se reubican. La
+  anchura del cuadro no se ha medido; los diálogos llegan a 41 letras por línea y 3 líneas.
+- **Tildes y ñ:** no están en ninguna tabla. La hoja de los diálogos tiene 100 celdas y 90 letras. Hacen falta 16
+  (áéíóúüñ, sus mayúsculas, ¡ y ¿): hay que sustituir símbolos o agrandar la hoja.
+- **Rótulos que son imágenes:** los menús, el HUD, los títulos y los nombres de borg (dos tamaños cada uno). Hay que redibujarlos
+  con la tipografía moderna.
+- **Traductor sin conexión:** los modelos de Firefox Translations (MPL-2.0, para CPU) y OPUS-MT `tc-big-en-es` (CC-BY-4.0).
+  Sin probar: ni la calidad con estos textos ni el tamaño del modelo inglés-español.
+  Fuentes: https://github.com/mozilla/firefox-translations-models y
+  https://huggingface.co/Helsinki-NLP/opus-mt-tc-big-en-es
+
+**Dificultad principal:** las descripciones van a 24 letras por línea con hasta 11 líneas, y el español suele ocupar más.
+Hay que partir las líneas de nuevo y puede que reducir la letra.
 
 ## Release 0.0.3
 
