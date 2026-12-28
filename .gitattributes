@@ -2,3 +2,5 @@
 # LF en todo lo de texto, salvo los scripts de PowerShell.
 * text=auto eol=lf
 *.ps1 text eol=crlf
+# Sus huellas van en el manifiesto de las texturas: los mismos bytes en Windows y en Linux.
+runtime/modelos/* -text
