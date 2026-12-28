@@ -77,8 +77,9 @@ runtime nativo (17.30).
 **Bloque pedido por el usuario el 28-12-2026: investigar y proponer, sin implementar.** Va antes que la fase 3 del menú. Todo se genera
 desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de terceros. Resultados del 28-12-2026 en
 `docs/ANALISIS.md` («Texturas: inventario y ampliación», «Miniaturas de los borgs» y «Textos del juego y traducción»):
-- [x] Texturas: inventario (2421), escalador clásico comparado en el juego, tamaños y tiempo en el PC.
-- [ ] Texturas: escalador de IA, compresor BC7 y tiempos en la Deck.
+- [x] Texturas: inventario (2421), escalador clásico y de IA comparados en el juego, tamaños y tiempo en el PC. Propuesta: Real-ESRGAN
+      `animevideov3`, 29 s en el portátil.
+- [ ] Texturas: tiempos en la Deck, compresor BC7 y origen de las imágenes con que se entrenó el modelo.
 - [ ] Miniaturas: contadas; falta saber cómo se colocaron y compararlas con el modelo dibujado.
 - [ ] Traducción: textos localizados y decodificados (unas 11.000 palabras); falta medir los cuadros y probar un traductor.
 

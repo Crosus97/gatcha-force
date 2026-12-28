@@ -1039,13 +1039,29 @@ tienen: el pack debería llevarlos, para que el detalle nuevo no parpadee a lo l
 
 A x2, la cuarta parte. aurora lee BC7 en DDS. Falta elegir compresor BC7 y medirlo.
 
-**Escalador de IA: sin probar.** Candidatos con Vulkan (ncnn) y versión para Linux y Windows: Real-ESRGAN (código y modelos en
-un repositorio BSD-3-Clause) y Real-CUGAN (MIT). upscayl-ncnn es AGPL-3.0. Falta descargarlos, comparar la calidad y medir
-el tiempo en el PC y en la Deck.
+**Escaladores de IA** (ncnn con Vulkan, binarios oficiales de Windows; también los hay para Linux). Muestra de 35 texturas, 2,1
+Mtexel con el borde, a x4, en el portátil (NVIDIA T600), con lectura y guardado de PNG:
 
-**Propuesta:** un paso opcional que genere el pack en la máquina del jugador, con el clásico para lo dibujado (borgs,
-rótulos, objetos) y uno suave para lo orgánico (cielos, suelos, humo), con mipmaps y BC7. La IA solo si gana con claridad
-al clásico en lo orgánico y en las ilustraciones.
+| Modelo | Tiempo | Resultado |
+|---|---|---|
+| Real-ESRGAN `realesr-animevideov3` | 4,0 s | Línea limpia en caras, paneles, retratos y miniaturas; nubes suaves. Borra el grano de hormigón y yeso |
+| Real-CUGAN `models-se` | 4,9 s | Parecido; deja puntos claros en el hormigón |
+| Real-ESRGAN `x4plus-anime` | 12,4 s | Líneas más duras; alisa del todo el hormigón |
+| Real-ESRGAN `x4plus` | 35,8 s | El mejor en hormigón y suelos |
+
+- **Todo el inventario con `animevideov3`: 29 s** (1484 texturas, sin textos ni máscaras I4 e I8). En PNG con compresión
+  mínima, 1061 MB. En la Deck, sin medir.
+- En el juego (semillas 0x1234 y 0x2222): mejor que el clásico en cielos, libros, tejas y borgs, sin costuras a la vista.
+- Las máscaras de humo salen mal con todos: se quedan como están.
+- Licencias: el programa Real-ESRGAN-ncnn-vulkan es MIT; los modelos salen de xinntao/Real-ESRGAN (BSD-3-Clause); Real-CUGAN es
+  MIT. upscayl-ncnn es AGPL-3.0. Sin comprobar: con qué imágenes se entrenaron, que importa para la regla de `CLAUDE.md`.
+- Huellas SHA-256 de lo probado: `realesrgan-ncnn-vulkan-20220424-windows.zip`
+  `abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d`; `realcugan-ncnn-vulkan-20220728-windows.zip`
+  `c6e08d46c11704b1e3a1ada9ddd591cb5005f52f132136c8633ba25def400e01`.
+
+**Propuesta:** un paso opcional que genere el pack en la máquina del jugador con `animevideov3`, y `x4plus` solo para suelos y
+paredes con grano (o dejarlos como están). Máscaras y textos, fuera. Con mipmaps y BC7. A x2 en la Deck y x4 en
+pantallas grandes. El clásico queda de reserva para equipos sin Vulkan.
 
 ## Miniaturas de los borgs (28-12-2026)
 
