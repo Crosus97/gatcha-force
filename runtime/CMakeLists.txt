@@ -66,6 +66,22 @@ target_link_libraries(gatcha_disc PUBLIC aurora::dvd)
 add_executable(gatcha-dol tools/gatcha_dol.cpp)
 target_link_libraries(gatcha-dol PRIVATE gatcha_disc)
 
+# --- Texturas HD (docs/TEXTURAS-HD.md) ------------------------------------------------------
+# gatcha-texturas: las saca del disco del jugador. Programa aparte: un fallo suyo no cierra el juego.
+find_package(Threads REQUIRED)
+add_library(gatcha_hd STATIC src/texturas/extract.cpp)
+target_link_libraries(gatcha_hd PUBLIC gatcha_disc PRIVATE xxHash::xxhash Threads::Threads)
+add_executable(gatcha-texturas tools/gatcha_texturas.cpp)
+target_link_libraries(gatcha-texturas PRIVATE gatcha_hd)
+foreach (_t gatcha_hd gatcha-texturas)
+  if (MSVC)
+    target_compile_options(${_t} PRIVATE /W4 /utf-8)
+    target_compile_definitions(${_t} PRIVATE _CRT_SECURE_NO_WARNINGS)
+  else ()
+    target_compile_options(${_t} PRIVATE -Wall -Wextra)
+  endif ()
+endforeach ()
+
 # --- Módulo GG4E08 (solo con -DGATCHA_ISO=<imagen del disco del jugador>) ------------------
 # 1. DolRecomp con los parches de patches/DolRecomp/ (cmake/DolRecompPatched.cmake).
 # 2. gatcha-dol saca main.dol del disco; DolRecomp lo traduce a C con los puntos de entrada.
@@ -206,3 +222,4 @@ endif ()
 include("${GATCHA_AURORA_SRC}/cmake/AuroraCopyRuntimeDLLs.cmake")
 aurora_copy_runtime_dlls(gatcha-runtime)
 aurora_copy_runtime_dlls(gatcha-dol)
+aurora_copy_runtime_dlls(gatcha-texturas)
