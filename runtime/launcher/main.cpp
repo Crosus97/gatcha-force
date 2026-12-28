@@ -3,12 +3,16 @@
 //
 //   gatcha-force --prepare --game=<iso> --data <dir>    genera el módulo del juego en <dir>/build
 //   gatcha-force [--iso <iso>] --data <dir> [args...]   juega; args van a gatcha-runtime
+//   gatcha-force --texturas-hd --iso <iso> --data <dir>  genera las texturas HD en <dir>/texturas-hd (docs/TEXTURAS-HD.md);
+//                       con --prepare, después de preparar el juego
 //   gatcha-force --importar <.gci o .raw> --data <dir>  juega con esa partida de Dolphin (la copia)
 //
 // La release trae compilado el runtime (bin/gatcha-runtime), sin nada del juego. prepare saca main.dol
 // de la ISO del jugador, lo traduce a C con DolRecomp y lo compila con el clang recortado de la
 // release. El resto del disco se lee de la ISO al jugar. "progress <0-1> <texto>" y "wrong-input" son
 // las líneas que entiende RecompLauncher.
+#include "settings.hpp"
+
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -194,7 +198,7 @@ std::string arg(const std::string& a) { return " " + escape(shell_quote(a), "$")
 std::string ninja_path(const std::string& s) { return escape(s, "$ :"); }
 
 struct Options {
-  bool prepare = false;
+  bool prepare = false, textures = false;
   fs::path game, data;
   std::vector<std::string> rest;
 };
@@ -212,6 +216,8 @@ Options parse(int argc, char** argv) {
     };
     if (a == "--prepare")
       o.prepare = true;
+    else if (a == "--texturas-hd")
+      o.textures = true;
     else if (auto v = value("--game"))
       o.game = *v;
     else if (auto w = value("--iso"))
@@ -228,6 +234,63 @@ Options parse(int argc, char** argv) {
     fail("Falta --data <carpeta>.");
   o.data = fs::absolute(o.data);
   return o;
+}
+
+// Altura de la pantalla más grande conectada, o 0 si no se sabe.
+int screen_height() {
+  int best = 0;
+  std::error_code ec;
+  for (fs::directory_iterator it("/sys/class/drm", ec), end; !ec && it != end; it.increment(ec)) {
+    std::ifstream f(it->path() / "modes");  // vacío si no hay nada conectado; el primero es el preferido
+    int w = 0, h = 0;
+    if (std::string mode; std::getline(f, mode) && std::sscanf(mode.c_str(), "%dx%d", &w, &h) == 2)
+      best = std::max(best, std::min(w, h));  // la de la Deck se anuncia girada, 800x1280
+  }
+  return best;
+}
+
+// Genera las texturas HD con lo que digan los ajustes y las deja puestas. Escribe el progreso entre `from` y 1.
+// Devuelve el motivo si no se puede.
+std::string make_textures(const Options& o, const fs::path& iso, double from) {
+  const fs::path file = o.data / "config" / "ajustes.ini";
+  std::vector<std::string> notices;
+  const gatcha::Settings s = gatcha::load_settings(file, notices);
+  const unsigned scale = s.hd_scale ? s.hd_scale : screen_height() > 1080 ? 4 : 2;
+  progress(from, "Generando las texturas HD");
+  Tail tail;
+  const int code = run({part("bin/gatcha-texturas"), "genera", iso.string(), (o.data / "texturas-hd").string(), "--modelo",
+                        s.hd_pbrify ? "pbrify" : "mezcla", "--escala", std::to_string(scale)},
+                       [&](const std::string& l) {
+                         unsigned n = 0, total = 0;
+                         if (std::sscanf(l.c_str(), "progreso %u %u", &n, &total) == 2 && total)
+                           progress(from + (0.999 - from) * n / total,
+                                    "Generando las texturas HD (" + std::to_string(n) + "/" + std::to_string(total) + ")");
+                         else if (l[0] != '[')  // entre corchetes, los datos de la gráfica
+                           tail(l);
+                       });
+  if (code != 0) {
+    for (const auto& l : tail.lines)
+      std::fprintf(stderr, "  %s\n", l.c_str());
+    return code == 4   ? "Las texturas HD necesitan una tarjeta gráfica con Vulkan."
+           : code == 5 ? "No hay espacio en el disco para las texturas HD."
+                       : "No se han podido generar las texturas HD (código " + std::to_string(code) + ").";
+  }
+  std::string error;
+  if (!gatcha::save_setting(file, "Texturas", "hd", "si", error))
+    return "Las texturas HD están hechas, pero no se guarda el ajuste: " + error + ". Actívalas en el menú del juego.";
+  return "";
+}
+
+// Lo último de prepare. El juego ya está listo: si las texturas fallan, se dice y se puede jugar igual.
+int finish(const Options& o, const fs::path& iso, double from, const std::string& text) {
+  if (o.textures)
+    if (const std::string why = make_textures(o, iso, from); !why.empty()) {
+      std::fprintf(stderr, "%s\n", why.c_str());
+      progress(1.0, why + " El juego está listo; puedes generarlas más tarde desde su menú.");
+      return 0;
+    }
+  progress(1.0, text);
+  return 0;
 }
 
 int prepare(const Options& o) {
@@ -256,8 +319,7 @@ int prepare(const Options& o) {
   fs::create_directories(build);
   if (fs::is_regular_file(module) && read_file(stamp).rfind(identity, 0) == 0) {
     std::ofstream(stamp) << stamp_text;  // la misma copia puede estar ahora en otra carpeta
-    progress(1.0, "Already built");
-    return 0;
+    return finish(o, iso, 0.0, "Already built");
   }
   fs::remove(stamp);  // lo que quede de una compilación cortada no cuenta como terminado
 
@@ -346,7 +408,24 @@ int prepare(const Options& o) {
     fs::remove_all(o.data / "game");
   std::ofstream(stamp) << stamp_text;
   const auto s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - t0).count();
-  progress(1.0, "Listo en " + std::to_string(s) + " s");
+  return finish(o, iso, 0.99, "Listo en " + std::to_string(s) + " s");
+}
+
+// La copia del jugador: la que se indique o la que se preparó.
+fs::path game_copy(const Options& o) {
+  const std::string stamp = read_file(o.data / "build" / "prepared.txt");
+  fs::path iso = o.game;
+  if (const size_t at = stamp.find("\niso="); iso.empty() && at != std::string::npos)
+    iso = stamp.substr(at + 5, stamp.find('\n', at + 5) - at - 5);
+  if (!fs::is_regular_file(iso))
+    fail("No se encuentra tu copia del juego: " + iso.string() + ".");
+  return fs::absolute(iso);
+}
+
+int textures_only(const Options& o) {
+  if (const std::string why = make_textures(o, game_copy(o), 0.0); !why.empty())
+    fail(why);
+  progress(1.0, "Texturas HD listas");
   return 0;
 }
 
@@ -355,16 +434,12 @@ int play(const Options& o) {
   const std::string stamp = read_file(build / "prepared.txt");
   if (stamp.empty() || !fs::is_regular_file(module))
     fail("El juego no está preparado. Ejecuta antes: gatcha-force --prepare --game=<iso> --data " + o.data.string());
-  fs::path iso = o.game;
-  if (const size_t at = stamp.find("\niso="); iso.empty() && at != std::string::npos)
-    iso = stamp.substr(at + 5, stamp.find('\n', at + 5) - at - 5);
-  if (!fs::is_regular_file(iso))
-    fail("No se encuentra tu copia del juego: " + iso.string() + ". Hace falta también para jugar.");
+  const fs::path iso = game_copy(o);
 
   // La caché de shaders del controlador, dentro de la carpeta de datos como todo lo demás.
   fs::create_directories(o.data / "cache");
   setenv("MESA_SHADER_CACHE_DIR", (o.data / "cache").c_str(), 0);
-  std::vector<std::string> args = {part("bin/gatcha-runtime"), "--iso", fs::absolute(iso).string(), "--modulo",
+  std::vector<std::string> args = {part("bin/gatcha-runtime"), "--iso", iso.string(), "--modulo",
                                    module.string(), "--datos", o.data.string(), "--espera-activa", "auto"};
   if (const char* mode = std::getenv("RECOMPLAUNCHER_MODE"); mode && std::strcmp(mode, "bigpicture") == 0)
     args.push_back("--pantalla-completa-auto");
@@ -386,7 +461,7 @@ int main(int argc, char** argv) try {
     return 0;
   }
   const Options o = parse(argc, argv);
-  return o.prepare ? prepare(o) : play(o);
+  return o.prepare ? prepare(o) : o.textures ? textures_only(o) : play(o);
 } catch (const std::exception& e) {
   std::fprintf(stderr, "gatcha-force: %s\n", e.what());
   return 1;

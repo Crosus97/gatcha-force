@@ -313,13 +313,15 @@ release:
 	cmake -S runtime -B $(RELB) -G Ninja -DCMAKE_BUILD_TYPE=Release -DGATCHA_RELEASE=ON \
 		-DGATCHA_VERSION=$(VERSION) -DCMAKE_C_FLAGS=-g1 -DCMAKE_CXX_FLAGS=-g1
 	CMAKE_BUILD_PARALLEL_LEVEL=$(RELEASE_JOBS) ninja -C $(RELB) -j$(RELEASE_JOBS) \
-		gatcha-runtime gatcha-force gatcha-dol gatcha_dolrecomp gatcha_font
+		gatcha-runtime gatcha-force gatcha-dol gatcha-texturas gatcha_dolrecomp gatcha_font
 	rm -rf $(REL)
 	mkdir -p $(REL)/bin $(REL)/module/GXRuntime/include/core $(REL)/module/GXRuntime/src/core \
 		$(REL)/toolchain/bin $(REL)/licenses
 	strip -o $(REL)/gatcha-force $(RELB)/gatcha-force
 	strip -o $(REL)/bin/gatcha-runtime $(RELB)/gatcha-runtime
 	strip -o $(REL)/bin/gatcha-dol $(RELB)/gatcha-dol
+	strip -o $(REL)/bin/gatcha-texturas $(RELB)/gatcha-texturas
+	cp -r runtime/modelos $(REL)/bin/
 	strip -o $(REL)/bin/dolrecomp $(RELB)/dolrecomp-build/dolrecomp
 	cp $(RELB)/font_ansi.bin $(RELB)/DroidSans.ttf $(RELB)/font_ansi-LICENSE.txt $(REL)/bin/
 	cp runtime/module/module_glue.c runtime/module/gg4e08_module.h runtime/sdk/GG4E08-hooks.txt $(REL)/module/
@@ -337,6 +339,8 @@ release:
 	cp $(RELDEPS)/imgui-src/LICENSE.txt $(REL)/licenses/imgui-LICENSE.txt
 	cp $(RELDEPS)/abseil-cpp-src/LICENSE $(REL)/licenses/abseil-LICENSE.txt
 	cp $(RELDEPS)/xxhash-src/LICENSE $(REL)/licenses/xxHash-LICENSE.txt
+	cp $(RELDEPS)/ncnn-src/LICENSE.txt $(REL)/licenses/ncnn-LICENSE.txt
+	cp runtime/third_party/bc7enc/LICENSE $(REL)/licenses/bc7enc-LICENSE.txt
 	cp $(RELDEPS)/fmt-src/LICENSE $(REL)/licenses/fmt-LICENSE.txt
 	cp $(RELDEPS)/tracy-src/LICENSE $(REL)/licenses/tracy-LICENSE.txt
 	cp $(RELDEPS)/nlohmann_json-src/LICENSE.MIT $(REL)/licenses/nlohmann-json-LICENSE.txt

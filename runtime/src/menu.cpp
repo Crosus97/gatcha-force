@@ -10,7 +10,7 @@
 
 namespace gatcha {
 namespace {
-enum Item { kText, kResolution, kFullscreen, kPerformance, kContinue };
+enum Item { kText, kResolution, kTextures, kModel, kMake, kFullscreen, kPerformance, kContinue, kItems };
 constexpr float kFontPixels = 48;
 
 std::string scale_value(uint32_t n) { return n == 0 ? "auto" : std::to_string(n); }
@@ -40,27 +40,49 @@ void Menu::load_font() {
   font_ = atlas.AddFontFromMemoryTTF(data, int(size), kFontPixels, &config);
 }
 
+std::vector<int> Menu::items() const {
+  if (!textures.shown)
+    return {kText, kResolution, kFullscreen, kPerformance, kContinue};
+  if (!textures.can_make)
+    return {kText, kResolution, kTextures, kFullscreen, kPerformance, kContinue};
+  return {kText, kResolution, kTextures, kModel, kMake, kFullscreen, kPerformance, kContinue};
+}
+
 void Menu::act(const MenuInput::Actions& a, Values& v) {
+  if (open && textures.running) {  // el juego sigue parado hasta que acabe
+    if ((a.accept || a.back) && cancel_textures)
+      cancel_textures();
+    return;
+  }
   if (a.toggle) {
     open = !open;
-    item_ = 0;
+    row_ = 0;
     return;
   }
   if (!open)
     return;
-  if (a.back || (a.accept && item_ == kContinue)) {
+  const std::vector<int> rows = items();
+  const int count = int(rows.size());
+  row_ = std::min(row_, count - 1);
+  if (a.back || (a.accept && rows[size_t(row_)] == kContinue)) {
     open = false;
     return;
   }
   if (a.dy != 0)
-    item_ = (item_ + a.dy + kItems) % kItems;
+    row_ = (row_ + a.dy + count) % count;
+  const int item = rows[size_t(row_)];
+  if (item == kMake) {
+    if (a.accept && !(textures.ready && textures.same) && make_textures)
+      make_textures();
+    return;
+  }
   const int step = a.dx != 0 ? a.dx : a.accept ? 1 : 0;
   if (step == 0)
     return;
   const auto cycle = [step](uint32_t n) { return uint32_t((int(n) + step + 5) % 5); };  // automático y 1 a 4
   const char *section = "Pantalla", *key = "";
   std::string value;
-  switch (item_) {
+  switch (item) {
   case kText:
     v.text_upscale = cycle(v.text_upscale);
     section = "Textos", key = "ampliacion", value = scale_value(v.text_upscale);
@@ -68,6 +90,14 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
   case kResolution:
     v.resolution = cycle(v.resolution);
     key = "resolucion", value = scale_value(v.resolution);
+    break;
+  case kTextures:
+    v.hd = !v.hd;
+    section = "Texturas", key = "hd", value = v.hd ? "si" : "no";
+    break;
+  case kModel:
+    v.hd_pbrify = !v.hd_pbrify;
+    section = "Texturas", key = "modelo", value = v.hd_pbrify ? "pbrify" : "mezcla";
     break;
   case kFullscreen:
     v.fullscreen = !v.fullscreen;
@@ -95,6 +125,14 @@ std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) cons
     if (v.resolution == 0)
       return tr("La de la pantalla", "Same as the screen");
     return std::to_string(v.resolution * 640) + "x" + std::to_string(v.resolution * 480);
+  case kTextures: return v.hd && !textures.ready ? tr("S\xC3\xAD, sin generar", "On, not made yet") : yes_no(v.hd);
+  case kModel: return v.hd_pbrify ? tr("Solo PBRify", "PBRify only") : tr("Mezcla", "Mix");
+  case kMake:
+    if (textures.running)
+      return textures.total ? std::to_string(100 * textures.done / textures.total) + " %" : tr("Preparando", "Starting");
+    if (textures.ready && textures.same)
+      return std::string(tr("Hechas", "Done")) + " (x" + std::to_string(textures.scale) + ")";
+    return textures.started ? tr("Seguir", "Resume") : textures.ready ? tr("Otra vez", "Again") : tr("Empezar", "Start");
   case kFullscreen: return yes_no(v.fullscreen);
   case kPerformance: return yes_no(v.osd);
   default: return "";
@@ -106,6 +144,8 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
     return;
   const char* const names[kItems] = {
       tr("Texto n\xC3\xADtido", "Sharp text"), tr("Resoluci\xC3\xB3n", "Resolution"),
+      tr("Texturas HD", "HD textures"), tr("Modelo de las texturas", "Texture model"),
+      tr("Generar texturas HD", "Make HD textures"),
       tr("Pantalla completa", "Fullscreen"), tr("Datos de rendimiento", "Performance overlay"),
       tr("Seguir jugando", "Continue")};
   const char* const help[kItems] = {
@@ -113,7 +153,26 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
          "Redraws the edges of the game's text, menus and HUD."),
       tr("A la que dibuja el juego. M\xC3\xA1s alta, bordes m\xC3\xA1s suaves y m\xC3\xA1s trabajo.",
          "What the game draws at. Higher is smoother and heavier."),
-      "", tr("Tambi\xC3\xA9n con F1 o Select + R1.", "Also with F1 or Select + R1."), ""};
+      tr("Escenarios, robots y dibujos m\xC3\xA1s definidos.", "Sharper stages, robots and pictures."),
+      tr("Mezcla: Real-CUGAN en los dibujos y PBRify en cielos y suelos.",
+         "Mix: Real-CUGAN for drawings, PBRify for skies and floors."),
+      "", "", tr("Tambi\xC3\xA9n con F1 o Select + R1.", "Also with F1 or Select + R1."), ""};
+  const std::string size = textures.scale == 4 ? "800 MB" : "200 MB";
+  std::string make = std::string(tr("Una sola vez, a partir de tu disco. Unos minutos y ", "Only once, from your own disc. A few minutes and ")) + size + ".";
+  std::string make2 = textures.battery ? tr("Est\xC3\xA1s con bater\xC3\xAD" "a: mejor, enchufado.", "You are on battery: better plugged in.") : "";
+  if (make2.empty() && textures.ready && !textures.same)
+    make2 = tr("Sustituyen a las que hay ahora.", "They replace the current ones.");
+  using Problem = Textures::Problem;
+  if (textures.running) {
+    make = std::to_string(textures.done) + " / " + std::to_string(textures.total);
+    make2 = tr("El juego espera. Si cancelas, luego sigue donde se qued\xC3\xB3.", "The game waits. If you cancel, it resumes later where it stopped.");
+  } else if (textures.problem == Problem::NoSpace) {
+    make = std::string(tr("Falta espacio en el disco: ", "Not enough disk space: ")) + std::to_string(textures.missing_mb) + tr(" MB m\xC3\xA1s.", " MB more.");
+  } else if (textures.problem == Problem::NoGpu) {
+    make = tr("Hace falta una tarjeta gr\xC3\xA1" "fica con Vulkan.", "A graphics card with Vulkan is needed.");
+  } else if (textures.problem == Problem::Failed) {
+    make = tr("No se han podido terminar. Prueba otra vez: sigue donde se qued\xC3\xB3.", "They could not be finished. Try again: it resumes where it stopped.");
+  }
   const char* const later = tr("Se ve al seguir jugando.", "You will see it when you continue.");
 
   ImDrawList& list = *ImGui::GetForegroundDrawList();
@@ -127,34 +186,52 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   };
   constexpr ImU32 kWhite = IM_COL32(255, 255, 255, 255), kSoft = IM_COL32(190, 200, 215, 255),
                   kAccent = IM_COL32(255, 205, 60, 255);
-  const float width = 760 * s, row = 58 * s, pad = 32 * s, height = 5 * row + 230 * s;
+  const std::vector<int> rows = items();
+  const int count = int(rows.size()), current = textures.running ? int(std::find(rows.begin(), rows.end(), kMake) - rows.begin()) : std::min(row_, count - 1);
+  const float width = 820 * s, row = (count > 5 ? 50 : 58) * s, pad = 32 * s, height = float(count) * row + 230 * s;
   const float x = (screen.x - width) / 2, y = (screen.y - height) / 2;
   list.AddRectFilled({0, 0}, screen, IM_COL32(0, 0, 0, 130));
   list.AddRectFilled({x, y}, {x + width, y + height}, IM_COL32(18, 24, 38, 240), 14 * s);
   text(x + pad, y + 24 * s, 38, kWhite, tr("Ajustes", "Settings"), 0);
-  for (int i = 0; i < kItems; ++i) {
+  for (int i = 0; i < count; ++i) {
+    const int item = rows[size_t(i)];
     const float top = y + 88 * s + float(i) * row, base = top + (row - 28 * s) / 2, mid = top + row / 2;
-    const bool selected = i == item_;
+    const bool selected = i == current;
     if (selected)
       list.AddRectFilled({x + pad / 2, top + 3 * s}, {x + width - pad / 2, top + row - 3 * s},
                          IM_COL32(60, 84, 130, 255), 8 * s);
-    text(x + pad, base, 28, selected ? kWhite : kSoft, names[i], 0);
-    if (i == kContinue)
+    text(x + pad, base, 28, selected ? kWhite : kSoft, names[item], 0);
+    if (item == kContinue)
       continue;
     const float right = x + width - pad - 22 * s;
-    const float w = text(right, base, 28, selected ? kAccent : kSoft, value_text(i, values, auto_text), 1);
-    if (selected) {
+    const float w = text(right, base, 28, selected ? kAccent : kSoft, value_text(item, values, auto_text), 1);
+    if (item == kMake && textures.running && textures.total) {
+      const float bar = x + pad, end = x + width - pad, at = bar + (end - bar) * float(textures.done) / float(textures.total);
+      list.AddRectFilled({bar, top + row - 8 * s}, {end, top + row - 4 * s}, IM_COL32(18, 24, 38, 255));
+      list.AddRectFilled({bar, top + row - 8 * s}, {at, top + row - 4 * s}, kAccent);
+    }
+    if (selected && item != kMake) {
       const float r = 8 * s, a = right + 14 * s, b = right - w - 14 * s;
       list.AddTriangleFilled({a, mid - r}, {a + r, mid}, {a, mid + r}, kAccent);
       list.AddTriangleFilled({b, mid - r}, {b, mid + r}, {b - r, mid}, kAccent);
     }
   }
-  const float foot = y + 88 * s + kItems * row + 14 * s;
-  text(x + pad, foot, 21, kSoft, help[item_], 0);
-  if (item_ == kText || item_ == kResolution)
-    text(x + pad, foot + 28 * s, 21, kSoft, later, 0);
+  const float foot = y + 88 * s + float(count) * row + 14 * s;
+  const int item = rows[size_t(current)];
+  if (item == kMake) {
+    text(x + pad, foot, 21, kSoft, make, 0);
+    text(x + pad, foot + 28 * s, 21, kSoft, make2, 0);
+  } else if (item == kTextures && values.hd && !textures.ready) {
+    text(x + pad, foot, 21, kSoft, tr("A\xC3\xBAn no est\xC3\xA1n hechas: elige \xC2\xABGenerar texturas HD\xC2\xBB.", "Not made yet: choose \"Make HD textures\"."), 0);
+  } else {
+    text(x + pad, foot, 21, kSoft, help[item], 0);
+    if (item == kModel)
+      text(x + pad, foot + 28 * s, 21, kSoft, tr("Si lo cambias, hay que generarlas otra vez.", "If you change it, they have to be made again."), 0);
+    if (item == kText || item == kResolution || item == kTextures)
+      text(x + pad, foot + 28 * s, 21, kSoft, later, 0);
+  }
   text(x + pad, foot + 74 * s, 21, kSoft,
-       tr("Cruceta o palanca: elegir y cambiar     A: aceptar     B: volver al juego",
+       textures.running ? tr("A o B: cancelar", "A or B: cancel") : tr("Cruceta o palanca: elegir y cambiar     A: aceptar     B: volver al juego",
           "D-pad or stick: choose and change     A: accept     B: back to the game"), 0);
 }
 

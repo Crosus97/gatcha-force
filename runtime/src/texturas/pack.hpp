@@ -4,6 +4,8 @@
 
 #include <dolphin/gx.h>  // antes: aurora/texture.hpp usa sus tipos
 
+#include "texturas/manifest.hpp"
+
 #include <aurora/texture.hpp>
 
 #include <filesystem>
@@ -16,17 +18,20 @@ public:
   // Memoria gráfica que pueden ocupar. Un combate usa unos 40 MB a x4; al pasarse salen las que hace más que no se usan.
   static constexpr uint64_t kDefaultBudget = 512ull << 20;
 
-  // Comprueba que la carpeta es de este disco. No carga nada.
-  bool open(const std::filesystem::path& folder, uint64_t disc_id, std::string& error);
-  bool available() const { return !folder_.empty(); }
+  void open(const std::filesystem::path& folder, uint64_t disc_id);
+  // Vuelve a leer el manifiesto: al abrir y al acabar de generar. No carga nada.
+  void refresh() { info_ = read_pack(folder_, disc_id_); }
+  const PackInfo& info() const { return info_; }
   bool enabled() const { return enabled_; }
-  // Se puede cambiar con el juego en marcha.
+  // Se puede cambiar con el juego en marcha. Solo pone un paquete entero.
   void enable(bool on);
   // Una línea en el registro si ha cambiado lo que hay cargado.
   void report();
 
 private:
   std::filesystem::path folder_;
+  uint64_t disc_id_ = 0;
+  PackInfo info_;
   aurora::texture::ReplacementGroup group_;
   bool enabled_ = false;
   uint64_t reported_ = 0;

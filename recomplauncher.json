@@ -16,7 +16,16 @@
     "program": ["gatcha-force"],
     "args": ["--prepare", "--game={input:game}", "--data", "{data}"],
     "label": "Recompiling the game from your disc",
-    "done": ["{data}/build/prepared.txt"]
+    "done": ["{data}/build/prepared.txt"],
+    "options": [
+      {
+        "id": "hd_textures",
+        "label": "Make HD textures",
+        "note": "Upscaled on this PC from your own disc. A few more minutes and 200 MB (800 MB above 1080p). Also in the game's menu.",
+        "args": ["--texturas-hd"],
+        "default": false
+      }
+    ]
   },
   "start": {
     "program": ["gatcha-force"],
@@ -66,6 +75,42 @@
         { "label": "4x", "set": { "Textos/ampliacion": "4" } }
       ],
       "defaults": { "Textos/ampliacion": "auto" }
+    },
+    {
+      "id": "hd_textures",
+      "label": "HD Textures",
+      "help": "They have to be made once: in the game, press Select (View) and choose Make HD Textures.",
+      "group": "Graphics",
+      "choices": [
+        { "label": "Off", "set": { "Texturas/hd": "no" } },
+        { "label": "On", "set": { "Texturas/hd": "si" } }
+      ],
+      "defaults": { "Texturas/hd": "no" }
+    },
+    {
+      "id": "hd_model",
+      "label": "HD Texture Model",
+      "help": "Mix: Real-CUGAN for drawings, PBRify for skies and floors. After changing it, make the textures again in the game's menu.",
+      "group": "Graphics",
+      "advanced": true,
+      "choices": [
+        { "label": "Mix", "set": { "Texturas/modelo": "mezcla" } },
+        { "label": "PBRify only", "set": { "Texturas/modelo": "pbrify" } }
+      ],
+      "defaults": { "Texturas/modelo": "mezcla" }
+    },
+    {
+      "id": "hd_scale",
+      "label": "HD Texture Size",
+      "help": "Automatic: 2x (200 MB) up to 1080p, 4x (800 MB) above. After changing it, make the textures again in the game's menu.",
+      "group": "Graphics",
+      "advanced": true,
+      "choices": [
+        { "label": "Automatic", "set": { "Texturas/escala": "auto" } },
+        { "label": "2x", "set": { "Texturas/escala": "2" } },
+        { "label": "4x", "set": { "Texturas/escala": "4" } }
+      ],
+      "defaults": { "Texturas/escala": "auto" }
     },
     {
       "id": "performance",

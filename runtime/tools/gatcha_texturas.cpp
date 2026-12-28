@@ -2,7 +2,7 @@
 //
 //   gatcha-texturas genera <disco> <carpeta> [--modelo mezcla|pbrify] [--escala 2|4] [--modelos <carpeta>] [--hilos N]
 //                   [--grafica N] [--maximo N] [--sin-comprimir]    las tres últimas, para pruebas
-//        Sigue donde se quedó. Escribe «progreso HECHAS TOTAL». Sale con 0 si está completo, 3 si se cancela
+//        Sigue donde se quedó. Escribe «progreso HECHAS TOTAL» y, si no hay sitio, «faltan_mb N». Sale con 0 si está completo, 3 si se cancela
 //        (Ctrl+C o SIGTERM), 4 sin gráfica con Vulkan, 5 sin espacio y 1 con otro fallo.
 //   gatcha-texturas inventario <disco>            cuenta las texturas; no escribe nada
 //   gatcha-texturas volcado <disco> <fichero>     para las pruebas: nombre, datos y RGBA de cada una (son datos del
@@ -82,7 +82,8 @@ int run_generate(const gatcha::Disc& disc, const std::vector<gatcha::hd::Texture
     if (done == total || now - last > std::chrono::milliseconds(250)) {
       last = now;
       std::printf("progreso %zu %zu\n", done, total);
-      std::fflush(stdout);
+      if (std::fflush(stdout) != 0)
+        g_cancel = true;  // quien lo lanzó ya no está
     }
   }, r, error);
   std::printf("%zu nuevas, %zu que ya estaban y %zu como la original, de %zu; %.1f MB en %.1f s\n", r.made, r.reused, r.original,
@@ -91,7 +92,10 @@ int run_generate(const gatcha::Disc& disc, const std::vector<gatcha::hd::Texture
   case gatcha::hd::Status::Ok: return 0;
   case gatcha::hd::Status::Cancelled: return fail("cancelado; se puede seguir más tarde", 3);
   case gatcha::hd::Status::NoGpu: return fail(error, 4);
-  case gatcha::hd::Status::NoSpace: return fail(error, 5);
+  case gatcha::hd::Status::NoSpace:
+    std::printf("faltan_mb %llu\n", (unsigned long long)r.missing_mb);
+    std::fflush(stdout);
+    return fail(error, 5);
   default: return fail(error);
   }
 }

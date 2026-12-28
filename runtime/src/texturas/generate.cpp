@@ -1,4 +1,5 @@
 #include "texturas/generate.hpp"
+#include "texturas/manifest.hpp"
 
 #include "bc7decomp.h"
 #include "bc7enc.h"
@@ -27,8 +28,6 @@ namespace fs = std::filesystem;
 namespace gatcha::hd {
 namespace {
 
-// Cambia si cambia la imagen que sale: los paquetes de antes se rehacen.
-constexpr int kRecipe = 1;
 constexpr int kPad = 8;       // texels de alrededor que ve la red, para que no queden costuras
 constexpr int kCuganPad = 19; // lo que recorta Real-CUGAN x4 por cada lado
 constexpr float kMaxError = 16, kMaxTint = 6;
@@ -436,12 +435,17 @@ Status generate(const std::vector<Texture>& textures, uint64_t disc_id, const Op
   Manifest manifest;
   manifest.open(options.out, config.str());
 
-  // Lo que ya está se comprueba con su huella; lo que no cuadre se rehace. Lo de otra configuración se borra.
+  // Lo que ya está se comprueba con su huella; lo que no cuadre se rehace. Lo de otra configuración se borra, pero
+  // solo si después va a haber sitio.
+  std::vector<fs::path> old;
+  uint64_t old_bytes = 0;
   if (!manifest.same())
     for (const auto& e : fs::directory_iterator(options.out, ec))
       if (const auto n = e.path().filename().string(); n.starts_with("tex1_") && e.path().extension() == ".dds") {
         std::error_code ignore;
-        fs::remove(e.path(), ignore);
+        old.push_back(e.path());
+        if (const auto size = e.file_size(ignore); !ignore)
+          old_bytes += size;
       }
   std::vector<const Texture*> todo;
   for (const Texture* t : work) {
@@ -461,10 +465,13 @@ Status generate(const std::vector<Texture>& textures, uint64_t disc_id, const Op
   for (const Texture* t : todo)
     left += uint64_t(t->width) * t->height * options.scale * options.scale * 4 / 3 + 512;
   const auto space = fs::space(options.out, ec);
-  if (!ec && space.available < left + (64ull << 20)) {
-    error = "faltan " + std::to_string((left + (64ull << 20) - space.available) / 1000000 + 1) + " MB libres en el disco";
+  if (!ec && space.available + old_bytes < left + (64ull << 20)) {
+    result.missing_mb = (left + (64ull << 20) - space.available - old_bytes) / 1000000 + 1;
+    error = "faltan " + std::to_string(result.missing_mb) + " MB libres en el disco";
     return Status::NoSpace;
   }
+  for (const fs::path& p : old)
+    fs::remove(p, ec);
   if (!manifest.begin()) {
     error = "no se puede escribir en " + options.out.string();
     return Status::Failed;

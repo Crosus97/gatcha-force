@@ -28,6 +28,7 @@ struct Result {
   size_t total = 0, made = 0, reused = 0, original = 0;  // original: no pasó la comprobación y se deja como está
   double seconds = 0;
   uint64_t bytes = 0;
+  uint64_t missing_mb = 0;  // con Status::NoSpace
 };
 
 enum class Status { Ok, Cancelled, NoGpu, NoSpace, Failed };

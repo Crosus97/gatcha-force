@@ -15,6 +15,9 @@ struct Settings {
   uint32_t resolution = 0;                     // veces 640x480; 0: la de la ventana
   Fullscreen fullscreen = Fullscreen::kAuto;
   bool osd = false;
+  bool hd_textures = false;    // texturas HD (docs/TEXTURAS-HD.md)
+  bool hd_pbrify = false;      // modelo: solo PBRify; si no, la mezcla
+  uint32_t hd_scale = 0;       // 2 o 4; 0: automática
 };
 
 // auto (0) o un número de 1 a 4.

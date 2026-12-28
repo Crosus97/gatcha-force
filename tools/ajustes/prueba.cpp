@@ -2,6 +2,7 @@
 //   cmake --build <build> --target gatcha-prueba-ajustes && <build>/gatcha-prueba-ajustes <carpeta vacía>
 #include "menu.hpp"
 #include "settings.hpp"
+#include "texturas/manifest.hpp"
 
 #include <cstdio>
 #include <fstream>
@@ -121,6 +122,32 @@ int main(int argc, char** argv) {
   CHECK(s.text_upscale == 0 && s.resolution == 0 && s.fullscreen == Full::kAuto && !s.osd && notices.size() == 4);
   write(f, "[Pantalla]\nresolucion=\n");
   CHECK(load().resolution == 0 && notices.empty());
+
+  // Texturas HD.
+  write(f, "[Texturas]\nhd=si\nmodelo=pbrify\nescala=4\n");
+  s = load();
+  CHECK(s.hd_textures && s.hd_pbrify && s.hd_scale == 4 && notices.empty());
+  write(f, "[Texturas]\nhd=1\nmodelo=otro\nescala=3\n");
+  s = load();
+  CHECK(!s.hd_textures && !s.hd_pbrify && s.hd_scale == 0 && notices.size() == 3);
+  {
+    const fs::path pack = dir / "texturas-hd", m = pack / "manifiesto.txt";
+    const std::string head = "gatcha-texturas-hd receta=" + std::to_string(hd::kRecipe) + " disco=00000000000000ab modelo=pbrify escala=2 pesos=1\n";
+    fs::create_directories(pack);
+    CHECK(!hd::read_pack(pack, 0xab).found);
+    write(m, head + "tex1_a 1\ntex1_b original\n");
+    auto i = hd::read_pack(pack, 0xab);
+    CHECK(i.found && i.current && !i.complete && i.pbrify && i.scale == 2 && i.done == 2);
+    CHECK(!hd::read_pack(pack, 0xac).found);  // de otro disco
+    write(m, head + "tex1_a 1\nfin 1\n");
+    CHECK(hd::read_pack(pack, 0xab).complete);
+    write(m, "gatcha-texturas-hd receta=0 disco=00000000000000ab modelo=mezcla escala=4 pesos=1\nfin 0\n");
+    i = hd::read_pack(pack, 0xab);
+    CHECK(i.complete && !i.current && !i.pbrify && i.scale == 4);
+    write(m, "basura\nfin 3\n");
+    CHECK(!hd::read_pack(pack, 0xab).found);
+    fs::remove_all(pack);
+  }
 
   // Clave repetida: manda la última, y guardar las cambia todas.
   write(f, "[Pantalla]\nresolucion=1\nresolucion=2\n");

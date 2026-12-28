@@ -2,29 +2,17 @@
 
 #include <chrono>
 #include <cstdio>
-#include <fstream>
 
 namespace gatcha::hd {
 
-bool Pack::open(const std::filesystem::path& folder, uint64_t disc_id, std::string& error) {
-  std::ifstream f(folder / "manifiesto.txt");
-  std::string first;
-  if (!f || !std::getline(f, first) || !first.starts_with("gatcha-texturas-hd ")) {
-    error = "la carpeta no tiene texturas de gatcha-texturas";
-    return false;
-  }
-  char id[32];
-  std::snprintf(id, sizeof id, " disco=%016llx ", (unsigned long long)disc_id);
-  if (first.find(id) == std::string::npos) {
-    error = "las texturas son de otro disco";
-    return false;
-  }
+void Pack::open(const std::filesystem::path& folder, uint64_t disc_id) {
   folder_ = folder;
-  return true;
+  disc_id_ = disc_id;
+  refresh();
 }
 
 void Pack::enable(bool on) {
-  if (on == enabled_ || !available())
+  if (on == enabled_ || (on && !info_.complete))
     return;
   const auto start = std::chrono::steady_clock::now();
   if (on) {
@@ -40,7 +28,7 @@ void Pack::enable(bool on) {
 }
 
 void Pack::report() {
-  if (!available())
+  if (!enabled_)
     return;
   const auto s = aurora::texture::replacement_cache_stats();
   if (s.bytes == reported_)

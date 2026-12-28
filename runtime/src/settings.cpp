@@ -104,6 +104,15 @@ Settings load_settings(const fs::path& file, std::vector<std::string>& notices) 
         s.fullscreen = yes ? Settings::Fullscreen::kYes : Settings::Fullscreen::kNo;
     } else if (name == "Pantalla/rendimiento") {
       ok = parse_yes_no(line.value, s.osd);
+    } else if (name == "Texturas/hd") {
+      ok = parse_yes_no(line.value, s.hd_textures);
+    } else if (name == "Texturas/modelo") {
+      if ((ok = line.value == "mezcla" || line.value == "pbrify"))
+        s.hd_pbrify = line.value == "pbrify";
+    } else if (name == "Texturas/escala") {
+      uint32_t n = 0;
+      if ((ok = parse_scale(line.value, n) && n != 1 && n != 3))
+        s.hd_scale = n;
     }
     if (!ok)
       notices.push_back(name + ": valor no válido, se ignora: " + std::string(line.value.substr(0, 40)));

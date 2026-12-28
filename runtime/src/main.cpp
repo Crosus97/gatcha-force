@@ -78,9 +78,11 @@
 #include "settings.hpp"
 #include "test_pad.hpp"
 #include "text_textures.hpp"
+#include "texturas/generator.hpp"
 #include "texturas/pack.hpp"
 
 #include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_power.h>
 #include <SDL3/SDL_stdinc.h>
 
 #include <filesystem>
@@ -446,7 +448,9 @@ int main(int argc, char* argv[]) {
   gatcha::Menu::Values values{.text_upscale = text_upscale_arg.value_or(settings.text_upscale),
                               .resolution = resolution_arg.value_or(settings.resolution),
                               .fullscreen = fullscreen,
-                              .osd = osd_arg.value_or(settings.osd)};
+                              .osd = osd_arg.value_or(settings.osd),
+                              .hd = settings.hd_textures || !textures_dir.empty(),
+                              .hd_pbrify = settings.hd_pbrify};
   osd.visible = values.osd;
   bool osd_saved = osd.visible;
   std::printf("[ajustes] %s: textos x%u, resolución x%u (0: automático), pantalla completa %s, rendimiento %s\n",
@@ -546,13 +550,30 @@ int main(int argc, char* argv[]) {
   aurora::set_pipeline_notice(&gatcha::draw_pipeline_notice);
   aurora::set_texture_upscale_c8(gatcha::kTextTexturesC8);
   VISetFrameBufferScale(float(values.resolution));  // 0: la de la ventana
-  if (!textures_dir.empty()) {
-    aurora::texture::set_replacement_cache_budget(textures_budget);
-    if (textures.open(as_path(textures_dir), gatcha::fnv1a64(disc.dol()), error))
-      textures.enable(true);
-    else
-      std::fprintf(stderr, "gatcha-runtime: sin texturas HD: %s\n", error.c_str());
+  // Las texturas HD, en la carpeta de datos. En las pruebas con guion o semilla, solo si se piden.
+  if (textures_dir.empty() && !settings_path.empty()) {
+    if (!data_dir.empty()) {
+      textures_dir = as_text(as_path(data_dir) / "texturas-hd");
+    } else if (char* pref = SDL_GetPrefPath(nullptr, "Gatcha Force")) {
+      textures_dir = std::string(pref) + "texturas-hd";
+      SDL_free(pref);
+    }
   }
+  gatcha::hd::Generator generator;
+  bool make_textures = false;  // pedido en el menú; empieza con el juego ya parado
+  if (!textures_dir.empty()) {
+    generator.find_program();
+    aurora::texture::set_replacement_cache_budget(textures_budget);
+    textures.open(as_path(textures_dir), gatcha::fnv1a64(disc.dol()));
+    textures.enable(values.hd);
+    if (values.hd && !textures.enabled())
+      std::printf("[texturas] puestas en los ajustes, pero sin generar en %s\n", textures_dir.c_str());
+  }
+  menu.make_textures = [&] { make_textures = true; };
+  menu.cancel_textures = [&] {
+    make_textures = false;
+    generator.cancel();
+  };
 #endif
   std::printf("gatcha-runtime: backend %s, ventana %ux%u\n", backend_name(info.backend), info.windowSize.width,
               info.windowSize.height);
@@ -595,6 +616,7 @@ int main(int argc, char* argv[]) {
     VISetFrameBufferScale(float(v.resolution));
     if (v.fullscreen != VIGetWindowFullscreen())
       VISetWindowFullscreen(v.fullscreen);
+    textures.enable(v.hd);
     save(section, key, value);
   };
   if (!profile_path.empty())
@@ -653,6 +675,43 @@ int main(int argc, char* argv[]) {
     if (osd.visible != osd_saved) {
       osd_saved = osd.visible;
       save("Pantalla", "rendimiento", osd_saved ? "si" : "no");
+    }
+    {
+      using Problem = gatcha::Menu::Textures::Problem;
+      using End = gatcha::hd::Generator::End;
+      // Automática: x4 en pantallas de más de 1080 líneas y x2 en las demás. La que ya esté hecha vale.
+      const auto& pack = textures.info();
+      const auto window = aurora_get_window_size();
+      const unsigned scale = settings.hd_scale ? settings.hd_scale : pack.found && pack.current ? pack.scale : window.fb_height > 1080 ? 4 : 2;
+      if (make_textures && guest.paused()) {
+        make_textures = false;
+        textures.enable(false);  // va a sustituir los ficheros
+        generator.start(iso, textures_dir, values.hd_pbrify, scale);
+      }
+      if (generator.update()) {
+        textures.refresh();
+        if (generator.end() == End::Done && !values.hd) {
+          values.hd = true;
+          save("Texturas", "hd", "si");
+        }
+        textures.enable(values.hd);
+      }
+      auto& t = menu.textures;
+      t.can_make = generator.available() && !textures_dir.empty();
+      t.shown = t.can_make || pack.complete;
+      t.running = make_textures || generator.running();
+      t.ready = pack.complete;
+      t.same = pack.current && pack.pbrify == values.hd_pbrify && pack.scale == scale;
+      t.started = !pack.complete && t.same && pack.done > 0;
+      t.done = generator.done();
+      t.total = generator.total();
+      t.scale = scale;
+      t.missing_mb = generator.missing_mb();
+      t.problem = generator.end() == End::NoGpu     ? Problem::NoGpu
+                  : generator.end() == End::NoSpace ? Problem::NoSpace
+                  : generator.end() == End::Failed  ? Problem::Failed
+                                                    : Problem::None;
+      t.battery = menu.open && SDL_GetPowerInfo(nullptr, nullptr) == SDL_POWERSTATE_ON_BATTERY;
     }
     const uint32_t auto_text = texture_upscale_for(aurora_get_window_size().fb_height);
     aurora::set_texture_upscale(values.text_upscale != 0 ? values.text_upscale : auto_text);
@@ -764,6 +823,7 @@ int main(int argc, char* argv[]) {
   }
 
 #if GATCHA_HAVE_MODULE
+  generator.cancel();  // lo hecho vale: se sigue la próxima vez
   // El hilo del juego ve la petición, imprime el informe y termina el proceso.
   guest.stop_requested = true;
   for (;;)

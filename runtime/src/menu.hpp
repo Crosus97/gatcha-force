@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <vector>
 
 struct ImFont;
 
@@ -55,7 +56,23 @@ public:
   struct Values {
     uint32_t text_upscale = 0, resolution = 0;
     bool fullscreen = false, osd = false;
+    bool hd = false, hd_pbrify = false;
   };
+  // Cómo están las texturas HD. Lo rellena el programa en cada vuelta.
+  struct Textures {
+    enum class Problem { None, NoGpu, NoSpace, Failed };
+    bool shown = false;     // hay con qué generarlas, o ya están hechas
+    bool can_make = false;
+    bool ready = false;     // hay un paquete entero
+    bool same = false;      // y es del modelo y el tamaño elegidos
+    bool started = false;   // hay uno a medias que se puede seguir
+    bool running = false;   // generando: el menú solo deja cancelar
+    bool battery = false;
+    size_t done = 0, total = 0;
+    unsigned scale = 2, missing_mb = 0;
+    Problem problem = Problem::None;
+  } textures;
+  std::function<void()> make_textures, cancel_textures;
   // Se llama con cada cambio: la sección, la clave y el valor de ajustes.ini.
   std::function<void(const Values&, const char* section, const char* key, const std::string& value)> changed;
 
@@ -68,11 +85,11 @@ public:
   void draw(const Values& values, uint32_t auto_text) const;
 
 private:
-  static constexpr int kItems = 5;  // cuatro ajustes y «Seguir jugando»
+  std::vector<int> items() const;  // las filas que se ven
   const char* tr(const char* es, const char* en) const { return spanish_ ? es : en; }
   std::string value_text(int item, const Values& values, uint32_t auto_text) const;
 
-  int item_ = 0;
+  int row_ = 0;
   bool spanish_ = false;
   ImFont* font_ = nullptr;
 };
