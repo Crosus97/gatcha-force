@@ -35,6 +35,8 @@
 //   --importar FICHERO  antes de empezar, copia a la tarjeta la partida de un .gci o una .raw de Dolphin
 //   --modulo FICHERO  módulo del juego (solo en la release, que lo lleva aparte)
 //   --pantalla-completa
+//   --escalado-textos N  amplía al cargarlas las texturas de textos, menús y HUD: auto (por defecto, según la
+//                     altura de la imagen), 1 (sin ampliar) o de 2 a 4
 //   --osd             empieza con los datos de rendimiento en pantalla (F1, o Select + R1 en el mando)
 //   --registro DIR    carpeta del registro de rendimiento, una línea por segundo (por defecto, registros
 //                     en la carpeta de datos del usuario; con guion o semilla no se escribe)
@@ -52,6 +54,7 @@
 #include <aurora/main.h>
 #include <aurora/pad.hpp>
 #include <aurora/pipeline_wait.hpp>
+#include <aurora/texture_upscale.hpp>
 #include <dolphin/gx.h>
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/pad.h>
@@ -62,6 +65,7 @@
 #include "guest.hpp"
 #include "module_loader.hpp"
 #include "osd.hpp"
+#include "text_textures.hpp"
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_stdinc.h>
@@ -76,6 +80,7 @@
 #endif
 #endif
 
+#include <algorithm>
 #include <vector>
 #include <chrono>
 #include <cstdio>
@@ -156,6 +161,12 @@ void set_keyboard_defaults() {
   aurora::pad::set_default_keyboard_bindings(0, std::move(bindings));
 }
 
+// Ampliación de las texturas 2D (patches/aurora/0002): la menor que cubre los píxeles de la imagen, que
+// el juego dibuja para 480 líneas. ×2 en la Deck (800), ×3 en 1080 y ×4 desde 1441.
+uint32_t texture_upscale_for(uint32_t height) {
+  return std::clamp((height + 479) / 480, 1u, aurora::MaxTextureUpscale);
+}
+
 // Mandos de aurora (SDL3) → copia que lee PADRead nativa. Solo desde el hilo principal.
 void update_pads(gatcha::Guest& guest, gatcha::Osd& osd) {
   PADStatus status[PAD_CHANMAX];
@@ -204,6 +215,7 @@ int main(int argc, char* argv[]) {
   std::string log_dir, profile_path;
   std::string card_dir, data_dir, import_from, module_path;
   bool fullscreen = false;
+  uint32_t text_upscale = 0;  // 0: automático
   std::string sound_dump, times_path;
   long stall_at = -1, stall_ms = 0, fast_until = 0, clock_test_s = 0;
 #endif
@@ -254,6 +266,16 @@ int main(int argc, char* argv[]) {
       module_path = argv[++i];
     } else if (std::strcmp(argv[i], "--pantalla-completa") == 0) {
       fullscreen = true;
+    } else if (std::strcmp(argv[i], "--escalado-textos") == 0 && i + 1 < argc) {
+      const char* v = argv[++i];
+      if (std::strcmp(v, "auto") == 0) {
+        text_upscale = 0;
+      } else if (v[0] >= '1' && v[0] <= '4' && v[1] == '\0') {
+        text_upscale = uint32_t(v[0] - '0');
+      } else {
+        std::fprintf(stderr, "gatcha-runtime: --escalado-textos espera auto o un número de 1 a 4: %s\n", v);
+        return 2;
+      }
     } else if (std::strcmp(argv[i], "--perfil") == 0 && i + 1 < argc) {
       profile_path = argv[++i];
     } else if (std::strcmp(argv[i], "--osd") == 0) {
@@ -424,6 +446,7 @@ int main(int argc, char* argv[]) {
   AuroraSetViewportPolicy(AURORA_VIEWPORT_FIT);
 #if GATCHA_HAVE_MODULE
   aurora::set_pipeline_notice(&gatcha::draw_pipeline_notice);
+  aurora::set_texture_upscale_c8(gatcha::kTextTexturesC8);
 #endif
   std::printf("gatcha-runtime: backend %s, ventana %ux%u\n", backend_name(info.backend), info.windowSize.width,
               info.windowSize.height);
@@ -481,6 +504,7 @@ int main(int argc, char* argv[]) {
     }
 #if GATCHA_HAVE_MODULE
     update_pads(guest, osd);
+    aurora::set_texture_upscale(text_upscale != 0 ? text_upscale : texture_upscale_for(aurora_get_window_size().fb_height));
 #endif
 #if GATCHA_HAVE_MODULE
     if (exiting) continue;

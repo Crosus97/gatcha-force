@@ -2072,6 +2072,35 @@ fotograma, 282 ms. 0 cortes de sonido, y la partida se guarda. Entradas inespera
 - `prepare` en la Deck: nunca menos de 6,1 GB de memoria libre. En el portátil (WSL), 3 min 20 s.
 - Windows (clang-cl), demo, una pasada: 6,85 y 4,62 ms. «Antes» es el ejecutable anterior a esta sección.
 
+### 17.34 Escalador de textos (28-12-2026)
+
+Las texturas de textos, menús y HUD se amplían al cargarlas (#3; investigación en `docs/ANALISIS.md`, «Textos»).
+El original sale siempre de la ISO del jugador: no se guarda ni se distribuye ninguna textura.
+
+- **Método:** interpolación bicúbica y más contraste entre el mínimo y el máximo de los 3x3 texels vecinos, con
+  SSE2. Está en `patches/aurora/0002-escalador-de-textos.patch`.
+- **Factor:** `--escalado-textos auto|1|2|3|4`. Automático: x2 hasta 960 líneas (la Deck), x3 hasta 1440 y x4 después.
+- **Qué se amplía:** C4 e IA4 sin mipmaps ni repetición. De las C8, solo 21 rótulos e iconos de botones, elegidos
+  mirando las 305 que hay sin comprimir en `afs_data.afs` (`runtime/src/text_textures.hpp`).
+- **Qué no:** retratos de borgs y personajes y miniaturas de escenarios (C8), ni los demás formatos. El usuario
+  pidió no tocar los borgs: ampliados quedaban raros.
+
+Windows (clang-cl), CHALLENGE con combate hasta el fotograma 3300:
+
+| | x1 | x2 | x4 |
+|---|---|---|---|
+| Texturas ampliadas | 0 | 19 | 19 |
+| Memoria | 0 | 14,3 MB | 57,0 MB |
+| Tiempo en total | 0 | 47,8 ms | 108,4 ms |
+| La más lenta | 0 | 7,5 ms | 17,2 ms |
+
+Tiempos con otra compilación en marcha a la vez, así que son un máximo. Cada textura se amplía una vez, al cargarla.
+
+Comparación de x1 con x4 en tres fotogramas (número de jugadores, «SELECT A FORCE» y combate): cambian el 4,1, 3,0 y
+1,2 % de los píxeles, todos en textos, iconos y HUD. El borg de «SELECT A FORCE» no cambia.
+
+**Pendiente:** medirlo en la Deck con `tools/deck/medida/gatcha-medida-textos.sh`.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

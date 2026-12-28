@@ -881,7 +881,7 @@ a un combate en esta prueba.
 
 ## Textos (investigación, #3)
 
-Fecha: 28/12/2026. Solo investigación: no hay nada implementado. Las texturas se volcaron desde el puente GX
+Fecha: 28/12/2026. El escalador ya está implementado (`docs/RUNTIME-NATIVO.md`, 17.34); lo demás es investigación. Las texturas se volcaron desde el puente GX
 con un cambio temporal que no está en el repo, y sus bytes se buscaron en `afs_data.afs`. Recorrido: avisos de
 tarjeta, título, menú, historia nueva y continuada, VERSUS, CHALLENGE con combate, EDIT FORCE, OPTION e
 intercambio. El juego entero no se ha recorrido.
@@ -905,7 +905,7 @@ suavizado; el color lo pone el juego al dibujar.
 - La tabla es un número de letras (32 bits) y sus códigos Shift-JIS, en el orden de la hoja. El dibujo de la «e»,
   la «A», el «0» y la «?» es idéntico byte a byte en las siete entradas, y no aparece en ninguna otra.
 - 2852 y 2855 no se han visto en pantalla: se sabe de ellas por la tabla y por esas letras.
-- Los nombres de jugador se componen en la RAM (C8, 288x144): esa textura no está en el disco.
+- Los nombres de jugador se componen en la RAM (C4, 288x144): esa textura no está en el disco.
 
 **Rótulos ya dibujados.** Palabras y cifras enteras en texturas de menús y HUD, sin comprimir:
 - C4 e IA4 en blanco y negro, que el juego colorea: 482, 2498-2500, 2503-2505, 2707-2710, 2720, 2721, 2726-2728.
@@ -940,6 +940,31 @@ Capturas de la ventana a 1280x800 en los mismos fotogramas. Sustitución con `au
 
 **Propuesta:** el escalador propio, dentro del runtime y al cargar cada textura, no en `prepare`: así cubre los
 nombres y los títulos, que no están en el disco tal cual. x2 en la Deck, más en pantallas grandes.
+
+### Fuente moderna (investigación, sin implementar)
+
+Opción de menú, no el valor por defecto: la misma letra dibujada con una tipografía libre a alta resolución.
+
+- **Mensajes y diálogos:** se puede. Se cambian las hojas de 24x24 letra a letra con su tabla de caracteres, con la
+  misma línea base y el mismo centro; el avance fijo de 10 lo sigue poniendo el juego.
+- **Cifras del combate:** se componen una a una, cada cifra en su rectángulo. Vida, munición y energía salen de tres
+  filas «0123456789» de una sola textura IA4 (256x256, XXH64 `9f9c6481…`). Prueba: al cambiar solo esas filas
+  cambiaron en pantalla «200», «5», «300» y «1370».
+- **No cambia:** los rótulos ya dibujados («ENEMY», «ALLY», «GF ENERGY» y sus cifras, menús), que son otras texturas, ni
+  los nombres que el juego compone en la RAM. Esos seguirían con el escalador, con la letra original.
+
+Candidatas: 78 familias de Google Fonts, comparadas con la original por solapamiento del relleno (62 letras y cifras,
+misma altura de mayúsculas, anchura ajustada entre x0,7 y x1,1). Las cuatro probadas en el juego, todas con licencia
+OFL 1.1 (`OFL.txt` de cada familia en https://github.com/google/fonts):
+
+| Tipografía | Solapamiento | Anchura | Autor | Comentario |
+|---|---|---|---|---|
+| Lilita One | 0,731 (la primera) | x0,7 | Juan Montoreano | El grosor más parecido; hay que estrecharla |
+| Ranchers | 0,715 | x0,8 | Pablo Impallari, Brenda Gallo | Parecida en grosor; la «a» es distinta |
+| Mouse Memoirs | 0,659 | x1,1 | Astigmatic | Casi sin deformar, pero más fina |
+| Boogaloo | 0,635 | x1,0 | John Vargas Beltrán | Sin deformar y con la «t» del juego, pero más fina |
+
+La elegida iría en `packaging/THIRD-PARTY.md` con su texto en `licenses/` cuando entre en la release.
 
 ## Release 0.0.3
 

@@ -9,6 +9,8 @@
 #if defined(__x86_64__) || defined(_M_X64)
 #include <immintrin.h>
 #endif
+#include <aurora/texture_upscale.hpp>
+
 #include <algorithm>
 #include <array>
 #include <cinttypes>
@@ -1033,6 +1035,9 @@ void Guest::report_gx() {
   std::printf("[gx] aurora por fotograma: media %.3f ms, máximo %.3f ms; fines de dibujo con el fotograma a medias: "
               "%" PRIu64 "\n",
               gx_.aurora_ms_sum / n, gx_.aurora_ms_max.load(), gx_.early_done);
+  const auto up = aurora::texture_upscale_stats();
+  std::printf("[gx] texturas ampliadas: %u, %.1f MB; %.1f ms en total, la más lenta %.1f ms\n", up.textures,
+              double(up.bytes) / 1e6, up.ms, up.max_ms);
 }
 
 // ---- Contextos y FPU ----

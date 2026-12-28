@@ -1,0 +1,399 @@
+diff --git a/cmake/aurora_gx.cmake b/cmake/aurora_gx.cmake
+index a4adc13..c556345 100644
+--- a/cmake/aurora_gx.cmake
++++ b/cmake/aurora_gx.cmake
+@@ -19,6 +19,7 @@ add_library(aurora_gx STATIC
+         lib/gfx/texture.cpp
+         lib/gfx/texture_format.cpp
+         lib/gfx/texture_convert.cpp
++        lib/gfx/texture_upscale.cpp
+         lib/gfx/texture_replacement.cpp
+         lib/gx/attr_fmt.cpp
+         lib/gx/command_processor.cpp
+diff --git a/include/aurora/texture_upscale.hpp b/include/aurora/texture_upscale.hpp
+new file mode 100644
+index 0000000..d629e00
+--- /dev/null
++++ b/include/aurora/texture_upscale.hpp
+@@ -0,0 +1,27 @@
++#pragma once
++
++// Gatcha Force: sharper text, menu and HUD textures, scaled up when they are loaded.
++
++#include <cstdint>
++#include <span>
++
++namespace aurora {
++
++struct TextureUpscaleStats {
++  uint32_t textures = 0;  // scaled since startup
++  uint64_t bytes = 0;     // RGBA8 bytes they take, before cache evictions
++  double ms = 0;          // total time spent scaling
++  double max_ms = 0;      // slowest texture
++};
++
++inline constexpr uint32_t MaxTextureUpscale = 4;
++
++// Factor for the textures loaded from now on: 0 or 1 leaves them as they are. Any thread.
++// Applies to clamped textures without mipmaps: C4 and IA4, and C8 only if listed below.
++void set_texture_upscale(uint32_t factor) noexcept;
++// C8 textures to scale: low half of the XXH3-128 hash of their data. Call it before drawing starts;
++// the list must outlive the renderer.
++void set_texture_upscale_c8(std::span<const uint64_t> hashes) noexcept;
++TextureUpscaleStats texture_upscale_stats() noexcept;
++
++} // namespace aurora
+diff --git a/lib/gfx/texture_upscale.cpp b/lib/gfx/texture_upscale.cpp
+new file mode 100644
+index 0000000..8a0a385
+--- /dev/null
++++ b/lib/gfx/texture_upscale.cpp
+@@ -0,0 +1,214 @@
++#include "texture_upscale.hpp"
++
++#include <aurora/texture_upscale.hpp>
++#include <tracy/Tracy.hpp>
++
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <chrono>
++#include <cmath>
++#include <cstring>
++#include <mutex>
++#include <vector>
++
++#include <emmintrin.h>
++
++namespace aurora {
++namespace {
++std::atomic<uint32_t> s_factor{0};
++std::span<const uint64_t> s_c8Hashes;
++std::mutex s_statsMutex;
++TextureUpscaleStats s_stats;
++
++constexpr uint32_t Channels = 4;
++
++struct Phase {
++  std::array<float, 4> cubic{}; // texels -1, 0, 1 and 2 from `base`
++  int base = 0;                 // texel to the left of the sample, relative to the current one
++  float t = 0.f;                // distance from it
++};
++
++// Keys cubic with a = -0.5 (Catmull-Rom).
++float cubic(float x) {
++  x = std::fabs(x);
++  if (x < 1.f) {
++    return (1.5f * x - 2.5f) * x * x + 1.f;
++  }
++  return x < 2.f ? ((-0.5f * x + 2.5f) * x - 4.f) * x + 2.f : 0.f;
++}
++
++Phase make_phase(uint32_t i, uint32_t factor) {
++  const float pos = (static_cast<float>(i) + 0.5f) / static_cast<float>(factor) - 0.5f;
++  Phase phase;
++  phase.base = pos < 0.f ? -1 : 0;
++  phase.t = pos - static_cast<float>(phase.base);
++  for (int k = 0; k < 4; ++k) {
++    phase.cubic[k] = cubic(phase.t - static_cast<float>(k - 1));
++  }
++  return phase;
++}
++
++// Plain loops over separate buffers, so that the compiler can vectorize them.
++void min_of_3(uint8_t* __restrict out, const uint8_t* a, const uint8_t* b, const uint8_t* c, size_t count) {
++  for (size_t i = 0; i < count; ++i) {
++    const uint8_t ab = a[i] < b[i] ? a[i] : b[i];
++    out[i] = ab < c[i] ? ab : c[i];
++  }
++}
++
++void max_of_3(uint8_t* __restrict out, const uint8_t* a, const uint8_t* b, const uint8_t* c, size_t count) {
++  for (size_t i = 0; i < count; ++i) {
++    const uint8_t ab = a[i] > b[i] ? a[i] : b[i];
++    out[i] = ab > c[i] ? ab : c[i];
++  }
++}
++
++inline uint32_t load_texel(const uint8_t* p) {
++  uint32_t texel;
++  std::memcpy(&texel, p, sizeof texel);
++  return texel;
++}
++
++// The four channels of a texel as floats.
++inline __m128 load_floats(const uint8_t* p) {
++  const __m128i zero = _mm_setzero_si128();
++  const __m128i bytes = _mm_cvtsi32_si128(static_cast<int>(load_texel(p)));
++  return _mm_cvtepi32_ps(_mm_unpacklo_epi16(_mm_unpacklo_epi8(bytes, zero), zero));
++}
++
++inline __m128 scaled(__m128 v, float k) { return _mm_mul_ps(v, _mm_set1_ps(k)); }
++
++// Contrast by factor: the edge takes about one output pixel.
++constexpr std::array<float, MaxTextureUpscale + 1> Contrast{1.f, 1.f, 2.f, 2.4f, 2.6f};
++} // namespace
++
++void set_texture_upscale(uint32_t factor) noexcept {
++  s_factor.store(std::min(factor, MaxTextureUpscale), std::memory_order_relaxed);
++}
++
++void set_texture_upscale_c8(std::span<const uint64_t> hashes) noexcept { s_c8Hashes = hashes; }
++
++TextureUpscaleStats texture_upscale_stats() noexcept {
++  std::lock_guard lock{s_statsMutex};
++  return s_stats;
++}
++
++namespace gfx {
++uint32_t texture_upscale_factor() noexcept { return s_factor.load(std::memory_order_relaxed); }
++
++bool is_upscaled_c8(uint64_t hash) noexcept {
++  return std::find(s_c8Hashes.begin(), s_c8Hashes.end(), hash) != s_c8Hashes.end();
++}
++
++ByteBuffer upscale_rgba8(const uint8_t* src, uint32_t width, uint32_t height, uint32_t factor) {
++  ZoneScoped;
++  const auto start = std::chrono::steady_clock::now();
++  factor = std::clamp(factor, 2u, MaxTextureUpscale);
++  const uint32_t outWidth = width * factor;
++  const size_t outSize = size_t{outWidth} * height * factor * Channels;
++  ByteBuffer out{outSize};
++  uint8_t* const dst = out.data();
++
++  std::array<Phase, MaxTextureUpscale> phases;
++  for (uint32_t i = 0; i < factor; ++i) {
++    phases[i] = make_phase(i, factor);
++  }
++  const float contrast = Contrast[factor];
++
++  // Source with a border of 2 repeated texels, and the minimum and maximum of each 3x3 block with a
++  // border of 1: no bounds to check below.
++  const size_t stride = (size_t{width} + 4) * Channels;
++  std::vector<uint8_t> padded(stride * (size_t{height} + 4));
++  for (uint32_t y = 0; y < height + 4; ++y) {
++    const uint32_t sy = static_cast<uint32_t>(std::clamp<int>(static_cast<int>(y) - 2, 0, static_cast<int>(height) - 1));
++    uint8_t* row = padded.data() + y * stride;
++    const uint8_t* from = src + size_t{sy} * width * Channels;
++    std::memcpy(row + 2 * Channels, from, size_t{width} * Channels);
++    for (uint32_t k = 0; k < 2; ++k) {
++      std::memcpy(row + k * Channels, from, Channels);
++      std::memcpy(row + (size_t{width} + 2 + k) * Channels, from + (size_t{width} - 1) * Channels, Channels);
++    }
++  }
++  std::vector<uint8_t> low(padded.size()), high(padded.size()), lowRow(padded.size()), highRow(padded.size());
++  for (uint32_t y = 0; y < height + 4; ++y) {
++    const uint8_t* const row = padded.data() + y * stride;
++    min_of_3(lowRow.data() + y * stride + Channels, row, row + Channels, row + 2 * Channels, stride - 2 * Channels);
++    max_of_3(highRow.data() + y * stride + Channels, row, row + Channels, row + 2 * Channels, stride - 2 * Channels);
++  }
++  for (uint32_t y = 1; y < height + 3; ++y) {
++    const uint8_t* const lows = lowRow.data() + y * stride;
++    const uint8_t* const highs = highRow.data() + y * stride;
++    min_of_3(low.data() + y * stride, lows - stride, lows, lows + stride, stride);
++    max_of_3(high.data() + y * stride, highs - stride, highs, highs + stride, stride);
++  }
++
++  for (uint32_t y = 0; y < height; ++y) {
++    for (uint32_t x = 0; x < width; ++x) {
++      const size_t center = (size_t{y} + 2) * stride + (size_t{x} + 2) * Channels;
++      uint8_t* const cell = dst + (size_t{y} * factor * outWidth + size_t{x} * factor) * Channels;
++      // Most of a sheet is flat: nothing changes in the texels that can count here.
++      const uint32_t texel = load_texel(&padded[center]);
++      bool flat = true;
++      for (const size_t p : {center - stride - Channels, center - stride + Channels, center + stride - Channels,
++                             center + stride + Channels}) {
++        flat = flat && load_texel(&low[p]) == texel && load_texel(&high[p]) == texel;
++      }
++      if (flat) {
++        for (uint32_t j = 0; j < factor; ++j) {
++          for (uint32_t i = 0; i < factor; ++i) {
++            std::memcpy(cell + (size_t{j} * outWidth + i) * Channels, &texel, Channels);
++          }
++        }
++        continue;
++      }
++      for (uint32_t j = 0; j < factor; ++j) {
++        const Phase& py = phases[j];
++        const uint8_t* const rows = padded.data() + center + py.base * static_cast<ptrdiff_t>(stride);
++        // Columns -2 to 2, already interpolated vertically.
++        std::array<__m128, 5> columns;
++        std::array<__m128, 3> lows, highs;
++        for (int k = 0; k < 5; ++k) {
++          const uint8_t* p = rows + (k - 2) * static_cast<ptrdiff_t>(Channels);
++          columns[k] = _mm_add_ps(
++              _mm_add_ps(scaled(load_floats(p - stride), py.cubic[0]), scaled(load_floats(p), py.cubic[1])),
++              _mm_add_ps(scaled(load_floats(p + stride), py.cubic[2]), scaled(load_floats(p + 2 * stride), py.cubic[3])));
++        }
++        const size_t bounds = center + py.base * static_cast<ptrdiff_t>(stride);
++        for (int k = 0; k < 3; ++k) {
++          const size_t p = bounds + (k - 1) * static_cast<ptrdiff_t>(Channels);
++          lows[k] = _mm_add_ps(scaled(load_floats(&low[p]), 1.f - py.t), scaled(load_floats(&low[p + stride]), py.t));
++          highs[k] =
++              _mm_add_ps(scaled(load_floats(&high[p]), 1.f - py.t), scaled(load_floats(&high[p + stride]), py.t));
++        }
++        for (uint32_t i = 0; i < factor; ++i) {
++          const Phase& px = phases[i];
++          const __m128* const col = &columns[2 + px.base];
++          const __m128* const lo = &lows[1 + px.base];
++          const __m128* const hi = &highs[1 + px.base];
++          const __m128 value = _mm_add_ps(_mm_add_ps(scaled(col[-1], px.cubic[0]), scaled(col[0], px.cubic[1])),
++                                          _mm_add_ps(scaled(col[1], px.cubic[2]), scaled(col[2], px.cubic[3])));
++          const __m128 bottom = _mm_add_ps(scaled(lo[0], 1.f - px.t), scaled(lo[1], px.t));
++          const __m128 top = _mm_add_ps(scaled(hi[0], 1.f - px.t), scaled(hi[1], px.t));
++          const __m128 middle = scaled(_mm_add_ps(bottom, top), 0.5f);
++          const __m128 sharp = _mm_add_ps(middle, scaled(_mm_sub_ps(value, middle), contrast));
++          const __m128 limited = _mm_min_ps(_mm_max_ps(sharp, bottom), top);
++          const __m128i rounded = _mm_cvttps_epi32(_mm_add_ps(limited, _mm_set1_ps(0.5f)));
++          const __m128i words = _mm_packs_epi32(rounded, rounded);
++          const int pixel = _mm_cvtsi128_si32(_mm_packus_epi16(words, words));
++          std::memcpy(cell + (size_t{j} * outWidth + i) * Channels, &pixel, sizeof pixel);
++        }
++      }
++    }
++  }
++
++  const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
++  std::lock_guard lock{s_statsMutex};
++  ++s_stats.textures;
++  s_stats.bytes += outSize;
++  s_stats.ms += ms;
++  s_stats.max_ms = std::max(s_stats.max_ms, ms);
++  return out;
++}
++} // namespace gfx
++} // namespace aurora
+diff --git a/lib/gfx/texture_upscale.hpp b/lib/gfx/texture_upscale.hpp
+new file mode 100644
+index 0000000..d8f2af6
+--- /dev/null
++++ b/lib/gfx/texture_upscale.hpp
+@@ -0,0 +1,16 @@
++#pragma once
++
++#include "../internal.hpp"
++
++#include <cstdint>
++
++namespace aurora::gfx {
++uint32_t texture_upscale_factor() noexcept;
++bool is_upscaled_c8(uint64_t hash) noexcept;
++
++// Scales an RGBA8 image by an integer factor (2 to MaxTextureUpscale). Each channel is interpolated
++// with a bicubic kernel and its contrast is raised between the minimum and maximum of the source
++// texels around it: the soft edge of a letter keeps its place and becomes narrower, and gradients
++// do not overshoot.
++ByteBuffer upscale_rgba8(const uint8_t* src, uint32_t width, uint32_t height, uint32_t factor);
++} // namespace aurora::gfx
+diff --git a/lib/gx/texture.cpp b/lib/gx/texture.cpp
+index 33a8c99..81ad2ac 100644
+--- a/lib/gx/texture.cpp
++++ b/lib/gx/texture.cpp
+@@ -6,6 +6,7 @@
+ #include "../gfx/tex_palette_conv.hpp"
+ #include "../gfx/texture_convert.hpp"
+ #include "../gfx/texture_replacement.hpp"
++#include "../gfx/texture_upscale.hpp"
+ #include "shader_info.hpp"
+ 
+ #include <absl/container/flat_hash_map.h>
+@@ -75,18 +76,20 @@ struct TextureContentKey {
+   XXH128_hash_t tlutHash{};
+   u32 tlutFormat = 0;
+   u16 tlutEntries = 0;
++  u32 upscale = 1;
+ 
+   bool operator==(const TextureContentKey& rhs) const noexcept {
+     return textureHash.low64 == rhs.textureHash.low64 && textureHash.high64 == rhs.textureHash.high64 &&
+            width == rhs.width && height == rhs.height && format == rhs.format && mipCount == rhs.mipCount &&
+            tlutHash.low64 == rhs.tlutHash.low64 && tlutHash.high64 == rhs.tlutHash.high64 &&
+-           tlutFormat == rhs.tlutFormat && tlutEntries == rhs.tlutEntries;
++           tlutFormat == rhs.tlutFormat && tlutEntries == rhs.tlutEntries && upscale == rhs.upscale;
+   }
+ 
+   template <typename H>
+   friend H AbslHashValue(H h, const TextureContentKey& key) {
+     return H::combine(std::move(h), key.textureHash.low64, key.textureHash.high64, key.width, key.height, key.format,
+-                      key.mipCount, key.tlutHash.low64, key.tlutHash.high64, key.tlutFormat, key.tlutEntries);
++                      key.mipCount, key.tlutHash.low64, key.tlutHash.high64, key.tlutFormat, key.tlutEntries,
++                      key.upscale);
+   }
+ };
+ 
+@@ -222,6 +225,24 @@ void store_cached_texture(const GXTexObj_& obj, gfx::TextureHandle handle, u32 t
+   }
+ }
+ 
++// Factor for a text, menu or HUD texture. A repeated one would show the seam.
++u32 upscale_factor(const GXTexObj_& obj, const XXH128_hash_t& hash) {
++  const u32 factor = gfx::texture_upscale_factor();
++  const u32 format = obj.format();
++  const bool flat = format == GX_TF_C4 || format == GX_TF_IA4 ||
++                    (format == GX_TF_C8 && factor > 1 && gfx::is_upscaled_c8(hash.low64));
++  if (factor < 2 || !flat || obj.mip_count() > 1 || obj.wrap_s() != GX_CLAMP || obj.wrap_t() != GX_CLAMP) {
++    return 1;
++  }
++  return factor;
++}
++
++gfx::TextureHandle new_upscaled_texture(const GXTexObj_& obj, const gfx::ConvertedTexture& source, u32 factor) {
++  const auto data = gfx::upscale_rgba8(source.data.data(), obj.width(), obj.height(), factor);
++  return gfx::new_static_texture_2d(obj.width() * factor, obj.height() * factor, 1, GX_TF_RGBA8_PC,
++                                    {data.data(), data.size()}, false, "GX Upscaled Texture");
++}
++
+ gfx::TextureHandle find_content_texture(const TextureContentKey& key) {
+   if (const auto* handle = s_contentCache.find(key)) {
+     ++s_stats.contentHits;
+@@ -633,6 +654,8 @@ gfx::TextureHandle resolve_static_texture(const GXTexObj_& obj) {
+     if (!keys.has_value()) {
+       keys = hash_texture_source(obj, nullptr, BuildSourceKeyForDebug);
+     }
++    const u32 upscale = upscale_factor(obj, keys->contentKey.textureHash);
++    keys->contentKey.upscale = upscale;
+     handle = find_content_texture(keys->contentKey);
+     if (!handle) {
+ #if DEBUG
+@@ -642,8 +665,14 @@ gfx::TextureHandle resolve_static_texture(const GXTexObj_& obj) {
+       const auto nameStr = "GX Static Texture";
+ #endif
+       const size_t sourceBytes = texture_source_size(obj.format(), obj.width(), obj.height(), obj.mip_count());
+-      handle = gfx::new_static_texture_2d(obj.width(), obj.height(), obj.mip_count(), obj.format(),
+-                                          {static_cast<const uint8_t*>(obj.data), sourceBytes}, false, nameStr);
++      const ArrayRef source{static_cast<const uint8_t*>(obj.data), sourceBytes};
++      if (upscale > 1) {
++        handle = new_upscaled_texture(obj, gfx::convert_texture(obj.format(), obj.width(), obj.height(), 1, source),
++                                      upscale);
++      } else {
++        handle = gfx::new_static_texture_2d(obj.width(), obj.height(), obj.mip_count(), obj.format(), source, false,
++                                            nameStr);
++      }
+       ++s_stats.misses;
+       s_stats.uploadBytes += texture_handle_size(handle);
+       cache_content_texture(std::move(keys->contentKey), handle);
+@@ -686,6 +715,8 @@ gfx::TextureHandle resolve_static_palette_texture(const GXTexObj_& obj, const GX
+     if (!keys.has_value()) {
+       keys = hash_texture_source(obj, &tlut, false);
+     }
++    const u32 upscale = upscale_factor(obj, keys->contentKey.textureHash);
++    keys->contentKey.upscale = upscale;
+     handle = find_content_texture(keys->contentKey);
+     if (!handle) {
+       const size_t textureBytes = texture_source_size(obj.format(), obj.width(), obj.height(), obj.mip_count());
+@@ -696,9 +727,13 @@ gfx::TextureHandle resolve_static_palette_texture(const GXTexObj_& obj, const GX
+       if (converted.data.empty()) {
+         return {};
+       }
+-      handle = gfx::new_static_texture_2d(obj.width(), obj.height(), obj.mip_count(), GX_TF_RGBA8_PC,
+-                                          {converted.data.data(), converted.data.size()}, false,
+-                                          "GX Static Palette Texture");
++      if (upscale > 1) {
++        handle = new_upscaled_texture(obj, converted, upscale);
++      } else {
++        handle = gfx::new_static_texture_2d(obj.width(), obj.height(), obj.mip_count(), GX_TF_RGBA8_PC,
++                                            {converted.data.data(), converted.data.size()}, false,
++                                            "GX Static Palette Texture");
++      }
+       handle->hasArbitraryMips = converted.hasArbitraryMips;
+       ++s_stats.misses;
+       s_stats.uploadBytes += texture_handle_size(handle);

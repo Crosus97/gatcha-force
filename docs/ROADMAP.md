@@ -267,10 +267,16 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 - [ ] Build de pruebas: sin empezar.
 
 **Lo siguiente, en este orden:**
-1. **Textos (#3): investigado, sin implementar** (`docs/ANALISIS.md`, «Textos»). Propuesta, pendiente de que el
-   usuario decida: escalador propio de bordes al cargar cada textura de texto, y medirlo en la Deck.
+1. **Textos (#3): escalador hecho** (`docs/RUNTIME-NATIVO.md`, 17.34). Falta medirlo en la Deck
+   (`tools/deck/medida/gatcha-medida-textos.sh`). «Fuente moderna»: investigada, sin implementar
+   (`docs/ANALISIS.md`, «Fuente moderna»); falta que el usuario elija tipografía. Sería una opción del menú (#2).
 2. **Menú de ajustes (#2).**
 3. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
+
+**Idea para más adelante: retratos de borgs en alta resolución.** Son dibujos pequeños (casi todos C8, de 72x96 a
+184x320) y el escalador no los toca. Se podrían volver a fotografiar en la máquina del jugador: dibujar el modelo 3D
+del borg, que está en su ISO, en la misma postura y a más resolución. Sin comprobar: si cada retrato sale de un modelo
+del disco, y con qué postura, cámara y luces.
 
 **Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas que quedan la primera vez que
 sale cada shader (#12; en la sesión de la 0.1.1, la peor de 0,28 s) y las líneas del entrelazado en el opening (#22).
