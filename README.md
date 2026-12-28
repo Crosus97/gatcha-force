@@ -2,44 +2,41 @@
 
 Port nativo no oficial de *Gotcha Force* (Capcom, GameCube, 2003) a PC mediante recompilación estática.
 
-- Objetivo principal: Linux x86_64, para jugarlo en Steam Deck.
-- Objetivo secundario: Windows x64.
+*Unofficial native PC port of Gotcha Force (GameCube) for Linux and Steam Deck. You need your own disc image (USA, `GG4E08`);
+nothing from the game is included. Downloads and notes in English: [Releases](https://github.com/Crosus97/gatcha-force/releases).*
 
-El repositorio no contiene ningún dato del juego. Hace falta un dump propio del disco
-(`GG4E08`, versión USA, revisión 0).
+**Versión actual: 0.1.2 (alfa), para Linux x86_64 y Steam Deck.** Puede fallar.
 
-Ese ISO es lo único que necesita el proyecto. Todo, incluidas las mejoras (panorámico,
-interfaz, ajustes), se construye en tu máquina a partir de él: no hace falta BIOS de GameCube,
-ni ficheros de otros juegos, ni packs de texturas o audio de terceros.
+- **Funciona:** combates a 60 FPS en la Deck, sonido, vídeos, mando, teclado y guardado. Trae un menú de ajustes dentro del
+  juego, y dibuja los textos, los menús y el HUD más nítidos que el original.
+- **Falta:** vibración, panorámico y la versión para Windows, que ya compila y funciona, pero aún no tiene descarga.
+- **Sin probar:** una historia completa de principio a fin.
+
+El repositorio no contiene ningún dato del juego. Hace falta un dump propio del disco (`GG4E08`, versión USA, revisión 0),
+y es lo único que necesita el proyecto. Todo, incluidas las mejoras, se construye en tu máquina a partir de él: no hace
+falta BIOS de GameCube, ni ficheros de otros juegos, ni packs de texturas o audio de terceros.
 
 ## Cómo funciona
 
-El objetivo es un port nativo, no recompilación más emulación:
+Es un port nativo, no un emulador:
 
-1. [DolRecomp](https://github.com/ExpansionPak/DolRecomp) traduce el código PowerPC de `main.dol` a C.
-   El resultado es un módulo nativo que se ejecuta sin emulación de CPU.
-2. Las funciones del SDK de GameCube que hablan con el hardware (OS, DVD, PAD/SI, CARD,
-   AI/DSP/AX, VI…) se sustituyen por versiones nativas.
-3. Un renderizador propio traduce las órdenes GX del juego a Vulkan o D3D12, y un mezclador
-   nativo sustituye al DSP.
-4. No se emula el hardware de la consola: ni GPU, ni DSP, ni reloj de ciclos (CoreTiming).
+1. [DolRecomp](https://github.com/ExpansionPak/DolRecomp) traduce a C el código PowerPC del juego, y tu máquina lo compila.
+2. Las funciones del SDK de GameCube que hablan con el hardware (sistema, disco, mandos, tarjeta, audio, vídeo) se
+   sustituyen por versiones nativas, en `runtime/`.
+3. [aurora](https://github.com/encounter/aurora) traduce las órdenes gráficas del juego a Vulkan o D3D12. El sonido lo mezcla un mezclador propio.
+4. No se emula el hardware de la consola: ni GPU, ni DSP, ni reloj de ciclos.
 
-El diseño está en `docs/RUNTIME-NATIVO.md`. Está en desarrollo, en `runtime/`.
+El diseño está en `docs/RUNTIME-NATIVO.md`. Las versiones 0.0.x iban sobre
+[ModernGekko](https://github.com/ExpansionPak/ModernGekko), que reutiliza el núcleo de Dolphin; ahora solo sirve para comparar
+resultados y no va en la release. La estructura inicial y el `Makefile` vienen de
+[ModernGekko-Template](https://github.com/ExpansionPak/ModernGekko-Template) (commit `c2553a99`).
 
-Para montar el entorno de desarrollo en otra máquina: `docs/ENTORNO.md`.
+## Instalar
 
-**Estado actual: 0.1.2 (alfa).** Lleva el runtime nativo, que llegó con la 0.1.0. Las 0.0.x iban sobre
-[ModernGekko](https://github.com/ExpansionPak/ModernGekko), que reutiliza el núcleo de Dolphin; ahora
-solo sirve de referencia para las pruebas y no va en la release.
+Lo más cómodo es [RecompLauncher](https://recomplauncher.com): descarga la release, te pide la ISO y prepara el juego. La
+primera vez compila durante unos minutos (unos 7 y medio en la Deck).
 
-La estructura y el `Makefile` vienen de
-[ModernGekko-Template](https://github.com/ExpansionPak/ModernGekko-Template)
-(commit `c2553a99`). Su README original está en `docs/PLANTILLA-ModernGekko.md`,
-con las dependencias por sistema operativo y todas las variables del `Makefile`.
-
-## Uso rápido (Linux)
-
-Con la release, `<datos>` es la carpeta donde quieres el juego compilado y las partidas:
+A mano, con la descarga de [Releases](https://github.com/Crosus97/gatcha-force/releases): `<datos>` es la carpeta donde quieres el juego compilado y las partidas:
 
 ```sh
 ./gatcha-force --prepare "--game=<tu ISO>" --data <datos>
@@ -81,7 +78,8 @@ sustituye queda en `sustituidas/`.
 - `docs/PRUEBA-STEAMDECK.md`: cómo probar una release en la Deck.
 - `patches/README.md`: parches propios sobre los submódulos.
 - `docs/ENTORNO.md`: entorno de desarrollo, para montar el proyecto en otra máquina (Windows, WSL y Deck).
-- `docs/ROADMAP.md`: fases del proyecto y estado.
+- `docs/ROADMAP.md`: estado y lo que viene.
+- `docs/HISTORIAL.md`: lo anterior a la 0.1.2.
 - `docs/RUNTIME-NATIVO.md`: diseño del runtime nativo.
 - `CLAUDE.md`: contexto para trabajar en el repo con Claude Code.
 

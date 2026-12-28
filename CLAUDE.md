@@ -45,5 +45,6 @@ los dos desde el principio.
 
 - `docs/ANALISIS.md`: hechos verificados del disco y del ejecutable.
 - `docs/ROADMAP.md`: fases y estado. Actualizarlo al cerrar tareas.
+- `docs/HISTORIAL.md`: fases y estado anteriores a la 0.1.2, con las versiones sobre ModernGekko.
 - `docs/RUNTIME-NATIVO.md`: diseño del runtime nativo (camino principal del proyecto).
 - `docs/PLANTILLA-ModernGekko.md`: README original de la plantilla (dependencias, targets).

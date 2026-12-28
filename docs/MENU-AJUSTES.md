@@ -17,7 +17,7 @@ Más adelante, cada uno con su issue: formato de imagen (#1), vibración (17.30)
 (#4). El menú no enseña un ajuste hasta que funciona.
 
 Fuera, y por qué:
-- **Límite de FPS:** falta entender antes el código de cámara y de dibujo (`docs/ROADMAP.md`, fase 5).
+- **Límite de FPS:** falta entender antes el código de cámara y de dibujo (#11).
 - **Volumen de música y efectos (#17, cerrado):** el OPTION del juego ya tiene BGM, SFX y VOICE por separado, y
   funcionan en el runtime (`docs/RUNTIME-NATIVO.md`, 17.35).
 - **Saltar los logos:** cambia el arranque del juego; se estudia aparte.
