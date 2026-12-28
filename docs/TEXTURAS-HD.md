@@ -94,3 +94,7 @@ La conversión de PBRify se repite con `tools/texturas-hd/convierte_pbrify.py` y
 - Tres demos (semillas 0x1234, 0x2222 y 0x3333) a x4 en Windows: de 82 a 94 texturas y de 31 a 35 MB por combate, sin ficheros con error.
 - Ponerlas o quitarlas en marcha: 13 y 1 ms. Al quitarlas vuelve la imagen original.
 - Con un límite menor que lo que usa la escena (15 MB), aurora las descarta y carga sin parar (10.572 veces): el límite tiene que ir holgado.
+- **Fluidez en el portátil** (demo 0x1234, x4, resolución x2): 59,5 FPS con ellas y 59,4 y 59,5 sin ellas; trabajo de dibujo, 0,27 ms frente a 0,28.
+- **Cuánto tarda en aparecer cada textura:** 7 ms de media y 19 como mucho, uno o dos fotogramas; mientras, se ve la original o una reducida.
+  La primera vez que se juega, con los shaders sin compilar, hasta 831 ms: coincide con la parada que ya hacen los shaders, con la imagen quieta.
+- **En la Deck, sin medir todavía.** Preparado: `tools/deck/medida/gatcha-medida-texturas.sh`.
