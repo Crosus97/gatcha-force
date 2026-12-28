@@ -3,6 +3,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cfloat>
 #include <cstdio>
 #include <ctime>
 #include <vector>
@@ -181,6 +182,22 @@ void Osd::second(Clock::time_point now) {
                 static_cast<unsigned long long>(game_.cuts), static_cast<unsigned long long>(game_.dropped),
                 cpu_system_, cpu_process_, ghz_, shown_.hitches, shown_.cause.c_str());
   log_ << line << std::flush;
+}
+
+void draw_pipeline_notice(ImDrawList& list, float width, float height, float phase) {
+  static constexpr const char* kText = "Preparando gr\xC3\xA1" "ficos";
+  const float scale = std::max(1.0f, height / 720.0f);
+  const float size = 13 * scale, radius = 6 * scale, pad = 7 * scale, margin = 10 * scale;
+  ImFont* font = ImGui::GetFont();
+  const ImVec2 text = font->CalcTextSizeA(size, FLT_MAX, 0, kText);
+  const ImVec2 max{width - margin, height - margin};
+  const ImVec2 min{max.x - text.x - 2 * radius - 3 * pad, max.y - std::max(text.y, 2 * radius) - 2 * pad};
+  list.AddRectFilled(min, max, IM_COL32(0, 0, 0, 165), 5 * scale);
+  const ImVec2 center{min.x + pad + radius, (min.y + max.y) / 2};
+  constexpr float kTurn = 6.2831853f;
+  list.PathArcTo(center, radius, kTurn * phase, kTurn * (phase + 0.72f), 24);
+  list.PathStroke(IM_COL32(255, 255, 255, 235), 0, 2 * scale);
+  list.AddText(font, size, {center.x + radius + pad, center.y - text.y / 2}, IM_COL32(255, 255, 255, 235), kText);
 }
 
 void Osd::draw() const {

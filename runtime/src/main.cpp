@@ -51,6 +51,7 @@
 #include <aurora/gfx.h>
 #include <aurora/main.h>
 #include <aurora/pad.hpp>
+#include <aurora/pipeline_wait.hpp>
 #include <dolphin/gx.h>
 #include <dolphin/gx/GXAurora.h>
 #include <dolphin/pad.h>
@@ -421,6 +422,9 @@ int main(int argc, char* argv[]) {
   // Imagen 4:3 con bandas en pantallas de otra proporción. Hay que pedirlo: aurora declara FIT por
   // defecto, pero el ajuste que lo aplica arranca apagado y la imagen se estira.
   AuroraSetViewportPolicy(AURORA_VIEWPORT_FIT);
+#if GATCHA_HAVE_MODULE
+  aurora::set_pipeline_notice(&gatcha::draw_pipeline_notice);
+#endif
   std::printf("gatcha-runtime: backend %s, ventana %ux%u\n", backend_name(info.backend), info.windowSize.width,
               info.windowSize.height);
   std::fflush(stdout);
@@ -462,6 +466,7 @@ int main(int argc, char* argv[]) {
   std::chrono::steady_clock::time_point frozen_until{};
   bool have_frame = false;
   uint32_t pipelines_seen = 0;
+  double waited_seen = 0;
 #endif
   while (!exiting) {
     const AuroraEvent* event = aurora_update();
@@ -537,13 +542,16 @@ int main(int argc, char* argv[]) {
       osd.frame(ms, aurora_get_stats()->createdPipelines,
                 {guest.live.work_ms, guest.live.sound_ms, guest.live.cuts, guest.live.dropped});
       osd.draw();
-      if (ms > 25.0) {
+      // La espera a los shaders nuevos no está en `ms`: la hace el hilo de dibujo de aurora.
+      const double waited = aurora::pipeline_wait_stats().waited_ms;
+      if (ms > 25.0 || waited - waited_seen > 25.0) {
         const uint32_t created = aurora_get_stats()->createdPipelines;
-        std::printf("[gx] fotograma %ld: aurora tarda %.1f ms (%u shaders nuevos desde el aviso anterior)\n",
-                    game_frames, ms, created - pipelines_seen);
+        std::printf("[gx] fotograma %ld: aurora tarda %.1f ms y espera %.1f ms a los shaders (%u nuevos desde el aviso anterior)\n",
+                    game_frames, ms, waited - waited_seen, created - pipelines_seen);
         std::fflush(stdout);
         pipelines_seen = created;
       }
+      waited_seen = waited;
     }
 #else
     if (exiting || !aurora_begin_frame()) continue;

@@ -205,7 +205,7 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
     - [x] Comparar las imágenes por trozos y con `--gx-entero`: idénticas píxel a píxel (17.25).
     - [x] `--espera-activa auto` por defecto en Linux.
     - [ ] Picos fijos de la demo (lecturas 4161, 4374 y 5313): son CPU del juego, no disco ni shaders.
-    - [ ] Primera aparición de cada shader: paradas de hasta 1,7 s en la Deck (#12).
+    - [ ] Primera aparición de cada shader: paradas de hasta 1,7 s en la Deck (#12). Reducidas en Windows (17.31); falta medir en la Deck.
     - [ ] **Antes de la primera release del runtime nativo:** canales auxiliares, Dolby y retardo entre
           oídos hacen hoy que el runtime se pare (vale para desarrollo). Tiene que pasar a ser un aviso en
           el registro, y el juego sigue sonando sin ese efecto.
@@ -223,15 +223,18 @@ La release solo lleva herramientas. El módulo se construye en la máquina del j
   - [ ] M3: combate jugable.
   - [ ] M4: Deck y release.
 
-### Estado para retomar (27-12-2026, runtime nativo)
+### Estado para retomar (28-12-2026, runtime nativo)
 
 **Rama `runtime/m0`.** Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo de hoy está en
 `docs/RUNTIME-NATIVO.md`, 17.25 a 17.30. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
 parte de M2. Se ha jugado un combate del modo historia en el PC.
 
 **Release 0.1.0 (alfa), publicada el 27-12-2026** (tag `v0.1.0`, sin merge a `main`). Primera con el runtime nativo, para RecompLauncher (17.30). Notas en
-`packaging/notas/0.1.0.md`. Falta probarla en la Deck (tiempo de
-`prepare`, opening, combate y guardar). En la Deck hay instalada una 0.0.3, según el registro de RecompLauncher.
+`packaging/notas/0.1.0.md`. Probada en la Deck: `prepare` en unos 12 minutos, sin cierres, sonido bien y partida cargada. Baja a
+30-40 FPS en combates cargados. Falta guardar.
+
+**Para la 0.1.1 (sin publicar):** shaders en paralelo con el icono «Preparando gráficos» (17.31) y un runtime un 6 % más
+barato en combate (17.32, medido en WSL). Ninguna de las dos cosas está medida en la Deck.
 
 **Hecho el 27-12-2026:**
 
@@ -257,9 +260,10 @@ parte de M2. Se ha jugado un combate del modo historia en el PC.
 - [ ] Build de pruebas: sin empezar.
 
 **Lo siguiente, en este orden:**
-1. Probar la 0.1.0 en la Deck.
-2. Vibración (lo averiguado, en 17.30).
-3. Build de pruebas.
+1. Perfil del combate en la Deck, por funciones y por tipo de trabajo, y opciones para el código que genera DolRecomp.
+2. 0.1.1.
+3. Interfaz nítida, empezando por los textos (#3): investigar antes de implementar.
+4. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
 
 **Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas de la primera aparición de
 cada shader (#12) y las líneas del entrelazado en el opening (#22).

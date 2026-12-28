@@ -19,10 +19,10 @@ set(AURORA_ENABLE_THP OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_RMLUI OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(AURORA_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
-if (NOT EXISTS "${GATCHA_ROOT}/lib/aurora/CMakeLists.txt")
-  message(FATAL_ERROR "Falta lib/aurora: git submodule update --init lib/aurora")
-endif ()
-add_subdirectory("${GATCHA_ROOT}/lib/aurora" "${CMAKE_BINARY_DIR}/aurora" EXCLUDE_FROM_ALL)
+# Se compila una copia con los parches de patches/aurora/.
+include(cmake/PatchedCopy.cmake)
+gatcha_patched_copy(aurora GATCHA_AURORA_SRC)
+add_subdirectory("${GATCHA_AURORA_SRC}" "${CMAKE_BINARY_DIR}/aurora" EXCLUDE_FROM_ALL)
 
 # --- GXRuntime: núcleo de CPU del módulo (third_party/GXRuntime, GPL-3.0-or-later) ------
 # El runtime solo necesita sus cabeceras (CPUState y la ABI del módulo). Las fuentes las compila
@@ -193,6 +193,6 @@ endif ()
 
 # En Windows aurora enlaza Dawn y SDL3 como DLL: se copian junto al ejecutable (también las de
 # DXC que Dawn carga en tiempo de ejecución).
-include("${GATCHA_ROOT}/lib/aurora/cmake/AuroraCopyRuntimeDLLs.cmake")
+include("${GATCHA_AURORA_SRC}/cmake/AuroraCopyRuntimeDLLs.cmake")
 aurora_copy_runtime_dlls(gatcha-runtime)
 aurora_copy_runtime_dlls(gatcha-dol)

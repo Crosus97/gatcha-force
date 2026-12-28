@@ -1972,6 +1972,55 @@ con `0x40 << 16 | modo | orden` y a `SITransferCommands` (retornos 80213BC4 y 80
 (combate) y 800FF8C4 (OPTION: activar la vibración lanza el patrón 5). Para la traza en ModernGekko, el guion
 `1000:START,1200:RIGHT,1260:UP,1330:A` lleva a OPTION con la tarjeta vacía.
 
+### 17.31 Paradas por shaders nuevos (27-12-2026)
+
+aurora ya guardaba en disco los shaders vistos: su configuración (`cache/aurora/pipeline_cache.db`) y lo compilado
+(`dawn_cache.db`). Al arrancar los prepara en segundo plano. Demo en Windows, semilla 0x1234, 5.200 fotogramas y
+una carpeta `--datos` vacía: 25 paradas de más de 25 ms en la primera sesión y **ninguna en la segunda**. Faltaba la primera vez: un
+solo hilo de compilación, y el hilo que graba el fotograma esperaba cada shader nuevo antes de pedir el siguiente.
+
+`patches/aurora/0001-shaders-en-paralelo.patch`:
+- Hasta 4 hilos (la mitad de los del equipo). Solo uno prepara la caché al arrancar, como antes.
+- Grabar el fotograma ya no espera: encola. Espera el hilo de dibujo de aurora al llegar a un dibujo cuyo shader
+  no está. No se omite ningún dibujo.
+- Si la espera pasa de 50 ms, ese hilo presenta otra vez el último fotograma con el icono «Preparando gráficos». Si
+  pasa de 20 ms, el icono sigue 700 ms más para que no parpadee. El icono lo dibuja el runtime (`draw_pipeline_notice`).
+
+Misma demo, caché vacía, hasta el fotograma 5.400:
+
+| Windows, 209 shaders | Antes | Ahora |
+|---|---|---|
+| Suma de las paradas de más de 25 ms | 13,3 s | 3,2 s |
+| La peor | 3,43 s (44 shaders) | 0,80 s (54 shaders) |
+
+- Imagen: 8 de 8 fotogramas (4400-4403 y 4900-4903) idénticos píxel a píxel entre las dos versiones.
+- Icono durante la espera: visto en Linux leyendo la ventana del runtime con `XGetImage`. En Windows, `PrintWindow`
+  no responde mientras el hilo principal espera; ahí se ha visto el icono después de la espera.
+- **Sin medir en la Deck.**
+
+### 17.32 Combate cargado: runtime más barato (28-12-2026)
+
+Bajadas a 30-40 FPS en un combate jugado en la Deck: el hilo del juego tardaba 17-20 ms por fotograma. Combate
+reproducible con guion (Sunnyside Park, semilla 0x1234, lecturas 3500-4399), medido **en WSL (i7-12800H), no en la
+Deck**; tres pasadas alternadas por versión.
+
+- **Ganchos:** la búsqueda binaria en cada función sustituida pasa a una tabla con un sitio por instrucción.
+- **Puente GX:** búfer propio que escribe cada valor de una vez en lugar de byte a byte, y la disposición del
+  vértice se calcula al cambiar el formato y no en cada dibujo.
+
+| CPU del hilo del juego por fotograma | Antes | Ahora |
+|---|---|---|
+| Media (las tres pasadas) | 8,90 ms (8,61, 9,15 y 8,94) | 8,37 ms (8,53, 8,29 y 8,29) |
+| De ella, puente GX | 0,88 ms | 0,63 ms |
+
+Lo que recibe aurora es lo mismo: en 2.725 fotogramas con la misma entrada (`--volcado-gx`, 151 MB) solo cambian los
+punteros a la RAM, todos con el mismo desplazamiento. Solo 74 de ellos son del combate: dos ejecuciones no llevan los
+mismos fotogramas.
+
+Perfil del mismo combate, versión anterior: ninguna función del juego pasa del 1,1 %. Matrices y vectores del SDK,
+10,1 % con sus ayudas. Versiones SSE2 de `ps_madd` y familia (idénticas bit a bit en 240 millones de casos) no dan
+ganancia medible aquí (8,52 ms de media), así que no están incluidas.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

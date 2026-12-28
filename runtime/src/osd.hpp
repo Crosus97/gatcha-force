@@ -9,6 +9,8 @@
 #include <fstream>
 #include <string>
 
+struct ImDrawList;
+
 namespace gatcha {
 
 // Lo que deja el hilo del juego una vez por fotograma.
@@ -17,6 +19,10 @@ struct OsdGame {
   double sound_ms = 0;  // colchón de sonido
   uint64_t cuts = 0, dropped = 0;
 };
+
+// Icono «Preparando gráficos», abajo a la derecha. `phase` (0-1) es la vuelta de la rueda. aurora lo
+// pone sobre el último fotograma mientras espera a que se compile un shader (patches/aurora).
+void draw_pipeline_notice(ImDrawList& list, float width, float height, float phase);
 
 class Osd {
 public:

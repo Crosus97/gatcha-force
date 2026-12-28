@@ -1,0 +1,475 @@
+diff --git a/include/aurora/pipeline_wait.hpp b/include/aurora/pipeline_wait.hpp
+new file mode 100644
+index 0000000..309eb79
+--- /dev/null
++++ b/include/aurora/pipeline_wait.hpp
+@@ -0,0 +1,24 @@
++#pragma once
++
++// Gatcha Force: waiting for new pipelines without blocking the recording thread.
++
++#include <cstdint>
++
++struct ImDrawList;
++
++namespace aurora {
++
++struct PipelineWaitStats {
++  uint32_t waits = 0;    // times the renderer had to wait for a pipeline
++  double waited_ms = 0;  // total time waited
++};
++
++// Draws the "preparing graphics" notice on a display of the given size; phase goes from 0 to 1.
++// Called on the main thread.
++using PipelineNotice = void (*)(ImDrawList& list, float width, float height, float phase);
++
++// While the renderer waits for new pipelines, the last frame is presented again with the notice.
++void set_pipeline_notice(PipelineNotice notice) noexcept;
++PipelineWaitStats pipeline_wait_stats() noexcept;
++
++} // namespace aurora
+diff --git a/lib/gfx/frame.cpp b/lib/gfx/frame.cpp
+index 82e25ea..d19a429 100644
+--- a/lib/gfx/frame.cpp
++++ b/lib/gfx/frame.cpp
+@@ -526,9 +526,29 @@ void initialize() {
+   initialize_pipeline_cache();
+ }
+ 
++// Render worker only. Its source is not written again until the frame being encoded is submitted.
++static std::optional<present::Request> g_lastPresent;
++static PresentClock::time_point g_noticeUntil{};
++
++static void submit_with_notice(present::Request request) {
++  if (auto drawData = imgui::with_pipeline_notice(request.imguiDrawData)) {
++    request.imguiDrawData = std::move(drawData);
++  }
++  present::submit(request);
++}
++
++void present_pipeline_notice() {
++  if (g_lastPresent) {
++    submit_with_notice(*g_lastPresent);
++  }
++}
++
++void extend_pipeline_notice() { g_noticeUntil = PresentClock::now() + std::chrono::milliseconds{700}; }
++
+ void shutdown() {
+   render_worker::synchronize();
+   render_worker::shutdown();
++  g_lastPresent.reset();
+   g_processEventsQueued.store(false, std::memory_order_release);
+   g_lastPresentNs.store(0, std::memory_order_release);
+   g_presentPeriodNs.store(0, std::memory_order_release);
+@@ -701,7 +721,16 @@ void end_frame(EndFrameCallback callback) {
+       callback(encoder, std::move(afterSubmitCallbacks));
+     }
+     for (const auto& request : packet.presents) {
+-      present::submit(request);
++      if (!request.primary) {
++        present::submit(request);
++        continue;
++      }
++      if (PresentClock::now() < g_noticeUntil) {
++        submit_with_notice(request);
++      } else {
++        present::submit(request);
++      }
++      g_lastPresent = request;
+     }
+     webgpu::gpu_prof::frame_end();
+     webgpu::gpu_prof::after_submit();
+diff --git a/lib/gfx/frame.hpp b/lib/gfx/frame.hpp
+index 9e1152c..c033db3 100644
+--- a/lib/gfx/frame.hpp
++++ b/lib/gfx/frame.hpp
+@@ -38,5 +38,9 @@ void end_frame(EndFrameCallback callback);
+ uint32_t current_frame() noexcept;
+ void gpu_synchronize();
+ void after_present() noexcept;
++// Render worker only: presents the last frame again with the pipeline notice.
++void present_pipeline_notice();
++// Render worker only: keeps the notice on the next frames for a moment, so that it does not flicker.
++void extend_pipeline_notice();
+ float calculate_fps() noexcept;
+ } // namespace aurora::gfx
+diff --git a/lib/gfx/pipeline_cache.cpp b/lib/gfx/pipeline_cache.cpp
+index 46a9903..8f24f96 100644
+--- a/lib/gfx/pipeline_cache.cpp
++++ b/lib/gfx/pipeline_cache.cpp
+@@ -1,7 +1,9 @@
+ #include "pipeline_cache.hpp"
+ 
+ #include "clear.hpp"
++#include "frame.hpp"
+ #include "frame_packet.hpp"
++#include "render_worker.hpp"
+ #include "resources.hpp"
+ #include "hash.hpp"
+ #include "../gx/pipeline.hpp"
+@@ -12,8 +14,11 @@
+ #include "../sqlite_utils.hpp"
+ #include "../webgpu/gpu.hpp"
+ 
++#include <aurora/pipeline_wait.hpp>
++
+ #include <algorithm>
+ #include <atomic>
++#include <chrono>
+ #include <condition_variable>
+ #include <deque>
+ #include <filesystem>
+@@ -24,6 +29,7 @@
+ #include <ranges>
+ #include <variant>
+ #include <thread>
++#include <vector>
+ 
+ #include <SDL3/SDL_iostream.h>
+ #include <absl/container/flat_hash_map.h>
+@@ -80,7 +86,7 @@ constexpr size_t BuildPipelinesPerFrame = 5;
+ #else
+ constexpr size_t BuildPipelinesPerFrame = 1;
+ #endif
+-static std::thread g_pipelineThread;
++static std::vector<std::thread> g_pipelineThreads;
+ static std::atomic_bool g_pipelineThreadEnd = false;
+ static std::condition_variable g_pipelineQueueCv;
+ static std::condition_variable g_pipelineReadyCv;
+@@ -90,6 +96,10 @@ static std::optional<uint64_t> g_pipelineLayoutKey;
+ static std::deque<PendingPipeline> g_pipelineQueue;
+ static std::deque<PendingPipeline> g_backgroundPipelineQueue;
+ static absl::flat_hash_set<PipelineRef> g_pendingPipelines;
++// Pending pipelines requested by blocking draws: get_pipeline waits for these instead of skipping the draw.
++static absl::flat_hash_set<PipelineRef> g_requiredPipelines;
++static std::atomic<uint32_t> g_pipelineWaits = 0;
++static std::atomic<uint64_t> g_pipelineWaitedNs = 0;
+ static std::atomic_bool g_gpuCachePrunePending = false;
+ 
+ static sqlite3* g_pipelineCacheDb = nullptr;
+@@ -456,7 +466,6 @@ static PipelineRef find_pipeline_impl(PipelineRef runtimeKey, NewPipelineCallbac
+ 
+   const bool blocking = priority == PipelinePriority::Blocking;
+   bool notifyWorker = false;
+-  bool pipelineReady = false;
+   bool createdPipeline = false;
+   uint32_t pipelineCount = 0;
+   bool queued = false;
+@@ -464,28 +473,30 @@ static PipelineRef find_pipeline_impl(PipelineRef runtimeKey, NewPipelineCallbac
+     std::scoped_lock guard{g_pipelineMutex};
+     auto pipelineIt = g_pipelines.find(runtimeKey);
+     if (pipelineIt != g_pipelines.end()) {
+-      pipelineReady = true;
+-    } else if (g_pendingPipelines.contains(runtimeKey)) {
++      return runtimeKey;
++    }
++    if (g_pendingPipelines.contains(runtimeKey)) {
+       if (blocking && !g_hasPipelineThread) {
+         auto pending = take_pending_pipeline(runtimeKey);
+         if (pending) {
+           auto result = pending->create();
+           pipelineCount = result.pipeline_count();
+           g_pipelines.try_emplace(runtimeKey, std::move(result));
+-          pipelineReady = true;
+           g_pipelinesPerFrame += std::max(1u, pipelineCount);
+           createdPipeline = true;
+           queued = true;
+         }
+       } else {
+         promote_pending_pipeline(runtimeKey, priority);
++        if (blocking) {
++          g_requiredPipelines.insert(runtimeKey);
++        }
+         notifyWorker = priority != PipelinePriority::Background;
+       }
+     } else if (!g_hasPipelineThread && (blocking || g_pipelinesPerFrame < BuildPipelinesPerFrame)) {
+       auto result = cb();
+       pipelineCount = result.pipeline_count();
+       g_pipelines.try_emplace(runtimeKey, std::move(result));
+-      pipelineReady = true;
+       g_pipelinesPerFrame += std::max(1u, pipelineCount);
+       createdPipeline = true;
+     } else {
+@@ -502,6 +513,7 @@ static PipelineRef find_pipeline_impl(PipelineRef runtimeKey, NewPipelineCallbac
+         break;
+       case PipelinePriority::Blocking:
+         g_pipelineQueue.emplace_front(std::move(pending));
++        g_requiredPipelines.insert(runtimeKey);
+         break;
+       }
+       g_pendingPipelines.insert(runtimeKey);
+@@ -515,13 +527,11 @@ static PipelineRef find_pipeline_impl(PipelineRef runtimeKey, NewPipelineCallbac
+   }
+ 
+   if (notifyWorker) {
+-    g_pipelineQueueCv.notify_one();
+-  }
+-
+-  if (blocking && !pipelineReady) {
+-    std::unique_lock lock{g_pipelineMutex};
+-    g_pipelineReadyCv.wait(lock, [=] { return g_pipelines.contains(runtimeKey) || g_pipelineThreadEnd; });
++    // Not every worker takes background work, so wake them all.
++    g_pipelineQueueCv.notify_all();
+   }
++  // Blocking pipelines are awaited when the draw is encoded (get_pipeline), so that all the new pipelines
++  // of a frame compile in parallel.
+   return runtimeKey;
+ }
+ 
+@@ -955,22 +965,20 @@ static void pipeline_cache_writer() {
+   }
+ }
+ 
+-static void pipeline_worker() {
++static void pipeline_worker(bool background) {
+ #ifdef TRACY_ENABLE
+   tracy::SetThreadName("Pipeline compilation thread");
+ #endif
+ 
+-  bool hasMore = false;
++  const auto hasWork = [background] {
++    return !g_pipelineQueue.empty() || (background && !g_backgroundPipelineQueue.empty());
++  };
+   while (g_hasPipelineThread || g_pipelinesPerFrame < BuildPipelinesPerFrame) {
+     PendingPipeline pending;
+     {
+       std::unique_lock lock{g_pipelineMutex};
+       if (g_hasPipelineThread) {
+-        if (!hasMore) {
+-          g_pipelineQueueCv.wait(lock, [] {
+-            return !g_pipelineQueue.empty() || !g_backgroundPipelineQueue.empty() || g_pipelineThreadEnd;
+-          });
+-        }
++        g_pipelineQueueCv.wait(lock, [&] { return hasWork() || g_pipelineThreadEnd; });
+       } else if (g_pipelineQueue.empty() && g_backgroundPipelineQueue.empty()) {
+         return;
+       }
+@@ -987,7 +995,7 @@ static void pipeline_worker() {
+       std::lock_guard lock{g_pipelineMutex};
+       g_pipelines.try_emplace(pending.hash, std::move(result));
+       g_pendingPipelines.erase(pending.hash);
+-      hasMore = !g_pipelineQueue.empty() || !g_backgroundPipelineQueue.empty();
++      g_requiredPipelines.erase(pending.hash);
+     }
+     if (!g_hasPipelineThread) {
+       g_pipelinesPerFrame += std::max(1u, pipelineCount);
+@@ -1146,7 +1154,12 @@ void initialize_pipeline_cache() {
+     g_hasPipelineThread = false;
+   } else {
+     g_hasPipelineThread = true;
+-    g_pipelineThread = std::thread(pipeline_worker);
++    // One worker also takes the background queue (cache warmup), as before; the rest only compile what a
++    // draw is waiting for, so that warmup does not take CPU time from the game.
++    const auto count = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
++    for (unsigned i = 0; i < count; ++i) {
++      g_pipelineThreads.emplace_back(pipeline_worker, i == 0);
++    }
+   }
+ 
+   const size_t loadedCount = load_pipeline_cache();
+@@ -1162,10 +1175,16 @@ void initialize_pipeline_cache() {
+ 
+ void shutdown_pipeline_cache() {
+   if (g_hasPipelineThread) {
+-    g_pipelineThreadEnd = true;
++    {
++      std::lock_guard lock{g_pipelineMutex};
++      g_pipelineThreadEnd = true;
++    }
+     g_pipelineQueueCv.notify_all();
+     g_pipelineReadyCv.notify_all();
+-    g_pipelineThread.join();
++    for (auto& thread : g_pipelineThreads) {
++      thread.join();
++    }
++    g_pipelineThreads.clear();
+   }
+   g_hasPipelineThread = false;
+ 
+@@ -1180,6 +1199,7 @@ void shutdown_pipeline_cache() {
+   g_pipelineQueue.clear();
+   g_backgroundPipelineQueue.clear();
+   g_pendingPipelines.clear();
++  g_requiredPipelines.clear();
+ 
+   queuedPipelines = 0;
+   createdPipelines = 0;
+@@ -1196,12 +1216,33 @@ void begin_pipeline_frame() {
+ 
+ void end_pipeline_frame() {
+   if (!g_hasPipelineThread) {
+-    pipeline_worker();
++    pipeline_worker(true);
+   }
+ }
+ 
+ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
+-  std::lock_guard guard{g_pipelineMutex};
++  std::unique_lock lock{g_pipelineMutex};
++  if (g_requiredPipelines.contains(ref)) {
++    using Clock = std::chrono::steady_clock;
++    constexpr auto NoticeInterval = std::chrono::milliseconds{50}; // shorter waits are not worth a notice
++    const auto start = Clock::now();
++    const auto ready = [&] { return !g_requiredPipelines.contains(ref) || g_pipelineThreadEnd; };
++    while (!g_pipelineReadyCv.wait_for(lock, NoticeInterval, ready)) {
++      if (render_worker::is_worker_thread()) {
++        lock.unlock();
++        present_pipeline_notice();
++        lock.lock();
++      }
++    }
++    const auto waited = Clock::now() - start;
++    if (waited >= std::chrono::milliseconds{20} && render_worker::is_worker_thread()) {
++      extend_pipeline_notice();
++    }
++    g_pipelineWaits.fetch_add(1, std::memory_order_relaxed);
++    g_pipelineWaitedNs.fetch_add(
++        static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(waited).count()),
++        std::memory_order_relaxed);
++  }
+   const auto it = g_pipelines.find(ref);
+   if (it == g_pipelines.end() || !it->second.main) {
+     return false;
+@@ -1211,3 +1252,10 @@ bool get_pipeline(PipelineRef ref, CompiledPipeline& pipeline) {
+ }
+ 
+ } // namespace aurora::gfx
++
++aurora::PipelineWaitStats aurora::pipeline_wait_stats() noexcept {
++  return {
++      .waits = gfx::g_pipelineWaits.load(std::memory_order_relaxed),
++      .waited_ms = static_cast<double>(gfx::g_pipelineWaitedNs.load(std::memory_order_relaxed)) / 1'000'000.0,
++  };
++}
+diff --git a/lib/imgui.cpp b/lib/imgui.cpp
+index b85e001..2ff1a94 100644
+--- a/lib/imgui.cpp
++++ b/lib/imgui.cpp
+@@ -1,6 +1,8 @@
+ #include "imgui.hpp"
++#include <aurora/pipeline_wait.hpp>
+ #include <SDL3/SDL_timer.h>
+ 
++#include <array>
+ #include <cstddef>
+ #include <cmath>
+ #include <cstring>
+@@ -80,12 +82,49 @@ void enqueue_texture_upload(wgpu::Buffer buffer, wgpu::TexelCopyTextureInfo dst,
+ }
+ 
+ bool g_cursorManaged = false;
++
++constexpr size_t NoticePhases = 12;
++constexpr uint64_t NoticePeriodMs = 960;
++struct NoticeLists {
++  std::array<std::unique_ptr<ImDrawList>, NoticePhases> phases;
++  ImVec2 size;
++  ImTextureID font{};
++};
++PipelineNotice g_pipelineNotice = nullptr;
++std::shared_ptr<NoticeLists> g_noticeLists;
++
++// Built here, on the main thread, because ImDrawList uses the ImGui context; frames only read them.
++void update_notice_lists(const ImDrawData& data) {
++  if (g_pipelineNotice == nullptr) {
++    g_noticeLists.reset();
++    return;
++  }
++  const ImTextureID font = ImGui::GetIO().Fonts->TexID;
++  if (g_noticeLists && g_noticeLists->size.x == data.DisplaySize.x && g_noticeLists->size.y == data.DisplaySize.y &&
++      g_noticeLists->font == font) {
++    return;
++  }
++  auto lists = std::make_shared<NoticeLists>();
++  lists->size = data.DisplaySize;
++  lists->font = font;
++  for (size_t i = 0; i < NoticePhases; ++i) {
++    ImDrawList list{ImGui::GetDrawListSharedData()};
++    list._ResetForNewFrame();
++    list.PushTextureID(font);
++    list.PushClipRect({0.f, 0.f}, data.DisplaySize);
++    g_pipelineNotice(list, data.DisplaySize.x, data.DisplaySize.y, static_cast<float>(i) / NoticePhases);
++    lists->phases[i].reset(list.CloneOutput());
++  }
++  g_noticeLists = std::move(lists);
++}
+ } // namespace
+ 
+ struct DrawData::Impl {
+   ImDrawData drawData;
+   std::vector<std::unique_ptr<ImDrawList>> drawLists;
+   std::vector<wgpu::TextureView> textures;
++  std::shared_ptr<NoticeLists> notice;
++  std::shared_ptr<Impl> base; // keeps the lists of the frame under a notice
+ };
+ 
+ void create_context() noexcept {
+@@ -135,6 +174,7 @@ void shutdown() noexcept {
+   }
+   g_useSdlPlatform = false;
+   g_lastFrameTime = 0;
++  g_noticeLists.reset();
+   ImGui::DestroyContext();
+   for (const auto& texture : g_sdlTextures) {
+     SDL_DestroyTexture(texture);
+@@ -241,9 +281,30 @@ DrawData freeze() noexcept {
+       }
+     }
+   }
++  if (!g_useSdlRenderer) {
++    update_notice_lists(*data);
++    frozen->notice = g_noticeLists;
++  }
+   return DrawData{std::move(frozen)};
+ }
+ 
++DrawData with_pipeline_notice(const DrawData& drawData) {
++  const auto& base = drawData.m_impl;
++  if (!base || !base->notice) {
++    return {};
++  }
++  const size_t phase = SDL_GetTicks() % NoticePeriodMs * NoticePhases / NoticePeriodMs;
++  auto* list = base->notice->phases[phase].get();
++  auto impl = std::make_shared<DrawData::Impl>();
++  impl->base = base;
++  impl->drawData = base->drawData;
++  impl->drawData.CmdLists.push_back(list);
++  impl->drawData.CmdListsCount = impl->drawData.CmdLists.Size;
++  impl->drawData.TotalVtxCount += list->VtxBuffer.Size;
++  impl->drawData.TotalIdxCount += list->IdxBuffer.Size;
++  return DrawData{std::move(impl)};
++}
++
+ void render(const wgpu::RenderPassEncoder& pass, const DrawData& drawData) noexcept {
+   ZoneScoped;
+ 
+@@ -315,6 +376,8 @@ ImTextureID add_texture(uint32_t width, uint32_t height, const uint8_t* data) no
+ }
+ } // namespace aurora::imgui
+ 
++void aurora::set_pipeline_notice(PipelineNotice notice) noexcept { imgui::g_pipelineNotice = notice; }
++
+ // C bindings
+ extern "C" {
+ ImTextureID aurora_imgui_add_texture(uint32_t width, uint32_t height, const void* rgba8) {
+diff --git a/lib/imgui.hpp b/lib/imgui.hpp
+index 67f7252..e9e9583 100644
+--- a/lib/imgui.hpp
++++ b/lib/imgui.hpp
+@@ -28,6 +28,7 @@ private:
+   std::shared_ptr<Impl> m_impl;
+ 
+   friend DrawData freeze() noexcept;
++  friend DrawData with_pipeline_notice(const DrawData& drawData);
+   friend void render(const wgpu::RenderPassEncoder& pass, const DrawData& drawData) noexcept;
+ };
+ 
+@@ -40,5 +41,7 @@ void process_event(const SDL_Event& event) noexcept;
+ void set_cursor_managed(bool managed) noexcept;
+ void new_frame(const AuroraWindowSize& size) noexcept;
+ DrawData freeze() noexcept;
++// The same frame plus the current phase of the pipeline notice; empty if there is no notice.
++DrawData with_pipeline_notice(const DrawData& drawData);
+ void render(const wgpu::RenderPassEncoder& pass, const DrawData& drawData) noexcept;
+ } // namespace aurora::imgui
