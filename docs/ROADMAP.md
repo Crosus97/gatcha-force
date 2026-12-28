@@ -77,11 +77,12 @@ runtime nativo (17.30).
 **Bloque pedido por el usuario el 28-12-2026: investigar y proponer, sin implementar.** Va antes que la fase 3 del menú. Todo se genera
 desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de terceros. Resultados del 28-12-2026 en
 `docs/ANALISIS.md` («Texturas: inventario y ampliación», «Miniaturas de los borgs» y «Textos del juego y traducción»):
-- [x] Texturas: inventario (2421), escalador clásico y de IA comparados en el juego, tamaños y tiempo en el PC. Propuesta: Real-ESRGAN
-      `animevideov3`, 29 s en el portátil.
-- [ ] Texturas: tiempos en la Deck, compresor BC7 y origen de las imágenes con que se entrenó el modelo.
-- [ ] Miniaturas: contadas; falta saber cómo se colocaron y compararlas con el modelo dibujado.
-- [ ] Traducción: textos localizados y decodificados (unas 11.000 palabras); falta medir los cuadros y probar un traductor.
+- [x] Texturas: inventario (2421), escaladores comparados en el juego, licencias y regla automática. El usuario eligió Real-CUGAN. Propuesta:
+      Real-CUGAN para lo dibujado y PBRify SPANV4 para cielos y grano, generadas una vez y guardadas, con exportar e importar.
+- [ ] Texturas: medir en la Deck (muestra en `build/texturas-hd/muestra-deck.tgz`, a `~/gatcha-force-dev`), elegir compresor BC7 y que el
+      usuario decida sobre el entrenamiento dudoso de Real-CUGAN.
+- [x] Miniaturas: comparados cuatro borgs. La postura original no sale de ninguna animación probada. Propuesta: escalador de IA.
+- [x] Traducción: cuadros medidos y tres modelos probados. Propuesta: Firefox Translations con glosario propio.
 
 El encargo:
 1. **Texturas HD.** Extraerlas de la ISO, ampliarlas en la máquina del jugador con un escalador de licencia libre (comparar uno

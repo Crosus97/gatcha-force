@@ -1059,9 +1059,45 @@ Mtexel con el borde, a x4, en el portátil (NVIDIA T600), con lectura y guardado
   `abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d`; `realcugan-ncnn-vulkan-20220728-windows.zip`
   `c6e08d46c11704b1e3a1ada9ddd591cb5005f52f132136c8633ba25def400e01`.
 
-**Propuesta:** un paso opcional que genere el pack en la máquina del jugador con `animevideov3`, y `x4plus` solo para suelos y
-paredes con grano (o dejarlos como están). Máscaras y textos, fuera. Con mipmaps y BC7. A x2 en la Deck y x4 en
-pantallas grandes. El clásico queda de reserva para equipos sin Vulkan.
+**Real-CUGAN frente a los demás, en el juego** (elegido por el usuario; mismas semillas; x4; 1484 texturas):
+
+| Modelo | Tiempo en el portátil | Error al volver al tamaño original (RMS, mediana / p95) | En el juego |
+|---|---|---|---|
+| `animevideov3` | 29 s | 6,4 / 14,4 | Borra el grano de madera y hormigón |
+| Real-CUGAN `models-se`, `-n 0` | 28 s la mitad; unos 56 s todo (estimado) | 6,9 / 17,1 | El mejor en caras, paneles, rótulos y libros. Inventa círculos y bordes en los cielos y motas en el grano |
+| PBRify SPANV4 (ncnn de Python) | 31 s | 5,5 / 14,1 | Conserva el grano y los cielos; algo sucio en líneas dibujadas, como los ojos |
+| Mezcla de los dos últimos, con el color corregido | sin medir junta | 2,8 / 6,4 | La mejor de las probadas |
+
+- **El programa oficial de Real-CUGAN (2022) se cae** con carpetas (fallo de segmentación) y deja PNG vacíos o cortados. Las
+  mismas texturas, de una en una, salen bien. Causa sin averiguar. Integrar ncnn como biblioteca o comprobar cada fichero.
+- **Regla automática.** Se mira, en bloques de 3x3 de los texels opacos, la diferencia de luminancia: *grano* es la fracción
+  entre 4 y 48, y *borde*, la fracción de 48 o más.
+  - Máscaras I4 e I8 (humo): original. Textos C4 e IA4: el escalador actual.
+  - `borde < 0,05`, o `grano > 0,55` y `borde < 0,12`: SPANV4 (194 texturas: cielos, hormigón, madera).
+  - El resto: Real-CUGAN (1290).
+  - Siempre: se suma, a baja resolución, la diferencia entre el original y el resultado reducido (corrige el color). Si aun así
+    RMS > 16 o desvío de color > 6, se queda el original (0 casos).
+- **Licencias y entrenamiento:**
+  - Real-CUGAN: programa y pesos, MIT (https://github.com/nihui/realcugan-ncnn-vulkan, https://github.com/bilibili/ailab).
+    Entrenado con parches de anime de un conjunto privado: **origen dudoso**.
+  - Real-ESRGAN: programa MIT, modelos BSD-3-Clause (https://github.com/xinntao/Real-ESRGAN). `animevideov3` no documenta sus imágenes: misma duda.
+  - `4x-PBRify_UpscalerSPANV4`: CC0-1.0 (https://github.com/Kim2091/PBRify_Remix). Su README dice que se entrenó solo con contenido CC0 de
+    ambientCG, pero su ficha de https://openmodeldb.info añade el conjunto UltraSharpV2. Es la más clara, con esa contradicción por
+    resolver con su autor. SHA-256 del `.pth`: `d1f1fa1af7a5ab23fcf143e75aac4951e6c52d56bf77d9ccd4d004a4831d0461`.
+
+**Propuesta:**
+- **Generar una vez y guardar**, como la caché de shaders: opción «Generar texturas HD» en el menú y `--texturas-hd` en `prepare`,
+  con progreso y cancelable. Carpeta `texturas-hd/` en los datos del jugador, con un manifiesto (huella de la ISO, modelos,
+  regla y escala); si cambia algo, se avisa y se rehace. Se reanuda donde se quedó.
+- **La release no lleva texturas**, solo el programa y los pesos, con sus licencias.
+- **Del PC a la Deck:** los nombres salen de la huella de cada textura, así que el pack vale igual en las dos máquinas.
+  «Exportar» hace un fichero único con el manifiesto e «Importar» comprueba que sea de la misma ISO. Es para uso propio: no se
+  reparte, porque deriva del juego.
+- x2 en la Deck y x4 en pantallas grandes; BC7 con mipmaps. El escalador clásico, de reserva sin Vulkan.
+
+**Muestra para la Deck:** 148 texturas (1 de cada 10), los dos programas de Linux y `mide.sh`. En el portátil: Real-CUGAN 8,2 s a x2 y
+8,8 s a x4 (un lote de cuatro se cayó: 139 de 148); `animevideov3`, 21,4 s a x2 y 6,9 s a x4 (a x2 tarda más; sin explicar).
+Falta medir en la Deck. Los programas de Linux cargan sus bibliotecas en WSL.
 
 ## Miniaturas de los borgs (28-12-2026)
 
@@ -1070,8 +1106,19 @@ Sin implementar. Son 160, en C8, dentro de la entrada 2497: 103 de 128x96, 34 de
   dibujo nuevo tendría que respetar ese encuadre.
 - Con el escalador clásico mejoran los contornos y empeora el sombreado.
 - El modelo de cada borg es un HSD normal (arriba), así que se puede dibujar con el código del juego.
-- **Sin averiguar:** qué miniatura es de cada borg, con qué postura, cámara y luz se hicieron, y si alguna lleva efectos que
-  no están en el modelo. La comparación con el modelo dibujado está sin hacer.
+- **Cuál es cada una:** van en el mismo orden que los modelos (entradas 485-695), saltándose los Death Borg. Comprobado a ojo en seis:
+  0 → 485, 11 → 498, 13 → 500, 14 → 501, 33 → 525 y 44 → 539.
+- **El modelo** (pieza 04) trae el cuerpo, unos 20 huesos, y aparte las manos en varias posiciones, las armas y los misiles. Incluye
+  una cámara (campo de 41 grados) y tres luces (ambiente 0x4C y dos direccionales opuestas). La pieza 03 son las animaciones, 56 en la 485.
+- **Postura: ninguna animación probada la da.** En cuatro borgs (485, 501, 525 y 539) se probaron las animaciones en varios fotogramas y ángulos
+  contra la miniatura. Las más cercanas se parecen, pero no coinciden: parecen posturas hechas para el dibujo (deducción, no prueba).
+- **Ajuste automático** (cámara, luz y giro de cada hueso, unos 30 s por borg y punto de partida): cerca en 485 y 525; en 501 y 539 fallan
+  brazos o piernas. La luz también es distinta en cada una: más clara que la del modelo, y el pelo de 525 sale casi blanco.
+- **Faltan piezas:** no se han colocado la del hombro de 501 ni las luces rojas de 539.
+- **Con el escalador de IA** la postura, el encuadre y los colores son los originales, y mejora sobre todo el contorno.
+
+**Propuesta:** usar el escalador de IA para las 160. Dibujarlas desde el modelo da más nitidez, pero exige retocar la postura de cada
+una a mano (guardando solo ángulos, que no son datos del juego). Queda como mejora posterior.
 
 ## Textos del juego y traducción (#21; 28-12-2026)
 
@@ -1094,19 +1141,35 @@ de 16 bits (letras, líneas y anchura; deducido de los valores) y después códi
 Unas 11.000 palabras. Además, en el DOL hay 287 cadenas de ancho completo (nombres de borg y similares) y los avisos del
 disco en ASCII. Los códigos con parámetro pueden colar alguna letra suelta en el recuento.
 
-- **Caben más letras, no líneas más largas sin más:** los mensajes van por puntero, así que pueden crecer si se reubican. La
-  anchura del cuadro no se ha medido; los diálogos llegan a 41 letras por línea y 3 líneas.
+- Los mensajes van por puntero, así que pueden crecer si se reubican.
+- **Cuadros, medidos en el juego** (coordenadas de 640x480; letra de 10 de ancho fijo y línea de 24 en la ficha):
+  - Ficha del borg (COLLECTION, tercera página): 258x325. Caben 24 letras por línea y 11 líneas; una duodécima rozaría los tornillos.
+  - Diálogos de la historia y del combate: el bocadillo cambia de ancho y de alto según el texto. El original llega a 41 letras y 4 líneas.
 - **Tildes y ñ:** no están en ninguna tabla. La hoja de los diálogos tiene 100 celdas y 90 letras. Hacen falta 16
   (áéíóúüñ, sus mayúsculas, ¡ y ¿): hay que sustituir símbolos o agrandar la hoja.
 - **Rótulos que son imágenes:** los menús, el HUD, los títulos y los nombres de borg (dos tamaños cada uno). Hay que redibujarlos
   con la tipografía moderna.
-- **Traductor sin conexión:** los modelos de Firefox Translations (MPL-2.0, para CPU) y OPUS-MT `tc-big-en-es` (CC-BY-4.0).
-  Sin probar: ni la calidad con estos textos ni el tamaño del modelo inglés-español.
-  Fuentes: https://github.com/mozilla/firefox-translations-models y
-  https://huggingface.co/Helsinki-NLP/opus-mt-tc-big-en-es
+- **Traductores sin conexión, probados** con las 207 descripciones y los 491 diálogos, en el portátil y solo con el procesador:
 
-**Dificultad principal:** las descripciones van a 24 letras por línea con hasta 11 líneas, y el español suele ocupar más.
-Hay que partir las líneas de nuevo y puede que reducir la letra.
+| | Firefox Translations (`base-memory`) | OPUS-MT `en-es` | OPUS-MT `tc-big-en-es` |
+|---|---|---|---|
+| Licencia | MPL-2.0 | Apache-2.0 | CC-BY-4.0 |
+| Tamaño | 37 MB | 83 MB (int8) | 239 MB (int8) |
+| Tiempo | 2,3 s | 22,7 s | 56,1 s |
+| Largo de las descripciones frente al inglés | +12 % | +10 % | +11 % |
+| Descripciones de más de 11 líneas | 2 de 207 | 3 | 2 |
+| Diálogos de más de 3 líneas (a 40 letras) | 3 de 491 | 1 | 3 |
+| Nombres propios intactos | 177 de 296 | 175 | 181 |
+
+  Tiempos no comparables del todo: Firefox corrió en WSL con 4 hilos y búsqueda simple; OPUS, en Windows con 4 y búsqueda de 4.
+  Fuentes: https://github.com/mozilla/translations, https://huggingface.co/Helsinki-NLP/opus-mt-en-es y
+  https://huggingface.co/Helsinki-NLP/opus-mt-tc-big-en-es
+- **Calidad:** se entiende, pero hay fallos. Firefox: «G Red es tu pareja», «GRASH» por «G CRASH». OPUS `en-es`: se come «Gotcha Borg» en una frase.
+  `tc-big`: «Una mano de combate de tipo Muerte Borg». Los tres dejan signos de apertura sin poner y calcan expresiones.
+
+**Propuesta:** Firefox Translations, por tamaño, tiempo y resultado parecido. Hace falta un glosario nuestro que proteja nombres, armas y
+los códigos de color, corregir los signos de apertura y partir las líneas de nuevo. Las pocas que no caben se resuelven bajando el
+interlineado. La traducción se genera en la máquina del jugador y no se reparte.
 
 ## Release 0.0.3
 
