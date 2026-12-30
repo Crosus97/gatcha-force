@@ -109,6 +109,8 @@ perspectiva, y a la resolución de la ventana. El mismo dibujo sirve para el rec
 | Ajustes | puntero en r13-31828: +43 estéreo o mono, +44 BGM, +45 SFX, +46 VOICE (0-4), +48 vibración, un bit por jugador |
 | Ganancia de cada nivel | tabla en 80319FFC, 3 canales por 5 niveles: 0,6, 0,7, 0,8, 0,9 y 1,0. Por eso el mínimo no es silencio |
 
+**Idioma:** el menú, en inglés, que es la base (usuario, 30-12-2026). El español, más adelante.
+
 **Orden** (el usuario pidió empezar por la tarjeta):
 1. Ventanas de la tarjeta: siempre hay tarjeta, así que fuera «No Memory Card found», también en el arranque; cargar y guardar, con un icono. Los errores
    de verdad (no se puede escribir, partida dañada) se siguen enseñando.
