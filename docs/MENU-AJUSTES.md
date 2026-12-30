@@ -86,3 +86,37 @@ Cada fase se puede publicar sola.
 - **Select ya lo usa alguien.** En el mando de GameCube no existe, así que el juego no lo ve; falta comprobar los mandos
   que ya tengan algo asignado ahí.
 - **Memoria al cambiar de ampliación.** Las texturas de antes y las nuevas conviven un rato; se mide en la Deck a x4.
+
+## Rediseño: el menú dentro de la tele (propuesta, 30-12-2026)
+
+Rama `feat/menu-tv`. Sin programar: pendiente de que el usuario apruebe la maqueta. Sustituye al menú de la fase 2 y al OPTION del juego.
+
+**Comprobado en Windows** (`tools/win/captura.ps1`, semilla 0x1234, guion `600:UP,660:A,1300:START,1450:RIGHT,1520:UP,1590:A,1760:UP,1820:A`):
+- Al elegir OPTION, el juego ya lleva la cámara hasta la tele en unos 40 fotogramas (1592-1632) y dibuja su menú dentro de la pantalla.
+- Con el menú abierto la cámara no se mueve: entre los fotogramas 1900 y 2400, 0 de 774 píxeles del marco cambian.
+- La pantalla es una malla de 17 vértices con color por vértice, sin textura ni coordenadas de textura. Sale de leer las órdenes GX y los vértices de los
+  fotogramas 1639 y 1960; en los dos ocupa la misma caja, x 87,9-556,8 e y 44,9-432,0 de 640x480.
+
+**Decisión propuesta: capa, no textura.** No hay textura que sustituir. El menú se dibuja con ImGui sobre las cuatro esquinas de la pantalla, con su
+perspectiva, y a la resolución de la ventana. El mismo dibujo sirve para el recuadro del combate.
+
+**OPTION en el ejecutable** (desensamblado de 800FF618-800FFB8C):
+
+| Qué | Dónde |
+|---|---|
+| Estado de OPTION | puntero en r13-31852; byte 0, fase; byte 1, subfase |
+| Lee el mando y cambia las opciones | 800FF698 |
+| Ajustes | puntero en r13-31828: +43 estéreo o mono, +44 BGM, +45 SFX, +46 VOICE (0-4), +48 vibración, un bit por jugador |
+| Ganancia de cada nivel | tabla en 80319FFC, 3 canales por 5 niveles: 0,6, 0,7, 0,8, 0,9 y 1,0. Por eso el mínimo no es silencio |
+
+**Orden** (el usuario pidió empezar por la tarjeta):
+1. Ventanas de la tarjeta: siempre hay tarjeta, así que fuera «No Memory Card found», también en el arranque; cargar y guardar, con un icono. Los errores
+   de verdad (no se puede escribir, partida dañada) se siguen enseñando.
+2. Menú en la tele: capa, encendido y apagado, canales, ayuda, y OPTION sustituido.
+3. Sonido: volumen de 0 a 100 de música, efectos y voces.
+4. Imagen: sincronía vertical, contador de FPS y efectos nuevos (esperar o no).
+5. Controles: dos asignaciones por acción, mando y teclado o ratón, y vibración.
+6. Extras: créditos, restaurar todo y salir.
+7. Recuadro en combate y repaso a 1280x800.
+
+**Sin averiguar:** el código de las ventanas de la tarjeta, qué hace cada botón en combate (`docs/ANALISIS.md`, «Controles del juego») y si VOICE baja solo las voces.
