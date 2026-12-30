@@ -1,6 +1,6 @@
 // Ventanas de la tarjeta de memoria (docs/MENU-AJUSTES.md, «Fase 1»). El módulo de la tarjeta del juego sigue decidiendo
-// qué hacer; aquí se sustituyen sus tres funciones de pantalla. Los mensajes de que todo va bien no esperan y dejan solo
-// un icono; los de error salen en una ventana nuestra (card_ui.cpp).
+// qué hacer; aquí se sustituyen sus tres funciones de pantalla. Los mensajes de que todo va bien ni salen ni esperan: queda
+// el icono del juego, que lo dibuja aparte mientras lee o escribe. Los de error salen en una ventana nuestra (card_ui.cpp).
 #include "sdk.hpp"
 
 #include "../guest.hpp"
@@ -29,6 +29,15 @@ constexpr int kDeafFrames = 15;  // lo que tarda una ventana en admitir botones,
 int frames_open = 0;  // de la ventana actual; solo desde el hilo del juego
 int idle_frames = 0;
 
+// Al guardar desde el menú de la historia, el mapa se queda oscuro hasta que se acaba. Lo decide +44 del objeto de la
+// historia (801A746C-801A74BC): a 0, se aclara solo en 5 fotogramas. Los avisos oscurecen lo de detrás por su cuenta.
+constexpr uint8_t kStorySave = 0x42;  // indicadores (801B0F80-801B0F98)
+void clear_story_dim(Guest& g) {
+  const uint32_t story = g.read32(g.cpu().gpr[13] - 21068u);
+  if (g.read8(kState + kFlags) == kStorySave && story != 0)
+    g.write32(story + 44, 0);
+}
+
 }  // namespace
 
 namespace sdk {
@@ -40,6 +49,7 @@ namespace {
 void CardWindowCreate(Guest& g) {
   auto& c = g.cpu();
   const uint32_t text = c.gpr[5];
+  clear_story_dim(g);
   c.gpr[3] = text ? kState : 0;
   if (!text)
     return;
@@ -62,12 +72,10 @@ void CardWindowCreate(Guest& g) {
   frames_open = 0;
   if (quiet(message) || message == kNoSave) {
     g.card_ui.close();
-    g.card_ui.busy(true);
     return;
   }
   const uint32_t slot = g.read32(kState + kSlot);
   const bool folder = slot == 0 && (g.card().failure() == MemoryCard::Failure::Write || !g.card().present());
-  g.card_ui.busy(false);
   g.card_ui.open(message, slot, folder ? g.card().folder_text() : "");
   std::printf("[tarjeta] aviso %d\n", message);
   std::fflush(stdout);
@@ -170,11 +178,6 @@ std::span<const Native> cardui_natives() { return kNatives; }
 void Guest::watch_card_ui() {
   const bool working = read8(kState + kStep) != 0 && read32(kState + kResult) == 0;
   idle_frames = working ? 0 : idle_frames + 1;
-  const int message = int8_t(read8(kState + kMessage));
-  // Los avisos finales de que ha ido bien ya no esperan: con ellos ha acabado.
-  const bool finished = message == 4 || message == 5 || message == 7 || message == 15 || message == 18;
-  if (idle_frames == 3 || (working && finished))
-    card_ui.busy(false);
   if (idle_frames == 3)
     card_ui.close();
 }

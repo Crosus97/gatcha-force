@@ -18,7 +18,7 @@ Va en una carpeta aparte: no toca la instalación de RecompLauncher ni sus parti
 - [ ] `check-system.sh` acaba en «Todo carga».
 - [ ] `--prepare` termina, y sus mensajes salen en tu idioma. Apunta cuánto tarda.
 - [ ] El vídeo del opening (al empezar STORY): sin líneas en los movimientos, sin tirones y con el sonido seguido.
-- [ ] OPTION → RUMBLE → 1P en ON: la Deck vibra al activarlo. Después, en un combate, vibra con los golpes.
+- [ ] OPTION → RUMBLE → 1P en ON: la Deck vibra al activarlo. Después, en un combate, vibra con los golpes fuertes que recibes, no con los que das.
 - [ ] Con View abierto, la vibración se para. Al cerrar el menú, el juego sigue bien.
 - [ ] Guardar. Después, View → Salir del juego → A → A: se cierra solo. Al volver a abrir, la partida carga.
 - [ ] Un combate con Select + R1: sigue a 60 FPS.

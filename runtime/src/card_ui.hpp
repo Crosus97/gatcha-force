@@ -1,9 +1,8 @@
-// Icono y ventanas de la tarjeta de memoria (docs/MENU-AJUSTES.md, «Fase 1»). El hilo del juego dice qué toca enseñar
+// Ventanas de la tarjeta de memoria (docs/MENU-AJUSTES.md, «Fase 1»). El hilo del juego dice qué toca enseñar
 // (sdk/cardui.cpp) y el principal lo dibuja con ImGui.
 #pragma once
 
 #include <array>
-#include <chrono>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -15,7 +14,6 @@ namespace gatcha {
 class CardUi {
 public:
   // ---- Hilo del juego ----
-  void busy(bool on);  // icono; al quitarlo aguanta hasta que se haya visto un rato
   // Ventana con el mensaje `message` del juego. `folder`: carpeta de las partidas, si el problema es no poder usarla.
   void open(int message, uint32_t slot, const std::string& folder);
   static constexpr size_t kMaxOptions = 4;
@@ -33,10 +31,7 @@ public:
   void draw();
 
 private:
-  using Clock = std::chrono::steady_clock;
   std::mutex mutex_;
-  bool busy_ = false;
-  Clock::time_point busy_since_{}, busy_until_{};
   struct Window {
     int message = -1;  // -1: cerrada
     uint32_t slot = 0;

@@ -58,7 +58,10 @@ vuelve a montar y se lleva también a `runtime/m0`.
 Pendiente, antes de publicar (lo hace el usuario):
 - [ ] vibración con un mando real en el PC: OPTION → RUMBLE → 1P en ON;
 - [ ] la prueba corta de `docs/PRUEBA-STEAMDECK.md` en la Deck. Preparada el 30-12-2026 en `~/gatcha-force-020`: «Todo carga», `--prepare` en 449 s y
-      arranca (`~/gatcha-force-020/jugar-020.sh`). Falta jugarla con el mando.
+      arranca (`~/gatcha-force-020/jugar-020.sh`). Jugada
+      por el usuario en modo juego. **Queda la vibración: se nota en OPTION, pero no en combate.** Lo averiguado: su partida tiene el ajuste en ON; en
+      Windows, con un mando virtual, el combate manda la orden (32767, el 50 %, de 20 a 23 fotogramas en la mayoría), pero solo con los golpes fuertes que recibe el
+      jugador, no con los que da. Falta saber si en la Deck se nota: `~/gatcha-force-dev/menu-tv/5-vibracion.sh`, un combate automático dejándose pegar.
 
 Al publicar, con su permiso:
 - [ ] integrar `release/0.2.0` en `main`;
@@ -75,13 +78,10 @@ Más adelante, de sus Recomp Standards: AppImage compilada en un sistema más an
 **En curso, para después de la 0.2.0: rediseño del menú de ajustes (#2), en la rama `feat/menu-tv`** (sale de `runtime/m0`; commits y push ahí, sin
 preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU-AJUSTES.md`, «Rediseño: el menú dentro de la tele».
 - [x] Viabilidad (capa sobre la pantalla, no textura) y maqueta, aprobadas por el usuario el 30-12-2026. Maqueta: `build/maqueta-menu/`, fuera de git.
-- [x] Fase 1, las ventanas de la tarjeta (30-12-2026): solo un icono, y ventana si algo va mal. La tarjeta vacía no avisa. Probada en Windows a 1280x800.
-      En la Deck arranca, enseña el aviso de partida dañada y entra en OPTION sin partida y sin avisos, con pulsaciones programadas
-      (`~/gatcha-force-dev/menu-tv`, un lanzador por caso).
+- [x] Fase 1, las ventanas de la tarjeta (30-12-2026): solo el icono del juego, y ventana si algo va mal. La tarjeta vacía no avisa. Probada en Windows
+      y, por el usuario con el mando, en la Deck (`~/gatcha-force-dev/menu-tv`, un lanzador por caso, también en Steam).
 - [ ] Sin probar de la fase 1:
-  - [ ] mando físico: elegir opciones en los avisos de partida dañada y de «no se ha podido guardar»;
-  - [ ] los sonidos de esas ventanas, de oído;
-  - [ ] guardar desde la historia;
+  - [ ] en la Deck, los dos cambios que pidió después: sin el segundo icono, y el mapa sin oscurecer al guardar desde la historia;
   - [ ] TRADE y la ranura B.
 - [ ] **Lo siguiente: fase 2, el menú en la tele.**
 - [ ] Menú en la tele, sonido, imagen, controles, extras y recuadro en combate.

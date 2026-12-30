@@ -120,7 +120,7 @@ teclado, I para el idioma, Esc para apagar. Capturas a 1280x800 en `1-imagen.png
 
 **Decisiones del usuario (30-12-2026):**
 - El menú, en inglés, que es la base.
-- Primero, las ventanas de la tarjeta. «Checking the Memory Card» fuera, y también cargar, guardar y sus avisos de que ha ido bien: solo un icono.
+- Primero, las ventanas de la tarjeta. «Checking the Memory Card» fuera, y también cargar, guardar y sus avisos de que ha ido bien: solo un icono, el del propio juego.
 - Si algo va mal, sí sale una ventana, con Lilita One.
 - Siempre hay tarjeta. Las pruebas, con una copia de una partida, nunca sin ella.
 
@@ -128,7 +128,7 @@ teclado, I para el idioma, Esc para apagar. Capturas a 1280x800 en `1-imagen.png
 extras, combate y repaso, 20-30.
 
 **Orden** (el usuario pidió empezar por la tarjeta):
-1. **Hecho.** Ventanas de la tarjeta: siempre hay tarjeta, así que fuera «No Memory Card found», también en el arranque; cargar y guardar, con un icono. Los errores
+1. **Hecho.** Ventanas de la tarjeta: siempre hay tarjeta, así que fuera «No Memory Card found», también en el arranque; cargar y guardar, con el icono del juego. Los errores
    de verdad (no se puede escribir, partida dañada) se siguen enseñando.
 2. Menú en la tele: capa, encendido y apagado, canales, ayuda, y OPTION sustituido.
 3. Sonido: volumen de 0 a 100 de música, efectos y voces.
@@ -153,7 +153,7 @@ el arranque pasaba por los mensajes 0, 2 y 5, y guardar por 0, 3 y 7, con +4 a 2
 | Pregunta con opciones | 801AF0F4(S, opción, x, y, tabla, colores): lee el mando, dibuja las opciones y devuelve `0x80 + opción` al decidir. Solo la llama este módulo |
 | Tabla de opciones | 8038096C, 8 bytes por entrada: indicadores (1, en vertical; 2, cualquier mando; 4, dar la vuelta al llegar al final; ninguna entrada lo usa), número de opciones, opción al cancelar, 0 y puntero a los números de texto. `FF` es el texto variable, byte S+196 de la lista en r13-23500 |
 | Aceptar y cancelar | 8008B810 es aceptar y 8008B908 cancelar: la segunda pone la opción de cancelar de la tabla |
-| Fondo oscuro | 800449E8 lo pone y 80044AF0 lo quita |
+| Fondo oscuro en la historia | Lo pone el menú del mapa, no la tarjeta: +44 del objeto de la historia (puntero en r13-21068). A 1 oscurece y a 0 aclara, en 5 fotogramas (801A746C-801A74BC) |
 
 **Mensajes** (`afs_data.afs`, entrada 2851, primera pieza; se saca con `tools/afs.py ISO extrae CARPETA 2851`, en una carpeta fuera del repo):
 - Se quitan: 0 comprobando, 1 y 2 cargando, 3 guardando, 4 y 5 cargado, 7 guardado, 14 y 15 formateando y formateado, 17 y 18 borrando y borrado, y 10 no hay partida.
@@ -170,7 +170,8 @@ el arranque pasaba por los mensajes 0, 2 y 5, y guardar por 0, 3 y 7, con +4 a 2
 4. 801AF0F4 repite la lógica del juego (mando, sonidos y valor devuelto) sin dibujar. Los primeros 15 fotogramas no atiende al mando, para que nadie
    cierre un error sin verlo, y la opción elegida parpadea 10 fotogramas en vez de 60. No ofrece «MANAGE MEMORY CARD», que lleva al menú de la consola
    (8002A84C).
-5. El icono es la tarjeta de la maqueta, abajo a la derecha de la imagen y por encima de «Preparando gráficos». Se ve al menos un segundo.
+5. No hay icono nuestro. El juego ya dibuja el suyo, una tarjeta arriba a la derecha, mientras lee o escribe; el de la maqueta salía a la vez y se quitó
+   tras la prueba en la Deck. Al guardar desde la historia, +44 del objeto de la historia se pone a 0, para que el mapa no se quede oscuro.
 6. Tarjeta sin partida (10): no es un error, y no se avisa (decidido por el usuario el 30-12-2026). Solo sale de 801AFF14; 801AF0F4 devuelve
    directamente la opción 0, seguir sin cargar, y el juego pone el resultado -1 como si se hubiera elegido.
 7. Los avisos llevan texto nuestro, en inglés, con Lilita One. «REPLACE», «INSERT» y «RETRY» se llaman «Try again».
@@ -185,17 +186,20 @@ el arranque pasaba por los mensajes 0, 2 y 5, y guardar por 0, 3 y 7, con +4 a 2
 
 | Prueba | Resultado |
 |---|---|
-| Arranque | De 5 segundos y medio a 38 fotogramas de comprobar y cargar; solo el icono |
-| Guardar y cargar desde OPTION y EDIT FORCE | Solo el icono. La partida se carga en el ejecutable nuevo y en el anterior |
+| Arranque | De 5 segundos y medio a 38 fotogramas de comprobar y cargar, sin ventanas |
+| Guardar y cargar desde OPTION y EDIT FORCE | Solo el icono del juego. La partida se carga en el ejecutable nuevo y en el anterior |
 | Partida dañada | Aviso; «Delete» la aparta en `borradas/` y el juego sigue. Con un mando virtual de SDL |
 | Tarjeta vacía | Sin avisos al arrancar ni al entrar en OPTION y EDIT FORCE. Al salir se guarda la primera partida |
 | No se puede escribir la partida | Aviso con la carpeta. Quitado el obstáculo, «Try again» guarda |
 | Carpeta que no se puede usar, y `--sin-tarjeta` | Aviso 13 |
 | Pregunta del escaneo progresivo | Sale igual que antes. Solo se ve forzando `VIGetDTVStatus` a 1: en el port no aparece |
-| Fondo oscuro sin esperas | Sin destello en las capturas |
+| Guardar desde la historia, SAVE y SAVE AND QUIT | El mapa se aclara al empezar a guardar. Si falla, el aviso oscurece lo de detrás |
 
 `gatcha-prueba-tarjeta` cubre el fallo de escritura y el reintento. En Linux (WSL) compila, arranca con la tarjeta vacía sin avisos, y pasan
 `gatcha-prueba-tarjeta`, `gatcha-prueba-ajustes` y `gatcha-prueba-video`.
 
-**Sin probar:** un mando físico, la Deck, y los avisos de TRADE y de la ranura B. El formateo (14 y 15) conserva su espera de 4 segundos al terminar, pero no
+**Probado por el usuario en la Deck, en modo juego, con su mando** (30-12-2026): con partida, tarjeta vacía, partida dañada y fallo al guardar. De ahí
+salen los dos cambios del punto 5, que solo están probados en Windows.
+
+**Sin probar:** los avisos de TRADE y de la ranura B. El formateo (14 y 15) conserva su espera de 4 segundos al terminar, pero no
 debería salir: la tarjeta siempre está formateada.

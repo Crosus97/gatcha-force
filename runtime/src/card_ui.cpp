@@ -5,14 +5,12 @@
 
 #include <algorithm>
 #include <cfloat>
-#include <cmath>
 #include <cstdio>
 #include <vector>
 
 namespace gatcha {
 namespace {
 
-constexpr auto kIconTime = std::chrono::milliseconds(1000);  // lo menos que se ve el icono
 constexpr float kFontPixels = 48;
 
 struct Text {
@@ -79,20 +77,6 @@ const char* option_text(uint8_t n) {
 
 }  // namespace
 
-void CardUi::busy(bool on) {
-  std::lock_guard lock(mutex_);
-  if (on == busy_)
-    return;
-  const auto now = Clock::now();
-  busy_ = on;
-  if (on) {
-    if (now >= busy_until_)
-      busy_since_ = now;
-  } else {
-    busy_until_ = std::max(now, busy_since_ + kIconTime);
-  }
-}
-
 void CardUi::open(int message, uint32_t slot, const std::string& folder) {
   std::lock_guard lock(mutex_);
   window_ = {message, slot, folder, {}};
@@ -125,34 +109,17 @@ void CardUi::load_font() {
 
 void CardUi::draw() {
   Window window;
-  const auto now = Clock::now();
-  bool icon;
-  float phase;
   {
     std::lock_guard lock(mutex_);
     window = window_;
-    icon = busy_ || now < busy_until_;
-    phase = std::chrono::duration<float>(now - busy_since_).count();
   }
-  if (!icon && window.message < 0)
+  if (window.message < 0)
     return;
   ImDrawList& list = *ImGui::GetForegroundDrawList();
   const ImVec2 screen = ImGui::GetIO().DisplaySize;
   const float s = std::min(screen.y / 800.0f, screen.x / 1067.0f);
 
-  if (window.message < 0) {
-    // Una tarjeta que late, en la esquina de la imagen (4:3) y por encima del aviso «Preparando gráficos».
-    const float w = 32 * s, h = 41 * s, cut = 9 * s;
-    const float x = (screen.x + std::min(screen.x, screen.y * 4 / 3)) / 2 - 28 * s - w, y = screen.y - 62 * s - h;
-    const float glow = 0.72f + 0.28f * std::cos(phase * 6.2831853f);
-    const auto color = [glow](int r, int g, int b) { return IM_COL32(r, g, b, int(255 * glow)); };
-    const ImVec2 shape[] = {{x, y}, {x + w - cut, y}, {x + w, y + cut}, {x + w, y + h}, {x, y + h}};
-    list.AddConvexPolyFilled(shape, 5, color(76, 74, 156));
-    list.AddPolyline(shape, 5, color(10, 12, 24), ImDrawFlags_Closed, 6 * s);
-    list.AddPolyline(shape, 5, color(207, 210, 255), ImDrawFlags_Closed, 2.5f * s);
-    list.AddRectFilled({x + 7 * s, y + 9 * s}, {x + w - 7 * s, y + 23 * s}, color(207, 210, 255), 1.5f * s);
-    return;
-  }
+  list.AddRectFilled({0, 0}, screen, IM_COL32(0, 0, 0, 140));  // el juego de fondo, más oscuro
 
   ImFont* font = font_ ? font_ : ImGui::GetFont();
   const Text text = describe(window.message, window.slot, window.folder);
