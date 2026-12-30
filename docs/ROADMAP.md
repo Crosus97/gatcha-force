@@ -71,7 +71,14 @@ Después, para el catálogo de RecompLauncher (decidido el 30-12-2026: con la 0.
 
 Más adelante, de sus Recomp Standards: AppImage compilada en un sistema más antiguo y release montada en CI.
 
-**Después de la 0.2.0:** rediseño del menú de ajustes (#2).
+**En curso, para después de la 0.2.0: rediseño del menú de ajustes (#2), en la rama `feat/menu-tv`** (sale de `runtime/m0`; commits y push ahí, sin
+preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU-AJUSTES.md`, «Rediseño: el menú dentro de la tele».
+- [x] Viabilidad (capa sobre la pantalla, no textura) y maqueta, aprobadas por el usuario el 30-12-2026. Maqueta: `build/maqueta-menu/`, fuera de git.
+- [ ] **Lo siguiente: fase 1, quitar las ventanas de la tarjeta.** Código localizado y diseño escrito; falta programarlo.
+- [ ] Menú en la tele, sonido, imagen, controles, extras y recuadro en combate.
+
+Para compilar en Windows, el clon `C:\dev\gatcha-force` sigue en `runtime/m0`: hay que llevarle la rama desde el clon de WSL. La Deck no está disponible; se
+prueba en el portátil a 1280x800. No se borra `dist/`.
 
 **Hecho el 27-12-2026:**
 

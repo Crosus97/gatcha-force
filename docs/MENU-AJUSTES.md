@@ -87,9 +87,9 @@ Cada fase se puede publicar sola.
   que ya tengan algo asignado ahí.
 - **Memoria al cambiar de ampliación.** Las texturas de antes y las nuevas conviven un rato; se mide en la Deck a x4.
 
-## Rediseño: el menú dentro de la tele (propuesta, 30-12-2026)
+## Rediseño: el menú dentro de la tele (aprobado el 30-12-2026)
 
-Rama `feat/menu-tv`. Sin programar: pendiente de que el usuario apruebe la maqueta. Sustituye al menú de la fase 2 y al OPTION del juego.
+Rama `feat/menu-tv`, que sale de `runtime/m0` (787adb0). El usuario ha aprobado la maqueta. **Aún no hay código.** Sustituye al menú de la fase 2 y al OPTION del juego.
 
 **Comprobado en Windows** (`tools/win/captura.ps1`, semilla 0x1234, guion `600:UP,660:A,1300:START,1450:RIGHT,1520:UP,1590:A,1760:UP,1820:A`):
 - Al elegir OPTION, el juego ya lleva la cámara hasta la tele en unos 40 fotogramas (1592-1632) y dibuja su menú dentro de la pantalla.
@@ -97,7 +97,7 @@ Rama `feat/menu-tv`. Sin programar: pendiente de que el usuario apruebe la maque
 - La pantalla es una malla de 17 vértices con color por vértice, sin textura ni coordenadas de textura. Sale de leer las órdenes GX y los vértices de los
   fotogramas 1639 y 1960; en los dos ocupa la misma caja, x 87,9-556,8 e y 44,9-432,0 de 640x480.
 
-**Decisión propuesta: capa, no textura.** No hay textura que sustituir. El menú se dibuja con ImGui sobre las cuatro esquinas de la pantalla, con su
+**Decidido: capa, no textura.** No hay textura que sustituir. El menú se dibuja con ImGui sobre las cuatro esquinas de la pantalla, con su
 perspectiva, y a la resolución de la ventana. El mismo dibujo sirve para el recuadro del combate.
 
 **OPTION en el ejecutable** (desensamblado de 800FF618-800FFB8C):
@@ -111,6 +111,22 @@ perspectiva, y a la resolución de la ventana. El mismo dibujo sirve para el rec
 
 **Idioma:** el menú, en inglés, que es la base (usuario, 30-12-2026). El español, más adelante.
 
+**Maqueta:** `build/maqueta-menu/maqueta.html`, en el clon de WSL (no está en git: lleva capturas del juego). Flechas, Q y E para el canal, T para mando o
+teclado, I para el idioma, Esc para apagar. Capturas a 1280x800 en `1-imagen.png` a `8-tarjeta.png`; la 6 y la 7 (nieve y encendido) no se han repasado.
+- Pantalla de la tele a 1280x800: x 259, y 80, 771x636.
+- Colores: etiquetas `#25d03b`, la elegida `#4dff5f`, valores `#e8cd18`, barra `#283f70`, pestañas `#1d2a45`, ayuda `#25c9e8` sobre negro. El cursor
+  es el tornillo amarillo de OPTION.
+- Canales: Picture, Sound, Controls y Extras. Los nombres de los botones de combate son provisionales.
+
+**Decisiones del usuario (30-12-2026):**
+- El menú, en inglés, que es la base.
+- Primero, las ventanas de la tarjeta. «Checking the Memory Card» fuera, y también cargar, guardar y sus avisos de que ha ido bien: solo un icono.
+- Si algo va mal, sí sale una ventana, con Lilita One.
+- Siempre hay tarjeta. Las pruebas, con una copia de una partida, nunca sin ella.
+
+**Tiempos dados** (trabajo de Claude, sin la prueba en la Deck): tarjeta, 30-40 min; menú en la tele, 40-50; sonido e imagen, 25-35; controles, 30-40;
+extras, combate y repaso, 20-30.
+
 **Orden** (el usuario pidió empezar por la tarjeta):
 1. Ventanas de la tarjeta: siempre hay tarjeta, así que fuera «No Memory Card found», también en el arranque; cargar y guardar, con un icono. Los errores
    de verdad (no se puede escribir, partida dañada) se siguen enseñando.
@@ -121,4 +137,46 @@ perspectiva, y a la resolución de la ventana. El mismo dibujo sirve para el rec
 6. Extras: créditos, restaurar todo y salir.
 7. Recuadro en combate y repaso a 1280x800.
 
-**Sin averiguar:** el código de las ventanas de la tarjeta, qué hace cada botón en combate (`docs/ANALISIS.md`, «Controles del juego») y si VOICE baja solo las voces.
+**Sin averiguar:** qué hace cada botón en combate (`docs/ANALISIS.md`, «Controles del juego») y si VOICE baja solo las voces.
+
+### Fase 1: ventanas de la tarjeta (investigada, sin programar)
+
+Sale de leer el desensamblado (`build/dis.txt`); falta confirmarlo con el juego en marcha. Los scripts que se han usado están en
+`build/maqueta-menu/herramientas/` (fuera de git; llevan rutas de una carpeta temporal que habrá que cambiar).
+
+| Qué | Dónde |
+|---|---|
+| Estado de la tarjeta, S | 803D4978: +0 fase, +1 a +3 subfases, +4 espera del aviso final (240 fotogramas o un botón), +6 espera previa (30), +172 resultado (1 bien, -1 mal), +180 ventana, +192 mandos, +196 texto variable, +204 número de mensaje, +205 indicadores, +208 opción, +209 a +211 estado, parpadeo y cursor |
+| Crea la ventana | 801B2080(tipo, líneas, puntero al mensaje). Todas las llamadas salen del módulo de la tarjeta. Llama a 801B1FD8, que también usa la pregunta de escaneo progresivo (80040154 y 80040460) |
+| ¿Está abierta? | 801B27A0(ventana): byte +324 distinto de 0. Quien llama descuenta la espera justo después |
+| Pregunta con opciones | 801AF0F4(S, opción, x, y, tabla, colores): lee el mando, dibuja las opciones y devuelve `0x80 + opción` al decidir. Solo la llama este módulo |
+| Tabla de opciones | 8038096C, 8 bytes por entrada: indicadores (1, en vertical; 2, cualquier mando; 4, sin dar la vuelta), número de opciones, opción al cancelar, 0 y puntero a los números de texto. `FF` es el texto variable, byte S+196 de la lista en r13-23500 |
+| Aceptar y cancelar | 8008B810 es aceptar y 8008B908 cancelar: la segunda pone la opción de cancelar de la tabla |
+| Fondo oscuro | 800449E8 lo pone y 80044AF0 lo quita |
+
+**Mensajes** (`afs_data.afs`, entrada 2851, primera pieza; se saca con `tools/afs.py ISO extrae CARPETA 2851`, en una carpeta fuera del repo):
+- Se quitan: 0 comprobando, 1 y 2 cargando, 3 guardando, 4 y 5 cargado, 7 guardado, 14 y 15 formateando y formateado, 17 y 18 borrando y borrado.
+- Se quedan, en nuestra ventana: 6 no se ha podido cargar, 8 no se ha podido guardar, 9 y 13 sin tarjeta, 10 no hay partida, 11 no es una tarjeta, 12 sin
+  espacio, 19 no se ha podido borrar, 20 partida dañada, 21 y 22 tarjeta sin formato, 23 y 24 tarjeta inservible, 25 partida cambiada, 26 no es la
+  tarjeta original.
+- Opciones: 27 a 42. El 43, el 44 y el 45 son del escaneo progresivo y no se tocan.
+
+**Diseño:**
+1. Tres ganchos nuevos en `APROBADAS` de `tools/sdkmap/hooks.py`: 801B2080, 801B27A0 y 801AF0F4. Ninguno necesita volver al código traducido. Cambiar la
+   lista obliga a recompilar el módulo, también en la Deck al actualizar.
+2. 801B2080 no crea la ventana: apunta el mensaje y devuelve un objeto falso en RAM libre, con +324 a 1 y valores válidos en +332 y +340. Candidata,
+   80001800; falta comprobar que nadie la usa.
+3. 801B27A0, con el objeto falso y un mensaje de los que se quitan, pone S+4 y S+6 a 1, para no esperar, y devuelve 1. Con otra ventana hace lo mismo que
+   la original.
+4. 801AF0F4 repite la lógica del juego (mando, sonidos y valor devuelto) sin dibujar, y pasa las opciones y el cursor a nuestra ventana.
+5. El hilo principal dibuja con ImGui el icono, con un tiempo mínimo a la vista, y la ventana. Los datos pasan del hilo del juego con un mutex. El icono no
+   debe tapar el aviso «Preparando gráficos», que está abajo a la derecha.
+6. Lilita One, de google/fonts en el commit `0b03411188731f960e8fa7064e940407ade0e6d4`, `ofl/lilitaone/LilitaOne-Regular.ttf`, SHA-256
+   `f5b641c45c69d772ee4eda687bc9fda411d5cad6b0b45371491da4580cbc8d59` (comprobar que ese commit da ese hash). Licencia SIL OFL 1.1: descargarla en CMake
+   como Droid Sans, y añadirla al `Makefile` de la release, a `packaging/THIRD-PARTY.md` y a `packaging/licenses/`.
+
+**Por mirar:** si el fondo oscuro deja un destello al no haber espera; qué hace «MANAGE MEMORY CARD» (31), que en la consola lleva a su menú; y si
+«REPLACE MEMORY CARD» (30) debe llamarse de otra forma, porque aquí solo sirve para reintentar.
+
+**Pruebas:** arranque, cargar, guardar desde OPTION y EDIT FORCE, tarjeta vacía, partida dañada, carpeta sin permiso de escritura, escaneo progresivo sin
+cambios, `gatcha-prueba-tarjeta`, `gatcha-prueba-ajustes` y compilar en Linux. Partida: una copia de la que hay en `build/kit/tarjeta/`.
