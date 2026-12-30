@@ -208,6 +208,21 @@ void draw_pipeline_notice(ImDrawList& list, float width, float height, float pha
   list.AddText(font, size, {center.x + radius + pad, center.y - text.y / 2}, IM_COL32(255, 255, 255, 235), kText);
 }
 
+double Osd::fps() const { return shown_.ms > 0 ? 1000.0 * std::max(1.0, double(shown_.frames)) / shown_.ms : 0.0; }
+
+void Osd::draw_fps(ImFont* font) const {
+  if (visible || shown_.ms <= 0)  // hasta el primer segundo no hay cifra
+    return;
+  const float scale = std::max(1.0f, ImGui::GetIO().DisplaySize.y / 720.0f), size = 22 * scale;
+  char text[16];
+  std::snprintf(text, sizeof text, "%.0f FPS", fps());
+  ImDrawList& list = *ImGui::GetBackgroundDrawList();
+  if (!font)
+    font = ImGui::GetFont();
+  list.AddText(font, size, {12 * scale, 10 * scale}, IM_COL32(0, 0, 0, 255), text);
+  list.AddText(font, size, {10 * scale, 8 * scale}, IM_COL32(39, 227, 60, 255), text);
+}
+
 void Osd::draw() const {
   if (!visible)
     return;
@@ -220,7 +235,7 @@ void Osd::draw() const {
   ImGui::SetWindowFontScale(scale);
   const Sum& s = shown_;
   const double n = std::max(1.0, double(s.frames));
-  ImGui::Text("%5.1f FPS   peor %.0f ms", s.ms > 0 ? 1000.0 * n / s.ms : 0.0, s.ms_max);
+  ImGui::Text("%5.1f FPS   peor %.0f ms", fps(), s.ms_max);
   ImGui::PlotLines("##ms", history_.data(), int(kHistory), int(head_), nullptr, 0.0f, 66.7f, {260 * scale, 44 * scale});
   ImGui::Text("Juego  %4.1f ms   Dibujo %4.1f ms", s.work / n, s.aurora / n);
   ImGui::Text("Shaders nuevos %u (total %u)", s.shaders, pipelines_);

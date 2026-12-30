@@ -477,6 +477,9 @@ int main(int argc, char* argv[]) {
                               .resolution = resolution_arg.value_or(settings.resolution),
                               .fullscreen = fullscreen,
                               .osd = osd_arg.value_or(settings.osd),
+                              .fps = settings.fps,
+                              .vsync = settings.vsync,
+                              .wait_effects = settings.wait_effects,
                               .hd = settings.hd_textures || !textures_dir.empty(),
                               .hd_pbrify = settings.hd_pbrify};
   osd.visible = values.osd;
@@ -550,7 +553,7 @@ int main(int argc, char* argv[]) {
   config.logCallback = &log_callback;
   config.vsync = true;
 #if GATCHA_HAVE_MODULE
-  config.vsync = fast_until <= 0;
+  config.vsync = fast_until <= 0 && values.vsync;
   config.startFullscreen = fullscreen;
   config.windowWidth = window_width;
   config.windowHeight = window_height;
@@ -607,6 +610,9 @@ int main(int argc, char* argv[]) {
   bool quit = false;  // pedido en el menú; se sale con el juego ya parado
   menu.quit = [&] { quit = true; };
   menu.defaults.fullscreen = fullscreen_auto;
+#ifdef __linux__
+  menu.always_fullscreen = std::getenv("GAMESCOPE_WAYLAND_DISPLAY") != nullptr;
+#endif
   guest.option_ui.choose(settings.game);
   menu.credits = [] { guest.option_ui.credits(); };
   menu.left = [] { guest.option_ui.leave(); };
@@ -676,8 +682,10 @@ int main(int argc, char* argv[]) {
     if (key == std::string_view("rendimiento"))
       return;
     VISetFrameBufferScale(float(v.resolution));
-    if (v.fullscreen != VIGetWindowFullscreen())
+    if (key == std::string_view("completa"))
       VISetWindowFullscreen(v.fullscreen);
+    if (key == std::string_view("sincronia"))
+      aurora_enable_vsync(v.vsync);
     textures.enable(v.hd);
     save(section, key, value);
   };
@@ -710,6 +718,10 @@ int main(int argc, char* argv[]) {
           (event->sdl.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event->sdl.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
           event->sdl.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
         l1 = event->sdl.gbutton.down;
+      // Lo que cambie el sistema. No se pregunta en cada vuelta: en el modo juego de la Deck, la ventana nunca dice que está completa.
+      if (event->type == AURORA_SDL_EVENT && !menu.always_fullscreen &&
+          (event->sdl.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || event->sdl.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN))
+        values.fullscreen = event->sdl.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN;
       if (event->type == AURORA_SDL_EVENT && event->sdl.type == SDL_EVENT_KEY_DOWN &&
           !event->sdl.key.repeat) {
         const SDL_Scancode key = event->sdl.key.scancode;
@@ -726,7 +738,6 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
     test_pad.update();
     values.osd = osd.visible;
-    values.fullscreen = VIGetWindowFullscreen();
     if (guest.option_ui.active() && !menu.open())
       menu.show(true);
     menu.game = guest.option_ui.options();
@@ -814,6 +825,8 @@ int main(int argc, char* argv[]) {
       if (!have_frame && guest.paused() && aurora_begin_frame()) {
         osd.resume();
         osd.draw();
+        if (values.fps)
+          osd.draw_fps(guest.card_ui.font());
         guest.card_ui.draw();
         menu.draw(values, auto_text);
         aurora_end_frame();
@@ -831,15 +844,15 @@ int main(int argc, char* argv[]) {
     if (!aurora_begin_frame()) continue;
     have_frame = false;
     if (game_frames + 1 == fast_until)
-      aurora_enable_vsync(true);
+      aurora_enable_vsync(values.vsync);
     ++game_frames;
     {
       using Clock = std::chrono::steady_clock;
       auto t0 = Clock::now();
       double ms = 0;
-      // Sin esto, aurora omite los dibujos cuyo shader aún se está compilando y los objetos
-      // aparecen de golpe más tarde.
-      AuroraSetDrawsBlocking(true);
+      // Sin esperar, aurora omite los dibujos cuyo shader aún se está compilando y los objetos
+      // aparecen de golpe más tarde. Es lo que elige «New effects».
+      AuroraSetDrawsBlocking(values.wait_effects);
       for (;;) {
         const uint8_t* p = piece.data.data();
         size_t n = piece.data.size();
@@ -862,6 +875,8 @@ int main(int argc, char* argv[]) {
       osd.frame(ms, aurora_get_stats()->createdPipelines,
                 {guest.live.work_ms, guest.live.sound_ms, guest.live.cuts, guest.live.dropped});
       osd.draw();
+      if (values.fps)
+        osd.draw_fps(guest.card_ui.font());
       guest.card_ui.draw();
       menu.draw(values, auto_text);  // aún sin parar: la tarjeta está ocupada o quedan fotogramas en la cola
       // La espera a los shaders nuevos no está en `ms`: la hace el hilo de dibujo de aurora.

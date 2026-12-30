@@ -20,13 +20,13 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
 - [ ] M2: mandos y tarjeta de memoria.
   - [x] Mando en la Deck, teclado y tarjeta en la ranura A, con un `.gci` por partida.
   - [x] Importar partidas de Dolphin ([#15](https://github.com/Crosus97/gatcha-force/issues/15)). Sin probar: devolverlas a Dolphin.
-  - [ ] Vibración: hecha (17.39), probada solo con un mando virtual. Mando físico en el PC y más de un mando, sin probar.
+  - [ ] Vibración: hecha (17.39) y probada por el usuario en la Deck. Mando físico en el PC y más de un mando, sin probar.
 - [ ] M3: el juego entero. Se juegan combates a 60 FPS en la Deck; sin probar una historia completa.
 - [x] M4: release para Linux y la Deck, desde la 0.1.0 (27-12-2026).
 - [ ] Versión para Windows ([#19](https://github.com/Crosus97/gatcha-force/issues/19)). El runtime compila y funciona; falta la
       release, con el módulo como DLL y el toolchain para Windows.
 
-## Estado para retomar (30-12-2026)
+## Estado para retomar (31-12-2026)
 
 Se trabaja en la rama **`runtime/m0`** y se integra en `main`. Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo último está en
 `docs/RUNTIME-NATIVO.md`, 17.25 a 17.38. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
@@ -36,7 +36,12 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 `packaging/notas/0.1.2.md`): menú de ajustes dentro del juego y en RecompLauncher (#2) y textos nítidos (#3). El usuario ha
 jugado y guardado en la Deck con la versión de prueba.
 
-**Última release publicada: 0.1.3 (alfa), publicada el 28-12-2026** (tag `v0.1.3`; notas en `packaging/notas/0.1.3.md`): texturas HD (menú, casilla y ajustes de RecompLauncher) y efectos de
+**Última release publicada: 0.2.0 (beta), publicada el 31-12-2026** (tag `v0.2.0`, commit `0dff505`; notas en `packaging/notas/0.2.0.md`): vibración, salir
+desde el menú, el vídeo del opening sin líneas, RVZ y GCZ, mensajes de `--prepare` en inglés o español (`docs/RUNTIME-NATIVO.md`, 17.39). El fichero
+publicado, descargado de la página, tiene el SHA-256 apuntado: `7d73f496b90fad98d3b6a97b4ef32f80393aaf3d4873830840422f359e5eed3f`. #16, #22 y #5, cerradas;
+reasignar botones sigue en el #23.
+
+Antes, la 0.1.3 (alfa), del 28-12-2026 (tag `v0.1.3`; notas en `packaging/notas/0.1.3.md`): texturas HD (menú, casilla y ajustes de RecompLauncher) y efectos de
 sonido que ya no cierran el juego. `disc.cpp` no se toca sin querer: va en `gatcha-dol`, y si su ejecutable cambia, actualizar recompila el
 juego. Para comprobarlo, el `--prepare` de la versión anterior sobre los datos de la nueva tiene que decir `Already built`.
 
@@ -44,37 +49,18 @@ Antes, el mismo día, la 0.1.1 (`a6c35ae`): traductor más rápido (17.33; `tool
 traductor), shaders en paralelo (17.31) y `prepare` en 7 min 29 s en la Deck. La 0.1.0, del 27-12, fue la primera con el
 runtime nativo (17.30).
 
-**Pruebas pendientes del usuario (30-12-2026). La beta 0.2.0 no se publica hasta que confirme la vibración:**
-- [ ] vibración en combate en la Deck: Steam, Ajenos a Steam, «GF prueba 5 - Vibracion (sola)». El juego llega solo a un combate y se deja pegar; a partir
-      del minuto tiene que vibrar unas 6 veces en 25 segundos;
-- [ ] guardar desde STORY en la Deck, con «GF prueba 1 - Con partida»: un solo icono de tarjeta y el mapa sin quedarse oscuro;
-- [ ] vibración con un mando real en el PC: OPTION, RUMBLE, 1P en ON, y un combate.
+**Probado por el usuario en la Deck (31-12-2026):** la vibración en combate, al recibir daño, que es cuando la pide el juego; guardar desde STORY con un solo icono y sin
+oscurecer el mapa; y el menú de la tele, que conserva los ajustes. En el menú vio que «Screen» volvía siempre a «Window»: corregido en la fase 4.
+
+**Pruebas pendientes del usuario:**
+- [ ] vibración con un mando real en el PC: OPTION, Controls, Vibration player 1 en On, y un combate;
+- [ ] la fase 4 en la Deck, «GF prueba 6 - Menu en la tele»: Screen en gris, el contador de FPS, V-sync y New effects.
 
 **Falta que el usuario confirme:**
 - [ ] que un ajuste cambiado en la ficha de RecompLauncher se aplica en el juego, y que la casilla «Make HD textures» funciona (0.1.3);
 - [ ] que no hay bajadas en un combate tan cargado como el de la 0.1.0 (17-20 ms por fotograma). `registros/` lo dice.
 
-**0.2.0 (beta): lista en la rama `release/0.2.0` (commit `0dff505`) y sin publicar** (30-12-2026). La rama es exactamente lo que se publica: lo que
-se haga después en otras ramas no entra en la beta. Lleva vibración, «Salir del juego» en el menú, el vídeo del opening sin líneas, RVZ y GCZ,
-mensajes de `--prepare` en inglés o español, el manifiesto al día y el README en dos idiomas. Detalle en `docs/RUNTIME-NATIVO.md`, 17.39.
-El fichero ya está montado en el clon de WSL, `dist/GatchaForce-0.2.0-Linux-x64.tar.xz` (no está en git), SHA-256
-`7d73f496b90fad98d3b6a97b4ef32f80393aaf3d4873830840422f359e5eed3f`. Si una prueba obliga a cambiar código, se arregla en `release/0.2.0`, se
-vuelve a montar y se lleva también a `runtime/m0`.
-
-Pendiente, antes de publicar (lo hace el usuario):
-- [ ] vibración con un mando real en el PC: OPTION → RUMBLE → 1P en ON;
-- [ ] la prueba corta de `docs/PRUEBA-STEAMDECK.md` en la Deck. Preparada el 30-12-2026 en `~/gatcha-force-020`: «Todo carga», `--prepare` en 449 s y
-      arranca (`~/gatcha-force-020/jugar-020.sh`). Jugada
-      por el usuario en modo juego. **Queda la vibración: se nota en OPTION, pero no en combate.** Lo averiguado: su partida tiene el ajuste en ON; en
-      Windows, con un mando virtual, el combate manda la orden (32767, el 50 %, de 20 a 23 fotogramas en la mayoría), pero solo con los golpes fuertes que recibe el
-      jugador, no con los que da. Falta saber si en la Deck se nota: `~/gatcha-force-dev/menu-tv/5-vibracion.sh`, un combate automático dejándose pegar.
-
-Al publicar, con su permiso:
-- [ ] integrar `release/0.2.0` en `main`;
-- [ ] tag `v0.2.0` y release con `packaging/notas/0.2.0.md` y ese fichero;
-- [ ] cerrar #16, #22 y #5, y abrir una issue nueva para reasignar botones, que era parte del #5 y no está hecho.
-
-Después, para el catálogo de RecompLauncher (decidido el 30-12-2026: con la 0.2.0, no antes):
+Para el catálogo de RecompLauncher (decidido el 30-12-2026: con la 0.2.0, no antes):
 - [ ] icono propio y capturas del juego en marcha (nunca en el repo);
 - [ ] VirusTotal del mismo fichero publicado;
 - [ ] envío de la ficha (`docs/FICHA-RECOMPLAUNCHER.md`), desde la cuenta del usuario.
@@ -87,15 +73,16 @@ preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU
 - [x] Fase 1, las ventanas de la tarjeta (30-12-2026): solo el icono del juego, y ventana si algo va mal. La tarjeta vacía no avisa. Probada en Windows
       y, por el usuario con el mando, en la Deck (`~/gatcha-force-dev/menu-tv`, un lanzador por caso, también en Steam).
 - [ ] Sin probar de la fase 1:
-  - [ ] en la Deck, los dos cambios que pidió después: sin el segundo icono, y el mapa sin oscurecer al guardar desde la historia;
   - [ ] TRADE y la ranura B.
 - [x] Fase 2, el menú en la tele (30-12-2026): sustituye al menú de OPTION y al de ajustes. Probada en Windows con mando virtual.
 - [ ] Sin probar de la fase 2:
   - [ ] que no hay parones de medio segundo con la sesión de Windows abierta (salieron con ella bloqueada, también fuera del menú);
   - [ ] los sonidos del menú y los cambios de volumen, de oído;
-  - [ ] con un mando de verdad y en la Deck: preparado en `~/gatcha-force-dev/menu-tv/6-menu-tele.sh`, en Steam «GF prueba 6 - Menu en la tele».
+  - [ ] con un mando de verdad en el PC. En la Deck, probado por el usuario (`~/gatcha-force-dev/menu-tv/6-menu-tele.sh`).
 - [x] Fase 3, sonido de 0 a 100 (31-12-2026), y Sound y Controls también en combate. Medida en Windows. Falta oírla.
-- [ ] **Lo siguiente: imagen.** Después, controles, extras y repaso del recuadro en combate.
+- [x] Fase 4, imagen (31-12-2026): sincronía vertical, contador de FPS y efectos nuevos (esperar o no). También, en gris y con «Coming soon», lo que está en
+      «Mejoras» y todavía no existe. Probada en Windows; falta la Deck.
+- [ ] **Lo siguiente: controles** (#23). Después, extras y repaso del recuadro en combate.
 
 Para compilar en Windows, el clon `C:\dev\gatcha-force` ya está en `feat/menu-tv`; los commits se le llevan desde el clon de WSL. En el
 portátil se prueba a 1280x800. No se borra `dist/`.
@@ -117,7 +104,7 @@ portátil se prueba a 1280x800. No se borra `dist/`.
 - [x] Teclado en el puerto 1 (17.27), probado en Windows.
 - [x] OSD con F1 y registro por segundo en `registros/` (17.28). Select + R1, probado en la Deck con la 0.1.2.
 - [ ] Mando físico en el PC: sin probar.
-- [ ] Vibración: hecha el 30-12-2026 (17.39). Falta sentirla en un mando de verdad.
+- [x] Vibración: hecha el 30-12-2026 (17.39). Sentida por el usuario en la Deck, al recibir daño.
 - [x] Informe de fallos en `fallos/` (17.30), probado en Windows (parada) y en Linux (caída).
 - [ ] Build de pruebas: sin empezar.
 
@@ -212,7 +199,7 @@ Todas se construyen solo a partir de la ISO del jugador (regla de `CLAUDE.md`).
 - [ ] Interfaz nítida ([#3](https://github.com/Crosus97/gatcha-force/issues/3)): textos, menús y HUD hechos. Después, otras
       texturas generadas desde la ISO.
 - [ ] Guardado moderno, sin pantallas de tarjeta ([#4](https://github.com/Crosus97/gatcha-force/issues/4)): hecho en `feat/menu-tv`, sin publicar.
-- [ ] Reasignar botones ([#5](https://github.com/Crosus97/gatcha-force/issues/5)) e iconos según el mando
+- [ ] Reasignar botones ([#23](https://github.com/Crosus97/gatcha-force/issues/23)) e iconos según el mando
       ([#8](https://github.com/Crosus97/gatcha-force/issues/8)). Atlas localizado: `docs/ANALISIS.md`, «Iconos de botones».
 - [ ] Apuntado con giroscopio ([#10](https://github.com/Crosus97/gatcha-force/issues/10)).
 - [ ] Más de 60 FPS interpolando las animaciones de HSD ([#11](https://github.com/Crosus97/gatcha-force/issues/11)).

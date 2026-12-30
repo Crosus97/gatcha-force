@@ -10,6 +10,7 @@
 #include <string>
 
 struct ImDrawList;
+struct ImFont;
 
 namespace gatcha {
 
@@ -37,9 +38,12 @@ public:
   void resume();
   // Dibuja con ImGui: entre aurora_begin_frame y aurora_end_frame.
   void draw() const;
+  // Solo el contador, en la misma esquina.
+  void draw_fps(ImFont* font) const;
 
 private:
   using Clock = std::chrono::steady_clock;
+  double fps() const;
   void second(Clock::time_point now);
   void sample_cpu(double elapsed_s);
 

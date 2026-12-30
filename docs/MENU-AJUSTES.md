@@ -23,7 +23,7 @@ El issue se escribió para ModernGekko; este plan es para el runtime nativo.
 **Salir del juego** (hecho el 30-12-2026): última fila, con confirmación (`docs/RUNTIME-NATIVO.md`, 17.39).
 
 Más adelante, cada uno con su issue: formato de imagen (#1), mandos e iconos (#5) y guardado moderno
-(#4). El menú no enseña un ajuste hasta que funciona.
+(#4). Lo que está en el ROADMAP y todavía no existe sale en gris, con «Coming soon» (usuario, 31-12-2026).
 
 Fuera, y por qué:
 - **Límite de FPS:** falta entender antes el código de cámara y de dibujo (#11).
@@ -133,12 +133,40 @@ extras, combate y repaso, 20-30.
    de verdad (no se puede escribir, partida dañada) se siguen enseñando.
 2. **Hecho.** Menú en la tele: capa, encendido y apagado, canales, ayuda, y OPTION sustituido.
 3. **Hecho.** Sonido: volumen de 0 a 100 de música, efectos y voces.
-4. Imagen: sincronía vertical, contador de FPS y efectos nuevos (esperar o no).
+4. **Hecho.** Imagen: sincronía vertical, contador de FPS y efectos nuevos (esperar o no).
 5. Controles: dos asignaciones por acción, mando y teclado o ratón, y vibración.
 6. Extras: créditos, restaurar todo y salir.
 7. Recuadro en combate y repaso a 1280x800.
 
 **Sin averiguar:** qué hace cada botón en combate (`docs/ANALISIS.md`, «Controles del juego»).
+
+### Fase 4: imagen y lo que vendrá (hecha el 31-12-2026)
+
+| Fila | Valores | `ajustes.ini`, `[Pantalla]` | Cómo |
+|---|---|---|---|
+| V-sync | **On**, Off | `sincronia` | `aurora_enable_vsync` |
+| FPS counter | **Off**, On, Full details | `fps` y `rendimiento` | El contador, arriba a la izquierda; «Full details» son los datos de F1 y Select + R1 |
+| New effects | **Wait**, Don't wait | `esperar_efectos` | `AuroraSetDrawsBlocking`: sin esperar, aurora no dibuja lo que usa un shader nuevo hasta que está listo |
+
+- **Coming soon:** en gris, se pueden recorrer para leer la ayuda, pero no cambian. Salen de «Mejoras» del ROADMAP (#1, #2, #8, #10, #11, #13, #14, #18, #21 y
+  #23). Para Sound no hay nada apuntado.
+- **Listas largas:** Picture tiene 14 filas y caben 10; se desplaza, con una barra a la derecha.
+- **Screen volvía a «Window» en la Deck** (visto por el usuario). El valor se leía de la ventana en cada vuelta, y en el modo juego la ventana nunca dice que está
+  completa: diez veces `Pantalla/completa = si` en su registro. Ahora manda lo elegido y solo cambia si el sistema avisa. En el modo juego
+  (`GAMESCOPE_WAYLAND_DISPLAY`) sale fijo en «Fullscreen», en gris, porque allí los juegos siempre llenan la pantalla.
+
+**Probado en Windows**, con mando virtual: los cuatro canales, pantalla completa y ventana ida y vuelta, y restaurar. Efectos nuevos, con la caché de shaders
+vacía, dos veces el mismo combate a la vez:
+
+| | Avisos de más de 25 ms esperando | Suma | La peor |
+|---|---|---|---|
+| Wait | 26 | 3307 ms | 760 ms |
+| Don't wait | 0 | 0 | 0 |
+
+Sin esperar, en la captura tomada con el combate recién cargado faltaban el cielo y casi todo el escenario; cuatro segundos después, y en las siguientes, no
+faltaba nada. Jugando, las dos van a 60 FPS.
+
+**Sin probar:** la Deck; ver a ojo los cortes sin sincronía.
 
 ### Fase 3: sonido de 0 a 100 (hecha el 31-12-2026)
 
@@ -197,14 +225,14 @@ recompilar el módulo. El juego sigue llevando la cámara a la tele, y cargando 
 - Restaurar y salir piden A dos veces.
 - Todo en inglés. El menú en español de la 0.1.2 ya no está; volverá con la traducción.
 
-**Lo que enseña hoy.** Un ajuste no sale hasta que funciona:
+**Lo que enseña** (al acabar la fase 4; en cursiva, en gris y con «Coming soon»):
 
 | Canal | Filas |
 |---|---|
-| Picture | Pantalla, resolución interna, datos de rendimiento, texturas HD, modelo, generar, nitidez de los textos, restaurar |
+| Picture | Pantalla, resolución interna, sincronía vertical, contador de FPS, efectos nuevos, texturas HD, modelo, generar, nitidez de los textos, *panorámico, fuente moderna, bordes suaves, más de 60 FPS*, restaurar |
 | Sound | Estéreo o mono; música, efectos y voces de 0 a 100; restaurar |
-| Controls | Vibración de cada jugador, restaurar |
-| Extras | Créditos del juego, restaurar todo, salir |
+| Controls | Vibración de cada jugador, *reasignar botones, iconos de botones, giroscopio*, restaurar |
+| Extras | Créditos del juego, *idioma, logros, saltar la introducción*, restaurar todo, salir |
 
 **Probado en Windows a 1280x800** (30-12-2026), con un mando virtual de SDL y copias de una partida:
 

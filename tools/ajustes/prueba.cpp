@@ -146,6 +146,16 @@ int main(int argc, char** argv) {
   write(f, "[Pantalla]\nresolucion=\n");
   CHECK(load().resolution == 0 && notices.empty());
 
+  // Imagen.
+  s = load();
+  CHECK(s.vsync && s.wait_effects && !s.fps);
+  write(f, "[Pantalla]\nsincronia=no\nfps=si\nesperar_efectos=no\n");
+  s = load();
+  CHECK(!s.vsync && s.fps && !s.wait_effects && notices.empty());
+  write(f, "[Pantalla]\nsincronia=0\nfps=1\nesperar_efectos=x\n");
+  s = load();
+  CHECK(s.vsync && !s.fps && s.wait_effects && notices.size() == 3);
+
   // Sonido y vibración: lo que falta es de la partida; lo elegido manda.
   write(f, "[Sonido]\nsalida=mono\nmusica=0\nvoces=100\n[Controles]\nvibracion1=si\nvibracion4=no\n");
   s = load();

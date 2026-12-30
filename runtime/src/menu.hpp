@@ -57,10 +57,12 @@ public:
   // Valores que se están usando. 0 en los dos primeros es automático.
   struct Values {
     uint32_t text_upscale = 0, resolution = 0;
-    bool fullscreen = false, osd = false;
+    bool fullscreen = false, osd = false, fps = false;
+    bool vsync = true, wait_effects = true;
     bool hd = false, hd_pbrify = false;
   };
   Values defaults;     // para restaurar
+  bool always_fullscreen = false;  // el modo juego de Steam: no se puede elegir
   GameOptions game;    // sonido y vibración. Lo rellena el programa en cada vuelta
   // Cómo están las texturas HD. Lo rellena el programa en cada vuelta.
   struct Textures {
@@ -104,7 +106,8 @@ public:
 private:
   enum class State { Closed, Opening, Open, Closing };
   std::vector<int> items() const;  // las filas del canal
-  bool confirms(int item) const;      // pide A dos veces
+  bool confirms(int item) const;   // pide A dos veces
+  bool locked(int item) const;     // en gris: se lee, pero no se cambia
   std::string value_text(int item, const Values& values, uint32_t auto_text) const;
   std::string help_text(int item, const Values& values) const;
   void restore_picture(Values& values);

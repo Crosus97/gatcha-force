@@ -17,6 +17,9 @@ struct Settings {
   uint32_t resolution = 0;                     // veces 640x480; 0: la de la ventana
   Fullscreen fullscreen = Fullscreen::kAuto;
   bool osd = false;
+  bool fps = false;            // solo el contador
+  bool vsync = true;
+  bool wait_effects = true;    // esperar a los shaders nuevos; si no, lo que los usa falta un momento
   bool hd_textures = false;    // texturas HD (docs/TEXTURAS-HD.md)
   bool hd_pbrify = false;      // modelo: solo PBRify; si no, la mezcla
   uint32_t hd_scale = 0;       // 2 o 4; 0: automática

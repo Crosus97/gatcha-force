@@ -114,6 +114,12 @@ Settings load_settings(const fs::path& file, std::vector<std::string>& notices) 
         s.fullscreen = yes ? Settings::Fullscreen::kYes : Settings::Fullscreen::kNo;
     } else if (name == "Pantalla/rendimiento") {
       ok = parse_yes_no(line.value, s.osd);
+    } else if (name == "Pantalla/fps") {
+      ok = parse_yes_no(line.value, s.fps);
+    } else if (name == "Pantalla/sincronia") {
+      ok = parse_yes_no(line.value, s.vsync);
+    } else if (name == "Pantalla/esperar_efectos") {
+      ok = parse_yes_no(line.value, s.wait_effects);
     } else if (name == "Texturas/hd") {
       ok = parse_yes_no(line.value, s.hd_textures);
     } else if (name == "Texturas/modelo") {

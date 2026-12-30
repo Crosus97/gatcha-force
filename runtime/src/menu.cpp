@@ -14,17 +14,19 @@ namespace {
 enum Channel { kPicture, kSound, kControls, kExtras, kChannels };
 constexpr const char* kChannelNames[kChannels] = {"Picture", "Sound", "Controls", "Extras"};
 enum Item {
-  kScreen, kResolution, kPerformance, kTextures, kModel, kMake, kText, kResetPicture,
+  kScreen, kResolution, kVsync, kCounter, kNewEffects, kTextures, kModel, kMake, kText,
+  kWidescreen, kModernFont, kSmoothEdges, kHighFps, kResetPicture,
   kOutput, kMusic, kEffects, kVoices, kResetSound,
-  kRumble1, kRumble2, kRumble3, kRumble4, kResetControls,
-  kCredits, kResetAll, kQuit, kItems
+  kRumble1, kRumble2, kRumble3, kRumble4, kMapping, kIcons, kGyro, kResetControls,
+  kCredits, kLanguage, kAchievements, kSkipIntro, kResetAll, kQuit, kItems
 };
 constexpr const char* kNames[] = {
-    "Screen", "Internal resolution", "Performance overlay", "HD textures", "Texture model", "Make HD textures",
-    "Text sharpness", "Reset this tab",
+    "Screen", "Internal resolution", "V-sync", "FPS counter", "New effects", "HD textures", "Texture model", "Make HD textures",
+    "Text sharpness", "Widescreen", "Modern font", "Smooth edges", "More than 60 FPS", "Reset this tab",
     "Output", "Music", "Effects", "Voices", "Reset this tab",
-    "Vibration, player 1", "Vibration, player 2", "Vibration, player 3", "Vibration, player 4", "Reset this tab",
-    "Game credits", "Reset everything", "Quit Gatcha Force"};
+    "Vibration, player 1", "Vibration, player 2", "Vibration, player 3", "Vibration, player 4",
+    "Button mapping", "Button icons", "Gyro aiming", "Reset this tab",
+    "Game credits", "Language", "Achievements", "Skip intro", "Reset everything", "Quit Gatcha Force"};
 static_assert(std::size(kNames) == kItems);
 constexpr float kFontPixels = 48;
 constexpr int kVolumeStep = 5;
@@ -37,6 +39,10 @@ constexpr int kTubeSteps = int(std::size(kTube)), kFlashSteps = int(std::size(kF
 std::string scale_value(uint32_t n) { return n == 0 ? "auto" : std::to_string(n); }
 bool is_volume(int item) { return item >= kMusic && item <= kVoices; }
 bool is_rumble(int item) { return item >= kRumble1 && item <= kRumble4; }
+// Lo que está en docs/ROADMAP.md y todavía no existe.
+bool is_coming(int item) {
+  return (item >= kWidescreen && item <= kHighFps) || (item >= kMapping && item <= kGyro) || (item >= kLanguage && item <= kSkipIntro);
+}
 }  // namespace
 
 void Menu::load_font(ImFont* title) {
@@ -74,21 +80,27 @@ void Menu::close() {
 
 std::vector<int> Menu::items() const {
   switch (channel_) {
-  case kPicture:
-    if (!textures.shown)
-      return {kScreen, kResolution, kPerformance, kText, kResetPicture};
-    if (!textures.can_make)
-      return {kScreen, kResolution, kPerformance, kTextures, kText, kResetPicture};
-    return {kScreen, kResolution, kPerformance, kTextures, kModel, kMake, kText, kResetPicture};
+  case kPicture: {
+    std::vector<int> rows{kScreen, kResolution, kVsync, kCounter, kNewEffects};
+    if (textures.shown)
+      rows.push_back(kTextures);
+    if (textures.shown && textures.can_make)
+      rows.insert(rows.end(), {kModel, kMake});
+    rows.insert(rows.end(), {kText, kWidescreen, kModernFont, kSmoothEdges, kHighFps, kResetPicture});
+    return rows;
+  }
   case kSound: return {kOutput, kMusic, kEffects, kVoices, kResetSound};
-  case kControls: return {kRumble1, kRumble2, kRumble3, kRumble4, kResetControls};
-  default: return in_tv_ ? std::vector<int>{kCredits, kResetAll, kQuit} : std::vector<int>{kQuit};
+  case kControls: return {kRumble1, kRumble2, kRumble3, kRumble4, kMapping, kIcons, kGyro, kResetControls};
+  default: return in_tv_ ? std::vector<int>{kCredits, kLanguage, kAchievements, kSkipIntro, kResetAll, kQuit}
+                         : std::vector<int>{kLanguage, kAchievements, kSkipIntro, kQuit};
   }
 }
 
 bool Menu::confirms(int item) const {
   return item == kResetPicture || item == kResetSound || item == kResetControls || item == kResetAll || item == kQuit;
 }
+
+bool Menu::locked(int item) const { return is_coming(item) || (item == kScreen && always_fullscreen); }
 
 void Menu::restore_picture(Values& v) {
   v = defaults;
@@ -97,6 +109,9 @@ void Menu::restore_picture(Values& v) {
   changed(v, "Pantalla", "rendimiento", "no");
   changed(v, "Pantalla", "completa", "auto");
   changed(v, "Pantalla", "resolucion", "auto");
+  changed(v, "Pantalla", "sincronia", "si");
+  changed(v, "Pantalla", "fps", "no");
+  changed(v, "Pantalla", "esperar_efectos", "si");
   changed(v, "Textos", "ampliacion", "auto");
   changed(v, "Texturas", "hd", "no");
   changed(v, "Texturas", "modelo", "mezcla");
@@ -149,6 +164,8 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
     play(OptionUi::Sound::Move);
   }
   const int item = rows[size_t(row_)];
+  if (locked(item))
+    return;
   if (confirms(item)) {
     if (!a.accept)
       return;
@@ -246,10 +263,25 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
     v.fullscreen = !v.fullscreen;
     key = "completa", value = v.fullscreen ? "si" : "no";
     break;
-  case kPerformance:
-    v.osd = !v.osd;
+  case kVsync:
+    v.vsync = !v.vsync;
+    key = "sincronia", value = v.vsync ? "si" : "no";
+    break;
+  case kNewEffects:
+    v.wait_effects = !v.wait_effects;
+    key = "esperar_efectos", value = v.wait_effects ? "si" : "no";
+    break;
+  case kCounter: {  // nada, el contador o todos los datos
+    const int mode = ((v.osd ? 2 : v.fps ? 1 : 0) + step + 3) % 3;
+    v.osd = mode == 2;
+    if (v.fps != (mode == 1)) {
+      v.fps = mode == 1;
+      if (changed)
+        changed(v, section, "fps", v.fps ? "si" : "no");
+    }
     key = "rendimiento", value = v.osd ? "si" : "no";
     break;
+  }
   default:
     return;
   }
@@ -261,10 +293,12 @@ std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) cons
   const auto on_off = [](bool b) { return b ? "On" : "Off"; };
   if (is_rumble(item))
     return on_off(game.rumble >> (item - kRumble1) & 1);
+  if (is_coming(item))
+    return "Coming soon";
   if (confirms(item))
     return item == kQuit && quitting_ ? "Quitting" : confirm_ && items()[size_t(row_)] == item ? "Are you sure?" : "";
   switch (item) {
-  case kScreen: return v.fullscreen ? "Fullscreen" : "Window";
+  case kScreen: return v.fullscreen || always_fullscreen ? "Fullscreen" : "Window";
   case kText:
     if (v.text_upscale == 0)
       return "Automatic (x" + std::to_string(auto_text) + ")";
@@ -281,7 +315,9 @@ std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) cons
     if (textures.ready && textures.same)
       return "Done (x" + std::to_string(textures.scale) + ")";
     return textures.started ? "Resume" : textures.ready ? "Again" : "Start";
-  case kPerformance: return on_off(v.osd);
+  case kVsync: return on_off(v.vsync);
+  case kCounter: return v.osd ? "Full details" : on_off(v.fps);
+  case kNewEffects: return v.wait_effects ? "Wait" : "Don't wait";
   case kOutput: return game.mono ? "Mono" : "Stereo";
   case kCredits: return "View";
   default: return "";
@@ -296,9 +332,24 @@ std::string Menu::help_text(int item, const Values& v) const {
     return item == kQuit ? "Press A again to quit. Anything you have not saved is lost." : "Press A again to reset.";
   const std::string later = in_tv_ ? "" : " You will hear it when you go back to the game.";
   switch (item) {
-  case kScreen: return "Fullscreen fills the screen. In a window you can see other things too; the game runs the same.";
+  case kScreen:
+    if (always_fullscreen)
+      return "In Steam's Game Mode, games always fill the screen.";
+    return "Fullscreen fills the screen. In a window you can see other things too; the game runs the same.";
   case kResolution: return "Higher means finer edges. In exchange it uses more battery and may run slower.";
-  case kPerformance: return "Shows how fast the game runs, in a corner. Also with F1 or Select + R1.";
+  case kVsync: return "On: the picture does not tear. Off: buttons may respond slightly sooner, but you may see tearing.";
+  case kCounter: return "Shows how many frames per second the game runs at. Full details also with F1 or Select + R1.";
+  case kNewEffects: return "Wait: everything shows, with a short pause the first time. Don't wait: no pause, but things may be missing for a moment.";
+  case kWidescreen: return "Will show more of the stage at the sides: 16:9 on a TV or monitor, 16:10 on the Steam Deck.";
+  case kModernFont: return "Will draw messages and battle numbers with a cleaner, modern font. The original stays the default.";
+  case kSmoothEdges: return "Will soften jagged edges and keep far away floors sharp.";
+  case kHighFps: return "Will add in-between frames for smoother motion on fast screens. The game speed stays the same.";
+  case kMapping: return "Will let you choose what each button does, on the controller and on the keyboard.";
+  case kIcons: return "Will show your own controller's buttons in the game: Xbox, PlayStation, Switch or Steam Deck.";
+  case kGyro: return "Will let you aim by tilting the Steam Deck or a controller with a gyroscope.";
+  case kLanguage: return "Will translate the game into Spanish, on your own machine and from your own disc.";
+  case kAchievements: return "Will unlock achievements as you play, through RecompLauncher.";
+  case kSkipIntro: return "Will go straight to the title screen, without the logos and the opening video.";
   case kTextures:
     if (v.hd && !textures.ready)
       return "Not made yet: choose Make HD textures.";
@@ -358,7 +409,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   };
   constexpr ImU32 kGlass = IM_COL32(5, 6, 7, 255), kWhite = IM_COL32(255, 255, 255, 255), kLabel = IM_COL32(37, 208, 59, 255),
                   kChosen = IM_COL32(77, 255, 95, 255), kValue = IM_COL32(232, 205, 24, 255), kBar = IM_COL32(40, 63, 112, 255),
-                  kTab = IM_COL32(29, 42, 69, 255), kHelp = IM_COL32(37, 201, 232, 255);
+                  kTab = IM_COL32(29, 42, 69, 255), kHelp = IM_COL32(37, 201, 232, 255), kGray = IM_COL32(122, 130, 145, 255);
   const auto now = Clock::now();
 
   if (!in_tv_) {  // en cualquier otro sitio, el juego más oscuro y la tele alrededor
@@ -427,11 +478,20 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   const std::vector<int> rows = items();
   const int count = int(rows.size());
   const int current = textures.running ? int(std::find(rows.begin(), rows.end(), kMake) - rows.begin()) : std::min(row_, count - 1);
-  const bool dense = channel_ == kPicture;
+  const bool dense = count > 7;
   const float row = dense ? 40.f : 54.f, size = dense ? 25.f : 28.f;
-  for (int i = 0; i < count; ++i) {
+  // Las que no caben, desplazando la lista con la elegida en el centro.
+  constexpr int kVisible = 10;
+  const int shown = std::min(count, kVisible), first = std::clamp(current - shown / 2, 0, count - shown);
+  if (count > shown) {
+    const float track = float(shown) * row - 8, step = track / float(count);
+    fill(W - 21, 81, 5, track, kTab, 2.5f);
+    fill(W - 21, 81 + float(first) * step, 5, float(shown) * step, kValue, 2.5f);
+  }
+  for (int i = first; i < first + shown; ++i) {
     const int item = rows[size_t(i)];
-    const float y = 77 + float(i) * row, mid = y + row / 2;
+    const float y = 77 + float(i - first) * row, mid = y + row / 2;
+    const bool off = locked(item);
     const bool on = i == current;
     if (on) {
       fill(30, y, W - 60, row, kBar, 20);
@@ -441,8 +501,8 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
       for (const float d : {-8.f, 8.f})
         list.AddLine({c.x - 8 * s, c.y - d * s}, {c.x + 8 * s, c.y + d * s}, IM_COL32(122, 106, 0, 255), 8 * s);
     }
-    text(title, 76, mid, size, on ? kChosen : kLabel, kNames[item], 0, true);
-    const bool arrows = on && !confirms(item) && item != kMake && item != kCredits;
+    text(title, 76, mid, size, off ? kGray : on ? kChosen : kLabel, kNames[item], 0, true);
+    const bool arrows = on && !off && !confirms(item) && item != kMake && item != kCredits;
     const float right = W - 46 - (arrows ? 22 : 0);
     float used = 0;
     if (is_volume(item)) {
@@ -459,7 +519,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
     } else {
       const std::string value = value_text(item, values, auto_text);
       used = width(title, size, value);
-      text(title, right, mid, size, kValue, value, 1, true);
+      text(title, right, mid, size, off ? kGray : kValue, value, 1, true);
     }
     if (arrows) {
       const float a = right + 10, b = right - used - 10;
@@ -475,7 +535,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   // Ayuda: «P», el canal y la fila, como en el teletexto.
   fill(0, H - 142, W, 86, IM_COL32(0, 0, 0, 255));
   fill(0, H - 142, W, 3, kHelp);
-  const std::string page = "P" + std::to_string(channel_ + 1) + "0" + std::to_string(current + 1);
+  const std::string page = "P" + std::to_string((channel_ + 1) * 100 + current + 1);
   const float tag = width(title, 17, page) + 18;
   fill(30, H - 131, tag, 22, kHelp);
   text(title, 39, H - 120, 17, IM_COL32(0, 0, 0, 255), page);
@@ -503,6 +563,8 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
     buttons = {{"B", "Cancel", IM_COL32(190, 48, 48, 255)}};
   else
     buttons = {{"A", act_only ? "Select" : "Change", IM_COL32(29, 146, 60, 255)}, {"L1 R1", "Channel", IM_COL32(59, 62, 72, 255)}, {"B", "Back", IM_COL32(190, 48, 48, 255)}};
+  if (!textures.running && locked(rows[size_t(current)]))
+    buttons.erase(buttons.begin());
   const auto cap = [&](const Button& b) { return std::max(36.f, width(title, 17, b.key) + 18); };
   float total = 28 * float(buttons.size() - 1);
   for (const Button& b : buttons)
