@@ -1,6 +1,31 @@
 # Prueba de una release en la Steam Deck
 
-Para la 0.1.0 (alfa) y siguientes, con el runtime nativo. Deja la Deck enchufada: `prepare` compila el juego.
+Para la 0.1.0 y siguientes, con el runtime nativo. Deja la Deck enchufada: `prepare` compila el juego.
+
+## Prueba corta de la 0.2.0, antes de publicarla
+
+Unos 15 minutos. Copia `GatchaForce-0.2.0-Linux-x64.tar.xz` a la Deck y, en modo escritorio, en Konsole:
+
+```sh
+mkdir -p ~/gatcha-force-020 && tar -xJf GatchaForce-0.2.0-Linux-x64.tar.xz -C ~/gatcha-force-020 && cd ~/gatcha-force-020/gatcha-force
+./check-system.sh
+./gatcha-force --prepare "--game=<tu ISO>" --data ~/gatcha-force-020/datos
+./gatcha-force --data ~/gatcha-force-020/datos
+```
+
+Va en una carpeta aparte: no toca la instalación de RecompLauncher ni sus partidas.
+
+- [ ] `check-system.sh` acaba en «Todo carga».
+- [ ] `--prepare` termina, y sus mensajes salen en tu idioma. Apunta cuánto tarda.
+- [ ] El vídeo del opening (al empezar STORY): sin líneas en los movimientos, sin tirones y con el sonido seguido.
+- [ ] OPTION → RUMBLE → 1P en ON: la Deck vibra al activarlo. Después, en un combate, vibra con los golpes.
+- [ ] Con View abierto, la vibración se para. Al cerrar el menú, el juego sigue bien.
+- [ ] Guardar. Después, View → Salir del juego → A → A: se cierra solo. Al volver a abrir, la partida carga.
+- [ ] Un combate con Select + R1: sigue a 60 FPS.
+- [ ] Si se puede, abrirlo también en modo juego y repetir la vibración: con Steam Input el mando llega por otro camino.
+
+Después se puede borrar `~/gatcha-force-020`. Lo de dentro de RecompLauncher (actualizar sin recompilar, ajustes de la ficha, casilla de
+texturas HD, copia verificada) solo se puede probar con la versión ya publicada.
 
 ## Con RecompLauncher
 

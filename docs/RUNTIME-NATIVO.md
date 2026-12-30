@@ -2203,6 +2203,37 @@ los 34 s, el sonido es idéntico muestra a muestra al del ejecutable anterior. E
 normales. El juego no ha pedido ninguno de estos efectos por su cuenta en lo que se ha jugado. **Sin probar:** el remuestreo
 polifásico y los formatos raros.
 
+### 17.39 La 0.2.0: vibración, salir, vídeo sin líneas, RVZ y GCZ (30-12-2026)
+
+**Vibración.** `PADControlMotor` (80213B48) se queda traducida; no hay ganchos nuevos, así que el módulo no cambia. Solo manda la orden si
+el canal está en la máscara de activos (r13-20380, 80213B70-80213B80) y su tipo no lleva el bit 0x20000000 (80213B88-80213B90). `PADRead`
+nativa rellena la máscara, `SIGetType` da 0x09000000 con mando, y `SISetCommand` nativa guarda la orden. El hilo principal la pasa a
+`PADControlMotor` de aurora, y para los motores con el menú abierto y al salir.
+- El juego empieza con RUMBLE en OFF: 8008BCE8-8008BCEC pone a 0 los bits por jugador (+48).
+- Prueba: mando virtual y RUMBLE 1P en ON desde OPTION: `vibración del mando: 32767 32767` y después `0 0`. **Sin probar:** un mando de verdad.
+
+**Salir del juego.** Última fila del menú, con confirmación. Se cierra cuando el juego ya está parado, es decir, sin nada pendiente en la
+tarjeta (17.37). Prueba con mando virtual: código 0 y sin informe de fallo.
+
+**Vídeo del opening (#22).** Es animación de 24 imágenes por segundo pasada a 30 mezclando campos. En los cuadros peinados, las líneas pares
+son de una imagen y las impares de otra, y las que faltan están en el cuadro anterior. `video_fields.cpp` se queda con lo menos peinado: el cuadro
+tal cual, o sus pares con las impares del anterior. Donde no encaja ninguno (cortes, cuadros saltados), mezcla solo los píxeles peinados.
+- Dónde: 801B79EC convierte cada cuadro (802AB110) y llama a `DCFlushRangeNoSync` (vuelta 801B7AE8), que ya era un gancho. Plano de luz, 640x448 en I8.
+- El color no se toca: ya viene mezclado del codificador, sin líneas.
+- 1420 cuadros a velocidad real: 813 sin tocar, 601 rehechos y 6 mezclados. En los rehechos, de un 34 % de píxeles peinados a un 0,01 %. Tarda 0,13 ms
+  por cuadro en el portátil. **Sin medir en la Deck.**
+- `--video-original` lo quita. `gatcha-prueba-video` lo comprueba con imágenes inventadas.
+
+**RVZ y GCZ (#16).** nod ya los leía; faltaba que el lanzador los aceptase. La demo, con los tres formatos a la vez en el portátil, 117 lecturas:
+
+| Formato | Media por lectura | Peor fotograma, leyendo |
+|---|---|---|
+| ISO | 0,25 ms | 2,0 ms |
+| RVZ (zstd 19, bloques de 128 KB) | 0,84 ms | 8,1 ms |
+| GCZ | 1,79 ms | 17,8 ms |
+
+**Mensajes de `--prepare`** en español o en inglés según `LC_ALL`, `LC_MESSAGES` o `LANG`.
+
 ### 17.6 Hitos rehechos
 
 | Hito | Qué funciona | Validación |

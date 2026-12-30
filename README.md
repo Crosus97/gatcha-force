@@ -1,130 +1,100 @@
 # Gatcha Force
 
-Port nativo no oficial de *Gotcha Force* (Capcom, GameCube, 2003) a PC mediante recompilación estática.
+**English** | [Español](README.es.md)
 
-*Unofficial native PC port of Gotcha Force (GameCube) for Linux and Steam Deck. You need your own disc image (USA, `GG4E08`);
-nothing from the game is included. Downloads and notes in English: [Releases](https://github.com/Crosus97/gatcha-force/releases).*
+Unofficial native PC port of *Gotcha Force* (Capcom, GameCube, 2003) for Linux and Steam Deck. It is not an emulator: your
+own machine translates the game's code from your disc image and compiles it.
 
-## How to play / Cómo jugar
-
-**English**
-
-1. You need your own disc image of *Gotcha Force* (USA), disc ID `GG4E08`, as `.iso`. RVZ and GCZ are not supported yet.
-2. In [RecompLauncher](https://recomplauncher.com), install Gatcha Force and pick your `.iso`. The first time, your machine
-   builds the game from it: about 7 and a half minutes on a Steam Deck. Keep the `.iso`: the game reads it while you play.
-3. Press Play. On a Steam Deck, View opens the settings menu. There is no Windows download yet.
-
-**Something went wrong?** [Open an issue](https://github.com/Crosus97/gatcha-force/issues/new/choose) and attach the newest
-report from the `fallos/` folder (`fallo-DATE.txt`) or, if there is none, `logs/juego.log`. With RecompLauncher, both folders
-are in `recompdata/`, inside the game's folder. Reports contain paths from your computer, which may include your user name.
-Never attach your disc image.
-
-**Español**
-
-1. Necesitas tu propia imagen del disco de *Gotcha Force* (USA), ID `GG4E08`, en `.iso`. RVZ y GCZ aún no valen.
-2. En [RecompLauncher](https://recomplauncher.com), instala Gatcha Force y elige tu `.iso`. La primera vez, tu máquina
-   construye el juego a partir de ella: unos 7 minutos y medio en la Steam Deck. Conserva la `.iso`: el juego la lee al jugar.
-3. Pulsa Jugar. En la Steam Deck, View abre el menú de ajustes. Aún no hay descarga para Windows.
-
-**¿Algo ha fallado?** [Abre una issue](https://github.com/Crosus97/gatcha-force/issues/new/choose) y adjunta el informe más
-reciente de la carpeta `fallos/` (`fallo-FECHA.txt`) o, si no hay, `logs/juego.log`. Con RecompLauncher, las dos carpetas están
-en `recompdata/`, dentro de la del juego. Los informes llevan rutas de tu equipo, que pueden incluir tu nombre de usuario.
-No adjuntes nunca la ISO.
+**Status: beta (0.2.0).** The game is playable. Expect some bugs.
 
 > **No game data, not affiliated.** This project includes nothing from the game: no disc image, code, textures, audio or
 > video. It is a fan project, not affiliated with, endorsed or sponsored by Capcom or Nintendo. *Gotcha Force* and GameCube
 > belong to their respective owners.
->
-> **Sin datos del juego y sin afiliación.** Este proyecto no incluye nada del juego: ni imagen de disco, ni código, ni
-> texturas, ni audio, ni vídeo. Es un proyecto de aficionados, sin afiliación, aprobación ni patrocinio de Capcom ni de
-> Nintendo. *Gotcha Force* y GameCube pertenecen a sus respectivos dueños.
 
-## Estado
+## How to play
 
-**Versión actual: 0.1.3 (alfa), para Linux x86_64 y Steam Deck.** Puede fallar.
+1. You need your own disc image of *Gotcha Force* (USA), disc ID `GG4E08`, as `.iso`, `.rvz` or `.gcz`. Other regions don't work.
+2. In [RecompLauncher](https://recomplauncher.com), install Gatcha Force and pick your disc image. The first time, your machine
+   builds the game from it: about 7 and a half minutes on a Steam Deck.
+3. Press Play. Keep the disc image: the game reads it while you play.
 
-- **Funciona:** combates a 60 FPS en la Deck, sonido, vídeos, mando, teclado y guardado. Trae un menú de ajustes dentro del
-  juego, y dibuja los textos, los menús y el HUD más nítidos que el original. Si quieres, genera
-  texturas HD en tu máquina a partir de tu disco (menú de ajustes, «Generar texturas HD»).
-- **Falta:** vibración, panorámico y la versión para Windows, que ya compila y funciona, pero aún no tiene descarga.
-- **Sin probar:** una historia completa de principio a fin.
+On a Steam Deck it works in Game Mode with the built-in controls. **View** opens the settings menu, where you can also quit.
 
-El repositorio no contiene ningún dato del juego. Hace falta un dump propio del disco (`GG4E08`, versión USA, revisión 0),
-y es lo único que necesita el proyecto. Todo, incluidas las mejoras, se construye en tu máquina a partir de él: no hace
-falta BIOS de GameCube, ni ficheros de otros juegos, ni packs de texturas o audio de terceros.
+You need Linux x86_64 with glibc 2.39 or newer (SteamOS and Ubuntu 24.04 have it) and a graphics card with Vulkan.
 
-## Cómo funciona
+<details>
+<summary>Without RecompLauncher</summary>
 
-Es un port nativo, no un emulador:
-
-1. [DolRecomp](https://github.com/ExpansionPak/DolRecomp) traduce a C el código PowerPC del juego, y tu máquina lo compila.
-2. Las funciones del SDK de GameCube que hablan con el hardware (sistema, disco, mandos, tarjeta, audio, vídeo) se
-   sustituyen por versiones nativas, en `runtime/`.
-3. [aurora](https://github.com/encounter/aurora) traduce las órdenes gráficas del juego a Vulkan o D3D12. El sonido lo mezcla un mezclador propio.
-4. No se emula el hardware de la consola: ni GPU, ni DSP, ni reloj de ciclos.
-
-El diseño está en `docs/RUNTIME-NATIVO.md`. Las versiones 0.0.x iban sobre
-[ModernGekko](https://github.com/ExpansionPak/ModernGekko), que reutiliza el núcleo de Dolphin; ahora solo sirve para comparar
-resultados y no va en la release. La estructura inicial y el `Makefile` vienen de
-[ModernGekko-Template](https://github.com/ExpansionPak/ModernGekko-Template) (commit `c2553a99`).
-
-## Instalar
-
-Lo más cómodo es [RecompLauncher](https://recomplauncher.com): descarga la release, te pide la ISO y prepara el juego. La
-primera vez compila durante unos minutos (unos 7 y medio en la Deck).
-
-A mano, con la descarga de [Releases](https://github.com/Crosus97/gatcha-force/releases): `<datos>` es la carpeta donde quieres el juego compilado y las partidas:
+Download the [latest release](https://github.com/Crosus97/gatcha-force/releases), unpack it and run, with `<data>` being the
+folder where you want the compiled game and your saves:
 
 ```sh
-./gatcha-force --prepare "--game=<tu ISO>" --data <datos>
-./gatcha-force --data <datos>
+./check-system.sh
+./gatcha-force --prepare "--game=<your disc image>" --data <data>
+./gatcha-force --data <data>
 ```
+</details>
 
-La ISO hace falta también para jugar. Para montar la release desde el código:
+## What works and what doesn't
 
-```sh
-git clone --recurse-submodules https://github.com/Crosus97/gatcha-force.git
-cd gatcha-force
-python3 tools/fetch-toolchain.py
-make tarball        # dist/GatchaForce-<versión>-Linux-x64.tar.xz
-```
+**Works:**
+- Battles at 60 FPS on a Steam Deck, sound, videos and saves.
+- Controller, with rumble, and keyboard. The game starts with rumble off: turn it on in OPTION → RUMBLE.
+- Settings menu inside the game, in English or Spanish.
+- Sharper text, menus and HUD than the original, and optional HD textures made on your machine from your own disc.
 
-Las dependencias de compilación están en `docs/ENTORNO.md`.
+**Missing:**
+- Widescreen: the picture is 4:3.
+- Button remapping.
+- A Windows download.
 
-## Mandos
+**Known problems and things not tested:**
+- Short freezes can happen the first time some effects appear ([#12](https://github.com/Crosus97/gatcha-force/issues/12)).
+- Nobody has tested a whole story from start to finish, or more than one controller.
 
-Mando en el puerto 1, por posición de los botones: abajo→A, derecha→B, izquierda→X, arriba→Y (en los de
-Xbox y en la Steam Deck coinciden las letras), START→START, RB/R1→Z, gatillos→L/R, stick izquierdo→stick,
-stick derecho→stick C, cruceta→cruceta. **Select + R1** enseña los datos de rendimiento (F1 en el teclado).
+## Controls
 
-**Menú de ajustes:** pulsa y suelta Select (View en la Deck), o Esc o F2. El juego se para mientras está abierto.
+| GameCube | Controller | Keyboard |
+|---|---|---|
+| A, B, X, Y | Bottom, right, left and top buttons (A, B, X, Y on Xbox and Steam Deck) | K or Space, J, L, I |
+| Stick, C stick, D-pad | Left stick, right stick, D-pad | WASD, TFGH, arrows |
+| L, R, Z | Left trigger, right trigger, RB/R1 | U, O, P |
+| START | Start / Menu | Enter |
+| Settings menu | Select / View | Esc or F2 |
+| Performance data | Select + R1 | F1 |
 
-Teclado: WASD palanca, flechas cruceta, TFGH palanca C, K o espacio A, J B, L X, I Y, U L, O R, P Z,
-Intro START.
+## Your files
 
-## Partidas
+With RecompLauncher everything is in `recompdata/`, inside the game's folder. Without it, in your `--data` folder.
 
-En `<datos>/user/GC/USA/Card A`, un `.gci` por partida, como en Dolphin. Para traer una de Dolphin, copia ahí
-el `.gci`, o usa `./gatcha-force --data <datos> --importar <fichero .gci o .raw>`. La partida que se
-sustituye queda en `sustituidas/`.
+| What | Where |
+|---|---|
+| Saves, one `.gci` each, as in Dolphin | `user/GC/USA/Card A/` |
+| Settings | `config/ajustes.ini` |
+| Log of the last two sessions | `logs/juego.log` and `logs/juego-anterior.log` |
+| Crash reports | `fallos/` |
+| Performance, one line per second | `registros/` |
+| HD textures | `texturas-hd/` |
 
-## Documentación
+To bring a save from Dolphin, copy its `.gci` to the saves folder.
 
-- `docs/ANALISIS.md`: análisis del disco y del ejecutable, prueba de recompilación, mandos y
-  controles del juego.
-- `docs/PRUEBA-STEAMDECK.md`: cómo probar una release en la Deck.
-- `patches/README.md`: parches propios sobre los submódulos.
-- `docs/ENTORNO.md`: entorno de desarrollo, para montar el proyecto en otra máquina (Windows, WSL y Deck).
-- `docs/ROADMAP.md`: estado y lo que viene.
-- `docs/HISTORIAL.md`: lo anterior a la 0.1.2.
-- `docs/RUNTIME-NATIVO.md`: diseño del runtime nativo.
-- `CLAUDE.md`: contexto para trabajar en el repo con Claude Code.
+## Report a bug
 
-## Licencia
+[Open an issue](https://github.com/Crosus97/gatcha-force/issues/new/choose), in English or Spanish, and attach the newest report
+from `fallos/` (`fallo-DATE.txt`) or, if there is none, `logs/juego.log`. Reports contain paths from your computer, which may
+include your user name. **Never attach your disc image or files taken from the game.**
 
-El código propio de Gatcha Force se distribuye bajo GPL-3.0-or-later (`LICENSE`).
-DolRecomp y ModernGekko son GPL-3.0 (ModernGekko, GPL-3.0-or-later por derivar de Dolphin),
-y el núcleo de Dolphin que incluye ModernGekko es GPL-2.0-or-later.
-Las releases llevan las licencias de todo lo que redistribuyen en `licenses/` y el resumen
-en `THIRD-PARTY.md`.
-*Gotcha Force* es propiedad de Capcom.
+## How it works
+
+1. [DolRecomp](https://github.com/ExpansionPak/DolRecomp) translates the game's PowerPC code to C, and your machine compiles it.
+2. The GameCube SDK functions that talk to the hardware (system, disc, controllers, memory card, audio, video) are replaced by
+   native ones, in `runtime/`.
+3. [aurora](https://github.com/encounter/aurora) turns the game's graphics commands into Vulkan. The sound has its own mixer.
+
+To build it from source, see [docs/ENTORNO.md](docs/ENTORNO.md). The documentation in `docs/` is in Spanish; what comes next is
+in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## License
+
+Gatcha Force's own code is GPL-3.0-or-later (`LICENSE`). Releases include the licenses of everything they redistribute in
+`licenses/`, with a summary in `THIRD-PARTY.md`.

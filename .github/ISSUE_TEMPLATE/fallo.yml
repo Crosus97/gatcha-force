@@ -13,7 +13,7 @@ body:
     attributes:
       label: Versión / Version
       description: La de la release que tienes instalada. / The release you have installed.
-      placeholder: 0.1.3
+      placeholder: 0.2.0
     validations:
       required: true
   - type: dropdown
