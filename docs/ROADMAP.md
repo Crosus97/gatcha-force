@@ -74,10 +74,12 @@ Más adelante, de sus Recomp Standards: AppImage compilada en un sistema más an
 **En curso, para después de la 0.2.0: rediseño del menú de ajustes (#2), en la rama `feat/menu-tv`** (sale de `runtime/m0`; commits y push ahí, sin
 preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU-AJUSTES.md`, «Rediseño: el menú dentro de la tele».
 - [x] Viabilidad (capa sobre la pantalla, no textura) y maqueta, aprobadas por el usuario el 30-12-2026. Maqueta: `build/maqueta-menu/`, fuera de git.
-- [ ] **Lo siguiente: fase 1, quitar las ventanas de la tarjeta.** Código localizado y diseño escrito; falta programarlo.
+- [x] Fase 1, las ventanas de la tarjeta (30-12-2026): solo un icono, y ventana si algo va mal. Probada en Windows a 1280x800; falta un mando físico y la
+      Deck. Por decidir: el aviso «No save yet» con la tarjeta vacía.
+- [ ] **Lo siguiente: fase 2, el menú en la tele.**
 - [ ] Menú en la tele, sonido, imagen, controles, extras y recuadro en combate.
 
-Para compilar en Windows, el clon `C:\dev\gatcha-force` sigue en `runtime/m0`: hay que llevarle la rama desde el clon de WSL. La Deck no está disponible; se
+Para compilar en Windows, el clon `C:\dev\gatcha-force` ya está en `feat/menu-tv`; los commits se le llevan desde el clon de WSL. La Deck no está disponible; se
 prueba en el portátil a 1280x800. No se borra `dist/`.
 
 **Hecho el 27-12-2026:**
@@ -191,7 +193,7 @@ Todas se construyen solo a partir de la ISO del jugador (regla de `CLAUDE.md`).
 - [ ] Menú de ajustes ([#2](https://github.com/Crosus97/gatcha-force/issues/2)): hecho; falta la fuente moderna.
 - [ ] Interfaz nítida ([#3](https://github.com/Crosus97/gatcha-force/issues/3)): textos, menús y HUD hechos. Después, otras
       texturas generadas desde la ISO.
-- [ ] Guardado moderno, sin pantallas de tarjeta ([#4](https://github.com/Crosus97/gatcha-force/issues/4)).
+- [ ] Guardado moderno, sin pantallas de tarjeta ([#4](https://github.com/Crosus97/gatcha-force/issues/4)): hecho en `feat/menu-tv`, sin publicar.
 - [ ] Reasignar botones ([#5](https://github.com/Crosus97/gatcha-force/issues/5)) e iconos según el mando
       ([#8](https://github.com/Crosus97/gatcha-force/issues/8)). Atlas localizado: `docs/ANALISIS.md`, «Iconos de botones».
 - [ ] Apuntado con giroscopio ([#10](https://github.com/Crosus97/gatcha-force/issues/10)).

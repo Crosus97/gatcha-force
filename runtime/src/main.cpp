@@ -29,12 +29,14 @@
 //   --tarjeta DIR     carpeta de la tarjeta de memoria de la ranura A, con un .gci por partida (por
 //                     defecto, tarjeta-A en la carpeta de datos del usuario)
 //   --sin-tarjeta     ranura A vacía
+//   --traza-tarjeta   apunta cada cambio de estado de las ventanas de la tarjeta
 //   --datos DIR       todo lo que se escribe va dentro de DIR: user/GC (tarjeta y ajustes de la consola),
 //                     config, cache, registros, logs (salida de la sesión) y fallos (informes). Es lo que
 //                     usa la release
 //   --importar FICHERO  antes de empezar, copia a la tarjeta la partida de un .gci o una .raw de Dolphin
 //   --modulo FICHERO  módulo del juego (solo en la release, que lo lleva aparte)
 //   --pantalla-completa
+//   --ventana ANCHOxALTO  tamaño de la ventana (por defecto, 1280x960)
 //   --pantalla-completa-auto  completa, salvo que los ajustes digan que no (la pasa el lanzador en Big Picture)
 //   --ajustes FICHERO  ajustes del jugador (docs/MENU-AJUSTES.md); por defecto, config/ajustes.ini en la carpeta de
 //                     datos. Lo que se pida aquí manda sobre él y no se guarda. Con guion o semilla no se lee
@@ -258,11 +260,12 @@ int main(int argc, char* argv[]) {
   std::string pad_script;
   uint16_t seed = 0;
   bool sound = true, fix_video = true;
-  bool use_card = true;
+  bool use_card = true, card_trace = false;
   gatcha::Osd osd;
   std::string log_dir, profile_path;
   std::string card_dir, data_dir, import_from, module_path;
   bool fullscreen_auto = false;
+  unsigned window_width = 0, window_height = 0;
   std::string settings_file;
   std::optional<uint32_t> text_upscale_arg, resolution_arg;
   std::optional<bool> fullscreen_arg, osd_arg;
@@ -334,6 +337,11 @@ int main(int argc, char* argv[]) {
       fullscreen_arg = true;
     } else if (std::strcmp(argv[i], "--pantalla-completa-auto") == 0) {
       fullscreen_auto = true;
+    } else if (std::strcmp(argv[i], "--ventana") == 0 && i + 1 < argc) {
+      if (std::sscanf(argv[++i], "%ux%u", &window_width, &window_height) != 2 || !window_width || !window_height) {
+        std::fprintf(stderr, "gatcha-runtime: --ventana espera ANCHOxALTO: %s\n", argv[i]);
+        return 2;
+      }
     } else if (std::strcmp(argv[i], "--ajustes") == 0 && i + 1 < argc) {
       settings_file = argv[++i];
     } else if ((std::strcmp(argv[i], "--escalado-textos") == 0 || std::strcmp(argv[i], "--resolucion") == 0) &&
@@ -359,6 +367,8 @@ int main(int argc, char* argv[]) {
       log_dir = argv[++i];
     } else if (std::strcmp(argv[i], "--sin-tarjeta") == 0) {
       use_card = false;
+    } else if (std::strcmp(argv[i], "--traza-tarjeta") == 0) {
+      card_trace = true;
     } else if (std::strcmp(argv[i], "--video-original") == 0) {
       fix_video = false;
     } else if (std::strcmp(argv[i], "--sin-sonido") == 0) {
@@ -480,6 +490,7 @@ int main(int argc, char* argv[]) {
     std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", times_path.c_str());
   guest.idle_sleep = idle_sleep;
   guest.fix_video = fix_video;
+  guest.card_trace = card_trace;
   guest.spin_wait_ms = spin_wait_ms;
   guest.dvd_test = dvd_test;
   guest.fpu_test = fpu_test;
@@ -538,6 +549,8 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
   config.vsync = fast_until <= 0;
   config.startFullscreen = fullscreen;
+  config.windowWidth = window_width;
+  config.windowHeight = window_height;
   std::string user_path, cache_path;  // aurora se queda con una copia
   if (!data_dir.empty()) {
     std::error_code ec;
@@ -555,7 +568,10 @@ int main(int argc, char* argv[]) {
   gatcha::MenuInput menu_input;
   menu.detect_language();
   g_menu = &menu;
-  config.imGuiInitCallback = [](const AuroraWindowSize*) { g_menu->load_font(); };
+  config.imGuiInitCallback = [](const AuroraWindowSize*) {
+    g_menu->load_font();
+    guest.card_ui.load_font();
+  };
 #endif
   config.emulateXfb = true;  // el juego presenta con su copia a la XFB (GXCopyDisp)
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
@@ -758,6 +774,7 @@ int main(int argc, char* argv[]) {
       if (!have_frame && guest.paused() && aurora_begin_frame()) {
         osd.resume();
         osd.draw();
+        guest.card_ui.draw();
         menu.draw(values, auto_text);
         aurora_end_frame();
       }
@@ -805,6 +822,7 @@ int main(int argc, char* argv[]) {
       osd.frame(ms, aurora_get_stats()->createdPipelines,
                 {guest.live.work_ms, guest.live.sound_ms, guest.live.cuts, guest.live.dropped});
       osd.draw();
+      guest.card_ui.draw();
       menu.draw(values, auto_text);  // aún sin parar: la tarjeta está ocupada o quedan fotogramas en la cola
       // La espera a los shaders nuevos no está en `ms`: la hace el hilo de dibujo de aurora.
       const double waited = aurora::pipeline_wait_stats().waited_ms;

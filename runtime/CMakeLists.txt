@@ -158,6 +158,7 @@ endif ()
 # packaging/THIRD-PARTY.md. La fuente y su licencia van junto al ejecutable.
 set(_dl "${CMAKE_BINARY_DIR}/_downloads")
 set(_droid_commit bfd28d000f58ed495f01bf5a3c07197413ea84bf)  # google/fonts, padre de a39a2f16
+set(_lilita_commit 0b03411188731f960e8fa7064e940407ade0e6d4)  # google/fonts
 set(_stb_commit 21866938dc8288aec83f31bb02e655a0d3847cd7)    # nothings/stb
 file(DOWNLOAD "https://raw.githubusercontent.com/google/fonts/${_droid_commit}/apache/droidsans/DroidSans.ttf"
      "${_dl}/DroidSans.ttf"
@@ -165,6 +166,13 @@ file(DOWNLOAD "https://raw.githubusercontent.com/google/fonts/${_droid_commit}/a
 file(DOWNLOAD "https://raw.githubusercontent.com/google/fonts/${_droid_commit}/apache/droidsans/LICENSE.txt"
      "${_dl}/DroidSans-LICENSE.txt"
      EXPECTED_HASH SHA256=cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30)
+# Letra de los avisos: Lilita One (SIL OFL 1.1), sin modificar y con su licencia.
+file(DOWNLOAD "https://raw.githubusercontent.com/google/fonts/${_lilita_commit}/ofl/lilitaone/LilitaOne-Regular.ttf"
+     "${_dl}/LilitaOne-Regular.ttf"
+     EXPECTED_HASH SHA256=f5b641c45c69d772ee4eda687bc9fda411d5cad6b0b45371491da4580cbc8d59)
+file(DOWNLOAD "https://raw.githubusercontent.com/google/fonts/${_lilita_commit}/ofl/lilitaone/OFL.txt"
+     "${_dl}/LilitaOne-OFL.txt"
+     EXPECTED_HASH SHA256=255d5debbb80eb2ea762644311f266a279e8778f00156655a516e2b7781a63e1)
 file(DOWNLOAD "https://raw.githubusercontent.com/nothings/stb/${_stb_commit}/stb_truetype.h"
      "${_dl}/stb/stb_truetype.h"
      EXPECTED_HASH SHA256=428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f)
@@ -172,9 +180,12 @@ add_executable(gatcha-fontgen tools/fontgen.cpp)
 target_include_directories(gatcha-fontgen SYSTEM PRIVATE "${_dl}/stb")
 add_custom_command(
   OUTPUT "${CMAKE_BINARY_DIR}/font_ansi.bin" "${CMAKE_BINARY_DIR}/font_ansi-LICENSE.txt" "${CMAKE_BINARY_DIR}/DroidSans.ttf"
+         "${CMAKE_BINARY_DIR}/LilitaOne-Regular.ttf" "${CMAKE_BINARY_DIR}/LilitaOne-OFL.txt"
   COMMAND gatcha-fontgen "${_dl}/DroidSans.ttf" "${CMAKE_BINARY_DIR}/font_ansi.bin"
   COMMAND ${CMAKE_COMMAND} -E copy "${_dl}/DroidSans-LICENSE.txt" "${CMAKE_BINARY_DIR}/font_ansi-LICENSE.txt"
   COMMAND ${CMAKE_COMMAND} -E copy "${_dl}/DroidSans.ttf" "${CMAKE_BINARY_DIR}/DroidSans.ttf"  # letra del menú
+  COMMAND ${CMAKE_COMMAND} -E copy "${_dl}/LilitaOne-Regular.ttf" "${CMAKE_BINARY_DIR}/LilitaOne-Regular.ttf"  # letra de los avisos
+  COMMAND ${CMAKE_COMMAND} -E copy "${_dl}/LilitaOne-OFL.txt" "${CMAKE_BINARY_DIR}/LilitaOne-OFL.txt"
   DEPENDS gatcha-fontgen "${_dl}/DroidSans.ttf"
   COMMENT "Generando la fuente del sistema (Droid Sans, formato GameCube)"
   VERBATIM)
@@ -185,8 +196,8 @@ add_executable(gatcha-runtime src/main.cpp)
 target_link_libraries(gatcha-runtime PRIVATE aurora::core aurora::gx aurora::main aurora::pad aurora::vi gxruntime_headers)
 add_dependencies(gatcha-runtime gatcha_font)
 if (GATCHA_ISO OR GATCHA_RELEASE)
-  target_sources(gatcha-runtime PRIVATE src/guest.cpp src/crash.cpp src/audio_out.cpp src/osd.cpp src/settings.cpp src/menu.cpp src/menu_input.cpp src/gxbridge.cpp src/video_fields.cpp src/texturas/pack.cpp src/texturas/manifest.cpp src/texturas/generator.cpp src/sdk/format.cpp src/sdk/os.cpp src/sdk/exi.cpp src/sdk/si.cpp src/sdk/alarm.cpp src/sdk/dvd.cpp src/sdk/context.cpp src/sdk/gx.cpp src/sdk/vi.cpp
-    src/sdk/audio.cpp src/ax/mixer.cpp src/sdk/pad.cpp src/sdk/card.cpp src/memory_card.cpp src/sdk/table.cpp)
+  target_sources(gatcha-runtime PRIVATE src/guest.cpp src/crash.cpp src/audio_out.cpp src/osd.cpp src/card_ui.cpp src/settings.cpp src/menu.cpp src/menu_input.cpp src/gxbridge.cpp src/video_fields.cpp src/texturas/pack.cpp src/texturas/manifest.cpp src/texturas/generator.cpp src/sdk/format.cpp src/sdk/os.cpp src/sdk/exi.cpp src/sdk/si.cpp src/sdk/alarm.cpp src/sdk/dvd.cpp src/sdk/context.cpp src/sdk/gx.cpp src/sdk/vi.cpp
+    src/sdk/audio.cpp src/ax/mixer.cpp src/sdk/pad.cpp src/sdk/card.cpp src/sdk/cardui.cpp src/memory_card.cpp src/sdk/table.cpp)
   target_include_directories(gatcha-runtime PRIVATE module "${CMAKE_BINARY_DIR}/generated")
   target_link_libraries(gatcha-runtime PRIVATE gatcha_disc)
   target_compile_definitions(gatcha-runtime PRIVATE GATCHA_HAVE_MODULE=1 "GATCHA_DEFAULT_ISO=\"${GATCHA_ISO}\""

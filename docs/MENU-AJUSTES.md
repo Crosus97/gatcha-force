@@ -89,7 +89,7 @@ Cada fase se puede publicar sola.
 
 ## Rediseño: el menú dentro de la tele (aprobado el 30-12-2026)
 
-Rama `feat/menu-tv`, que sale de `runtime/m0` (787adb0). El usuario ha aprobado la maqueta. **Aún no hay código.** Sustituye al menú de la fase 2 y al OPTION del juego.
+Rama `feat/menu-tv`, que sale de `runtime/m0` (787adb0). El usuario ha aprobado la maqueta. **Hecha la fase 1; el menú, sin empezar.** Sustituye al menú de la fase 2 y al OPTION del juego.
 
 **Comprobado en Windows** (`tools/win/captura.ps1`, semilla 0x1234, guion `600:UP,660:A,1300:START,1450:RIGHT,1520:UP,1590:A,1760:UP,1820:A`):
 - Al elegir OPTION, el juego ya lleva la cámara hasta la tele en unos 40 fotogramas (1592-1632) y dibuja su menú dentro de la pantalla.
@@ -128,7 +128,7 @@ teclado, I para el idioma, Esc para apagar. Capturas a 1280x800 en `1-imagen.png
 extras, combate y repaso, 20-30.
 
 **Orden** (el usuario pidió empezar por la tarjeta):
-1. Ventanas de la tarjeta: siempre hay tarjeta, así que fuera «No Memory Card found», también en el arranque; cargar y guardar, con un icono. Los errores
+1. **Hecho.** Ventanas de la tarjeta: siempre hay tarjeta, así que fuera «No Memory Card found», también en el arranque; cargar y guardar, con un icono. Los errores
    de verdad (no se puede escribir, partida dañada) se siguen enseñando.
 2. Menú en la tele: capa, encendido y apagado, canales, ayuda, y OPTION sustituido.
 3. Sonido: volumen de 0 a 100 de música, efectos y voces.
@@ -139,9 +139,10 @@ extras, combate y repaso, 20-30.
 
 **Sin averiguar:** qué hace cada botón en combate (`docs/ANALISIS.md`, «Controles del juego») y si VOICE baja solo las voces.
 
-### Fase 1: ventanas de la tarjeta (investigada, sin programar)
+### Fase 1: ventanas de la tarjeta (hecha el 30-12-2026)
 
-Sale de leer el desensamblado (`build/dis.txt`); falta confirmarlo con el juego en marcha. Los scripts que se han usado están en
+Sale de leer el desensamblado (`build/dis.txt`), y está confirmado con el juego en marcha: `--traza-tarjeta` apunta cada cambio de S. Antes del cambio,
+el arranque pasaba por los mensajes 0, 2 y 5, y guardar por 0, 3 y 7, con +4 a 240, +6 a 30 y la ventana con +324, +332 y +340. Los scripts que se han usado están en
 `build/maqueta-menu/herramientas/` (fuera de git; llevan rutas de una carpeta temporal que habrá que cambiar).
 
 | Qué | Dónde |
@@ -150,7 +151,7 @@ Sale de leer el desensamblado (`build/dis.txt`); falta confirmarlo con el juego 
 | Crea la ventana | 801B2080(tipo, líneas, puntero al mensaje). Todas las llamadas salen del módulo de la tarjeta. Llama a 801B1FD8, que también usa la pregunta de escaneo progresivo (80040154 y 80040460) |
 | ¿Está abierta? | 801B27A0(ventana): byte +324 distinto de 0. Quien llama descuenta la espera justo después |
 | Pregunta con opciones | 801AF0F4(S, opción, x, y, tabla, colores): lee el mando, dibuja las opciones y devuelve `0x80 + opción` al decidir. Solo la llama este módulo |
-| Tabla de opciones | 8038096C, 8 bytes por entrada: indicadores (1, en vertical; 2, cualquier mando; 4, sin dar la vuelta), número de opciones, opción al cancelar, 0 y puntero a los números de texto. `FF` es el texto variable, byte S+196 de la lista en r13-23500 |
+| Tabla de opciones | 8038096C, 8 bytes por entrada: indicadores (1, en vertical; 2, cualquier mando; 4, dar la vuelta al llegar al final; ninguna entrada lo usa), número de opciones, opción al cancelar, 0 y puntero a los números de texto. `FF` es el texto variable, byte S+196 de la lista en r13-23500 |
 | Aceptar y cancelar | 8008B810 es aceptar y 8008B908 cancelar: la segunda pone la opción de cancelar de la tabla |
 | Fondo oscuro | 800449E8 lo pone y 80044AF0 lo quita |
 
@@ -161,22 +162,40 @@ Sale de leer el desensamblado (`build/dis.txt`); falta confirmarlo con el juego 
   tarjeta original.
 - Opciones: 27 a 42. El 43, el 44 y el 45 son del escaneo progresivo y no se tocan.
 
-**Diseño:**
-1. Tres ganchos nuevos en `APROBADAS` de `tools/sdkmap/hooks.py`: 801B2080, 801B27A0 y 801AF0F4. Ninguno necesita volver al código traducido. Cambiar la
-   lista obliga a recompilar el módulo, también en la Deck al actualizar.
-2. 801B2080 no crea la ventana: apunta el mensaje y devuelve un objeto falso en RAM libre, con +324 a 1 y valores válidos en +332 y +340. Candidata,
-   80001800; falta comprobar que nadie la usa.
-3. 801B27A0, con el objeto falso y un mensaje de los que se quitan, pone S+4 y S+6 a 1, para no esperar, y devuelve 1. Con otra ventana hace lo mismo que
-   la original.
-4. 801AF0F4 repite la lógica del juego (mando, sonidos y valor devuelto) sin dibujar, y pasa las opciones y el cursor a nuestra ventana.
-5. El hilo principal dibuja con ImGui el icono, con un tiempo mínimo a la vista, y la ventana. Los datos pasan del hilo del juego con un mutex. El icono no
-   debe tapar el aviso «Preparando gráficos», que está abajo a la derecha.
-6. Lilita One, de google/fonts en el commit `0b03411188731f960e8fa7064e940407ade0e6d4`, `ofl/lilitaone/LilitaOne-Regular.ttf`, SHA-256
-   `f5b641c45c69d772ee4eda687bc9fda411d5cad6b0b45371491da4580cbc8d59` (comprobar que ese commit da ese hash). Licencia SIL OFL 1.1: descargarla en CMake
-   como Droid Sans, y añadirla al `Makefile` de la release, a `packaging/THIRD-PARTY.md` y a `packaging/licenses/`.
+**Cómo está hecho** (`runtime/src/sdk/cardui.cpp`, hilo del juego; `runtime/src/card_ui.cpp`, dibujo):
+1. Tres ganchos nuevos en `tools/sdkmap/hooks.py`: 801B2080, 801B27A0 y 801AF0F4. Obligan a recompilar el módulo, también en la Deck al actualizar.
+2. 801B2080 no crea la ventana. Devuelve la dirección de S, así que no hace falta RAM libre: quien llama solo lee de ella la altura (+332 y +340) y se la
+   pasa a 801AF0F4, que ya no la usa. La de tipo 0 es el rótulo LOAD o SAVE, y tampoco se crea.
+3. 801B27A0, con un mensaje de los que se quitan, pone +4 y +6 a 1, para no esperar. Con otra ventana hace lo mismo que la original.
+4. 801AF0F4 repite la lógica del juego (mando, sonidos y valor devuelto) sin dibujar. Los primeros 15 fotogramas no atiende al mando, para que nadie
+   cierre un error sin verlo, y la opción elegida parpadea 10 fotogramas en vez de 60. No ofrece «MANAGE MEMORY CARD», que lleva al menú de la consola
+   (8002A84C).
+5. El icono es la tarjeta de la maqueta, abajo a la derecha de la imagen y por encima de «Preparando gráficos». Se ve al menos un segundo.
+6. Los avisos llevan texto nuestro, en inglés, con Lilita One. «REPLACE», «INSERT» y «RETRY» se llaman «Try again».
 
-**Por mirar:** si el fondo oscuro deja un destello al no haber espera; qué hace «MANAGE MEMORY CARD» (31), que en la consola lleva a su menú; y si
-«REPLACE MEMORY CARD» (30) debe llamarse de otra forma, porque aquí solo sirve para reintentar.
+**Errores que antes no se veían:**
+- **No se puede escribir la partida.** El juego escribe en la tarjeta en memoria y daba el guardado por bueno aunque fallara el fichero. Ahora, antes del
+  mensaje 7 se comprueba; si ha fallado, pasa a su «no se ha podido guardar» (8), que dice la carpeta y deja reintentar. Tampoco se insiste ya en cada
+  vuelta, que además impedía abrir el menú: se reintenta con la siguiente escritura y al cerrar.
+- **No se puede usar la carpeta al arrancar.** El mensaje 13 dice cuál es, y «Try again» vuelve a abrirla.
 
-**Pruebas:** arranque, cargar, guardar desde OPTION y EDIT FORCE, tarjeta vacía, partida dañada, carpeta sin permiso de escritura, escaneo progresivo sin
-cambios, `gatcha-prueba-tarjeta`, `gatcha-prueba-ajustes` y compilar en Linux. Partida: una copia de la que hay en `build/kit/tarjeta/`.
+**Probado en Windows a 1280x800** (30-12-2026), con copias de una partida:
+
+| Prueba | Resultado |
+|---|---|
+| Arranque | De 5 segundos y medio a 38 fotogramas de comprobar y cargar; solo el icono |
+| Guardar y cargar desde OPTION y EDIT FORCE | Solo el icono. La partida se carga en el ejecutable nuevo y en el anterior |
+| Partida dañada | Aviso; «Delete» la aparta en `borradas/` y el juego sigue. Con un mando virtual de SDL |
+| Tarjeta vacía | Arranca sin avisos. Al entrar en OPTION sale «No save yet» (10); se sigue y guarda |
+| No se puede escribir la partida | Aviso con la carpeta. Quitado el obstáculo, «Try again» guarda |
+| Carpeta que no se puede usar, y `--sin-tarjeta` | Aviso 13 |
+| Pregunta del escaneo progresivo | Sale igual que antes. Solo se ve forzando `VIGetDTVStatus` a 1: en el port no aparece |
+| Fondo oscuro sin esperas | Sin destello en las capturas |
+
+`gatcha-prueba-tarjeta` cubre el fallo de escritura y el reintento. En Linux (WSL) compila, arranca con la tarjeta vacía sin avisos, y pasan
+`gatcha-prueba-tarjeta`, `gatcha-prueba-ajustes` y `gatcha-prueba-video`.
+
+**Sin probar:** un mando físico, la Deck, y los avisos de TRADE y de la ranura B. El formateo (14 y 15) conserva su espera de 4 segundos al terminar, pero no
+debería salir: la tarjeta siempre está formateada.
+
+**Por decidir:** si «No save yet» debe salir al entrar en OPTION o EDIT FORCE con la tarjeta vacía. No es un error, y «Try again» no sirve de nada ahí.

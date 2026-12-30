@@ -12,10 +12,13 @@ Uso: python3 tools/sdkmap/hooks.py docs/SDK-GG4E08.md > runtime/sdk/GG4E08-hooks
 import re
 import sys
 
-# Accesos directos a registros de la CPU fuera del SDK aprobados en docs/RUNTIME-NATIVO.md, 17.2.
+# Funciones de fuera del SDK aprobadas en docs/RUNTIME-NATIVO.md, 17.2: accesos a registros de la CPU y pantalla.
 APROBADAS = [
     ("802A9654", "OSGetTime_CRI", 4,
      "copia de OSGetTime dentro de CRI; se sustituye por el OSGetTime nativo (aprobado el 21-12-2026)"),
+    ("801AF0F4", "CardWindowOptions", 10, "opciones de los avisos de la tarjeta (docs/MENU-AJUSTES.md, fase 1)"),
+    ("801B2080", "CardWindowCreate", 10, "ventana de los avisos de la tarjeta (docs/MENU-AJUSTES.md, fase 1)"),
+    ("801B27A0", "CardWindowReady", 10, "si esa ventana ya se ha abierto (docs/MENU-AJUSTES.md, fase 1)"),
 ]
 
 FILA = re.compile(r"^\|\s*(\d+)\s*\|\s*`([^`]+)`\s*\|\s*([0-9A-F]{8})\s*\|\s*(C|1|N|X)\s*\|")

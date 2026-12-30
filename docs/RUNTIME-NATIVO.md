@@ -836,6 +836,9 @@ GQR y HID2 los sigue gestionando el módulo.
 | 800034AC (7988 bytes, en `.init`) | SRR0/1, SPRG1-3 | Tabla de vectores de MetroTRK; solo la referencia 802314E8 (inicialización de TRK) | Inalcanzable, como el EXI2 de arriba |
 | 802642EC → 802641F8 | SRR0/1, SPRG0, GQR | Volcado de contexto de un manejador de aserciones (`"%s in %s on line %d."`) | Solo en un fallo; no hace falta nada |
 
+**Pantalla de la tarjeta.** Tres funciones del juego se sustituyen también, sin ser del SDK ni tocar hardware: 801AF0F4, 801B2080 y 801B27A0
+(30-12-2026; `docs/MENU-AJUSTES.md`, «Fase 1»).
+
 Accesos con la base pasada como argumento entre funciones no los ve el script. Los cubre la red
 de seguridad de 17.1.
 

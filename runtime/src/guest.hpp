@@ -10,6 +10,7 @@
 
 #include "audio_out.hpp"
 #include "ax/mixer.hpp"
+#include "card_ui.hpp"
 #include "core/cpu.h"
 #include "gxbridge.hpp"
 #include "memory_card.hpp"
@@ -203,6 +204,14 @@ public:
   void card_event(uint32_t callback, uint32_t chan) { card_events_.push_back({callback, chan}); }
   bool card_idle();   // sin orden pendiente ni operación del SDK en curso
   void sync_card();   // lleva los cambios a la carpeta y los apunta en el registro
+  // Icono y ventanas de la tarjeta (sdk/cardui.cpp).
+  CardUi card_ui;
+  void watch_card_ui();  // una vez por fotograma, desde PADRead
+  void reopen_card();
+
+  // --traza-tarjeta: una línea cada vez que cambia el estado de las ventanas de la tarjeta (cardui.cpp).
+  bool card_trace = false;
+  void trace_card();
 
   // --perfil: cada milisegundo, qué hilo del SDK corre y por dónde va (pc y lr del juego). Lee sin
   // cerrojos el estado del hilo del juego: vale para repartir el tiempo, no para depurar.

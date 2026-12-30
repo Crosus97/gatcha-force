@@ -219,6 +219,7 @@ bool MemoryCard::open(const fs::path& folder, std::string& error) {
   image_.clear();
   saved_.clear();
   dirty_ = false;
+  failure_ = Failure::None;
   folder_ = folder;
   std::error_code ec;
   fs::create_directories(folder_, ec);
@@ -321,6 +322,7 @@ bool MemoryCard::write(uint32_t addr, std::span<const uint8_t> in) {
     return false;
   std::copy(in.begin(), in.end(), image_.begin() + addr);
   dirty_ = true;
+  failure_ = Failure::None;
   return true;
 }
 
@@ -329,6 +331,7 @@ bool MemoryCard::erase_sector(uint32_t addr) {
     return false;
   std::fill_n(image_.begin() + addr, kSectorSize, uint8_t(0xFF));
   dirty_ = true;
+  failure_ = Failure::None;
   return true;
 }
 
@@ -364,11 +367,15 @@ fs::path MemoryCard::new_path(const fs::path& folder, const Key& key) {
   return path;
 }
 
+std::string MemoryCard::folder_text() const { return utf8(folder_); }
+
 void MemoryCard::sync() {
   dirty_ = false;
+  failure_ = Failure::None;
   const uint8_t* dir = newest(image_.data(), 1, true);
   const uint8_t* fat = newest(image_.data(), 3, false);
   if (!dir || !fat) {
+    failure_ = Failure::Contents;
     log_.push_back("directorio o FAT sin copia válida: no se guarda nada en la carpeta");
     return;
   }
@@ -384,6 +391,7 @@ void MemoryCard::sync() {
     std::vector<uint8_t> gci = extract(image_.data(), kBlocks, e, fat);
     if (gci.empty()) {
       broken = true;
+      failure_ = Failure::Contents;
       log_.push_back("una partida tiene la cadena de bloques rota: no se guarda");
       continue;
     }
@@ -392,6 +400,7 @@ void MemoryCard::sync() {
       continue;
     const fs::path path = it != saved_.end() ? it->second.path : new_path(folder_, key);
     if (!write_file(path, gci)) {
+      failure_ = Failure::Write;
       dirty_ = true;  // se vuelve a intentar con la siguiente escritura y al cerrar
       log_.push_back("ERROR: no se ha podido escribir " + utf8(path));
       continue;

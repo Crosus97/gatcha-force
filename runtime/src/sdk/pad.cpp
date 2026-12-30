@@ -100,6 +100,9 @@ Guest::Pads Guest::next_pads() {
   const uint64_t n = ++pad_reads_;
   note_frame_work(std::chrono::steady_clock::now());
   frame_mark();
+  watch_card_ui();
+  if (card_trace)
+    trace_card();
   if (test_seed != 0)
     write16(0x804360C6u, test_seed);
   if (!pad_script_.empty() && pads[0].err != 0)

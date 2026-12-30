@@ -48,6 +48,14 @@ public:
   // Lleva a la carpeta lo que haya cambiado. Solo con la tarjeta en reposo (sin operación en curso).
   bool dirty() const { return dirty_; }
   void sync();
+  // Por qué no ha llegado a la carpeta lo último. Se vuelve a intentar con la siguiente escritura y al cerrar.
+  enum class Failure { None, Write, Contents };
+  Failure failure() const { return failure_; }
+  bool pending() const { return dirty_ && failure_ == Failure::None; }
+
+  // La misma carpeta otra vez, si la primera no se pudo usar.
+  bool reopen(std::string& error) { return !folder_.empty() && open(std::filesystem::path(folder_), error); }
+  std::string folder_text() const;
 
   const std::vector<std::string>& log() const { return log_; }
   void clear_log() { log_.clear(); }
@@ -71,6 +79,7 @@ private:
   std::map<Key, Saved> saved_;
   std::vector<std::string> log_;
   bool dirty_ = false;
+  Failure failure_ = Failure::None;
 };
 
 }  // namespace gatcha

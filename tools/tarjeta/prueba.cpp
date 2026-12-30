@@ -210,6 +210,37 @@ int main(int argc, char** argv) {
     }
     CHECK(!fs::exists(save));
   }
+
+  // Sin poder escribir la partida: se dice, no se insiste solo, y con la siguiente escritura se vuelve a intentar.
+  {
+    const fs::path to = dir / "fallo", save = to / "08-GG4E-prueba_1.gci", block = to / "08-GG4E-prueba_1.gci.nuevo";
+    std::vector<std::string> log;
+    std::string error;
+    Bytes want = entry("prueba_1", 5, 1);
+    want.resize(64 + 8192, 0x11);
+    spit(dir / "para-fallo.gci", want);
+    CHECK(MemoryCard::import(to, dir / "para-fallo.gci", log, error) == 1);
+    MemoryCard card;
+    CHECK(card.open(to, error) && card.files() == 1);
+    fs::create_directories(block);  // ocupa el nombre del temporal
+    const uint32_t data = MemoryCard::kSystemBlocks * MemoryCard::kSectorSize;
+    const Bytes page(MemoryCard::kPageSize, 0x5A);
+    CHECK(card.write(data, page) && card.pending());
+    card.sync();
+    CHECK(card.failure() == MemoryCard::Failure::Write && card.dirty() && !card.pending() && slurp(save) == want);
+    fs::remove(block);
+    CHECK(card.write(data, page) && card.pending());
+    card.sync();
+    CHECK(card.failure() == MemoryCard::Failure::None && !card.dirty() && slurp(save) != want);
+
+    // La carpeta no se puede usar y luego sí.
+    MemoryCard other;
+    CHECK(!other.reopen(error));
+    spit(dir / "ocupada", Bytes(1, 0));  // un fichero donde iría la carpeta
+    CHECK(!other.open(dir / "ocupada", error) && !other.present());
+    fs::remove(dir / "ocupada");
+    CHECK(other.reopen(error) && other.present());
+  }
   std::printf(failures ? "%d fallos\n" : "tarjeta: todo bien\n", failures);
   return failures != 0;
 }

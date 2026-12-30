@@ -537,7 +537,7 @@ void Guest::service_events() {
     deliver_card();
     return;
   }
-  if (card_.dirty() && card_idle())
+  if (card_.pending() && card_idle())
     sync_card();
   if (!dsp_events_.empty()) {
     const auto t0 = std::chrono::steady_clock::now();
@@ -775,7 +775,7 @@ void Guest::request_pause(bool pause) {
 
 double Guest::pause_point() {
   // Con la tarjeta ocupada o sin volcar al fichero, se intenta en el siguiente fotograma: la partida no se queda a medias.
-  if (!pause_requested_.load(std::memory_order_acquire) || !card_idle() || card_.dirty())
+  if (!pause_requested_.load(std::memory_order_acquire) || !card_idle() || card_.pending())
     return 0;
   const auto start = std::chrono::steady_clock::now();
   audio_out_.pause(true);
