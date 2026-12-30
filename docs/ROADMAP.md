@@ -54,14 +54,15 @@ oscurecer el mapa; y el menú de la tele, que conserva los ajustes. En el menú 
 
 **Pruebas pendientes del usuario:**
 - [ ] vibración con un mando real en el PC: OPTION, Controls, Vibration player 1 en On, y un combate;
-- [ ] la fase 4 en la Deck, «GF prueba 6 - Menu en la tele»: Screen en gris, el contador de FPS, V-sync y New effects.
+- [x] la fase 4 en la Deck, «GF prueba 6 - Menu en la tele»: el usuario confirma el 31-12-2026 que va bien.
 
 **Falta que el usuario confirme:**
 - [ ] que un ajuste cambiado en la ficha de RecompLauncher se aplica en el juego, y que la casilla «Make HD textures» funciona (0.1.3);
 - [ ] que no hay bajadas en un combate tan cargado como el de la 0.1.0 (17-20 ms por fotograma). `registros/` lo dice.
 
 Para el catálogo de RecompLauncher (decidido el 30-12-2026: con la 0.2.0, no antes):
-- [ ] icono propio y capturas del juego en marcha (nunca en el repo);
+- [x] capturas del juego en marcha (nunca en el repo);
+- [ ] icono propio: dibujado, a falta del visto bueno del usuario para añadirlo al repo;
 - [ ] VirusTotal del mismo fichero publicado;
 - [ ] envío de la ficha (`docs/FICHA-RECOMPLAUNCHER.md`), desde la cuenta del usuario.
 

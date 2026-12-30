@@ -30,12 +30,13 @@ de VirusTotal los hace el usuario desde su cuenta. Versión: **0.2.0 (beta)**.
 
 ## Capturas (de 1 a 4, del juego en marcha y no de menús)
 
-Las hace el usuario desde el port. Nunca se suben al repo.
+Hechas el 31-12-2026 en el portátil, a 1400×980, con texturas HD x4 y textos x4. Están fuera del repo, en la carpeta de imágenes del
+usuario (`gatcha-force-catalogo`). Nunca se suben al repo.
 
-1. Combate con varios borgs y efectos, a alta resolución. La primera.
-2. Combate con el HUD y los textos nítidos.
-3. Un escenario con texturas HD.
-4. Combate en la Deck con los FPS a la vista.
+1. Combate en el jardín: disparo, HUD y texturas HD. La primera.
+2. Combate con «FIGHT!» y el HUD nítido.
+3. Primer plano de un borg en la demo de batalla.
+4. Combate con disparo y «3 HIT».
 
 ## VirusTotal
 
