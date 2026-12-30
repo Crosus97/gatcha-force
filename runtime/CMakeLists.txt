@@ -197,7 +197,7 @@ target_link_libraries(gatcha-runtime PRIVATE aurora::core aurora::gx aurora::mai
 add_dependencies(gatcha-runtime gatcha_font)
 if (GATCHA_ISO OR GATCHA_RELEASE)
   target_sources(gatcha-runtime PRIVATE src/guest.cpp src/crash.cpp src/audio_out.cpp src/osd.cpp src/card_ui.cpp src/settings.cpp src/menu.cpp src/menu_input.cpp src/gxbridge.cpp src/video_fields.cpp src/texturas/pack.cpp src/texturas/manifest.cpp src/texturas/generator.cpp src/sdk/format.cpp src/sdk/os.cpp src/sdk/exi.cpp src/sdk/si.cpp src/sdk/alarm.cpp src/sdk/dvd.cpp src/sdk/context.cpp src/sdk/gx.cpp src/sdk/vi.cpp
-    src/sdk/audio.cpp src/ax/mixer.cpp src/sdk/pad.cpp src/sdk/card.cpp src/sdk/cardui.cpp src/memory_card.cpp src/sdk/table.cpp)
+    src/sdk/audio.cpp src/ax/mixer.cpp src/sdk/pad.cpp src/sdk/card.cpp src/sdk/cardui.cpp src/sdk/option.cpp src/memory_card.cpp src/sdk/table.cpp)
   target_include_directories(gatcha-runtime PRIVATE module "${CMAKE_BINARY_DIR}/generated")
   target_link_libraries(gatcha-runtime PRIVATE gatcha_disc)
   target_compile_definitions(gatcha-runtime PRIVATE GATCHA_HAVE_MODULE=1 "GATCHA_DEFAULT_ISO=\"${GATCHA_ISO}\""

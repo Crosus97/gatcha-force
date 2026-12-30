@@ -89,7 +89,7 @@ Cada fase se puede publicar sola.
 
 ## Rediseño: el menú dentro de la tele (aprobado el 30-12-2026)
 
-Rama `feat/menu-tv`, que sale de `runtime/m0` (787adb0). El usuario ha aprobado la maqueta. **Hecha la fase 1; el menú, sin empezar.** Sustituye al menú de la fase 2 y al OPTION del juego.
+Rama `feat/menu-tv`, que sale de `runtime/m0` (787adb0). El usuario ha aprobado la maqueta. **Hechas la fase 1 y la 2: el menú ya está en la tele.** Sustituye al menú de la fase 2 y al OPTION del juego.
 
 **Comprobado en Windows** (`tools/win/captura.ps1`, semilla 0x1234, guion `600:UP,660:A,1300:START,1450:RIGHT,1520:UP,1590:A,1760:UP,1820:A`):
 - Al elegir OPTION, el juego ya lleva la cámara hasta la tele en unos 40 fotogramas (1592-1632) y dibuja su menú dentro de la pantalla.
@@ -113,7 +113,8 @@ perspectiva, y a la resolución de la ventana. El mismo dibujo sirve para el rec
 
 **Maqueta:** `build/maqueta-menu/maqueta.html`, en el clon de WSL (no está en git: lleva capturas del juego). Flechas, Q y E para el canal, T para mando o
 teclado, I para el idioma, Esc para apagar. Capturas a 1280x800 en `1-imagen.png` a `8-tarjeta.png`; la 6 y la 7 (nieve y encendido) no se han repasado.
-- Pantalla de la tele a 1280x800: x 259, y 80, 771x636.
+- Pantalla de la tele en la maqueta: x 259, y 80, 771x636. En el juego es algo mayor (x 231-1057, y 58-738 a 1280x800): la imagen es de 640x448, no 4:3, y
+  la maqueta la había estirado. La proporción es la misma, así que el diseño no cambia.
 - Colores: etiquetas `#25d03b`, la elegida `#4dff5f`, valores `#e8cd18`, barra `#283f70`, pestañas `#1d2a45`, ayuda `#25c9e8` sobre negro. El cursor
   es el tornillo amarillo de OPTION.
 - Canales: Picture, Sound, Controls y Extras. Los nombres de los botones de combate son provisionales.
@@ -130,7 +131,7 @@ extras, combate y repaso, 20-30.
 **Orden** (el usuario pidió empezar por la tarjeta):
 1. **Hecho.** Ventanas de la tarjeta: siempre hay tarjeta, así que fuera «No Memory Card found», también en el arranque; cargar y guardar, con el icono del juego. Los errores
    de verdad (no se puede escribir, partida dañada) se siguen enseñando.
-2. Menú en la tele: capa, encendido y apagado, canales, ayuda, y OPTION sustituido.
+2. **Hecho.** Menú en la tele: capa, encendido y apagado, canales, ayuda, y OPTION sustituido.
 3. Sonido: volumen de 0 a 100 de música, efectos y voces.
 4. Imagen: sincronía vertical, contador de FPS y efectos nuevos (esperar o no).
 5. Controles: dos asignaciones por acción, mando y teclado o ratón, y vibración.
@@ -138,6 +139,54 @@ extras, combate y repaso, 20-30.
 7. Recuadro en combate y repaso a 1280x800.
 
 **Sin averiguar:** qué hace cada botón en combate (`docs/ANALISIS.md`, «Controles del juego») y si VOICE baja solo las voces.
+
+### Fase 2: el menú en la tele (hecha el 30-12-2026)
+
+**OPTION, sustituido** (`runtime/src/sdk/option.cpp`, hilo del juego). Un gancho nuevo, 800FF618, que el juego llama en cada fotograma de OPTION; obliga a
+recompilar el módulo. El juego sigue llevando la cámara a la tele, y cargando y guardando la partida al entrar y al salir.
+
+| Fase (byte 0) | El original | Ahora |
+|---|---|---|
+| 0 | 800FF664: enseña su lista (+40 y +44 del objeto a 1) | No la enseña, y enciende nuestro menú |
+| 1 | 800FF698: lee el mando y cambia los ajustes | Hace lo que pide el menú, con las mismas llamadas: 802057D0, 800F0F38 y 8026E0E0 para estéreo o mono, 800E9C78 para la música, 8010D880 para la muestra de vibración |
+| 1, subfase 1 | Créditos (800FFABC) | Los mismos, con nuestro menú apagado. Al salir con B se vuelve a encender en Extras |
+| 2 | 800FFA04: termina | Igual, cuando el menú ha acabado de apagarse |
+
+**El menú** (`runtime/src/menu.cpp`, hilo principal; `option_ui.hpp`, lo que se pasan los dos hilos):
+- En OPTION, el juego sigue en marcha detrás: suenan la música y los efectos de sus menús. Solo se para para generar texturas o salir.
+- En cualquier otro sitio se abre con Select, Esc o F2, como antes, con el juego parado. Es el mismo dibujo, algo más pequeño y con un marco de tele. Ahí solo
+  hay Picture y Extras, con salir: los ajustes que guarda el juego se guardan al salir de OPTION.
+- Canales con L1 y R1 (también L2 y R2), y Q y E en el teclado. L1 no es ningún botón del juego: solo lo ve el menú.
+- Encendido y apagado, 0,3 s; nieve al cambiar de canal, 0,2 s; líneas de barrido y viñeta.
+- Restaurar y salir piden A dos veces.
+- Todo en inglés. El menú en español de la 0.1.2 ya no está; volverá con la traducción.
+
+**Lo que enseña hoy.** Un ajuste no sale hasta que funciona:
+
+| Canal | Filas |
+|---|---|
+| Picture | Pantalla, resolución interna, datos de rendimiento, texturas HD, modelo, generar, nitidez de los textos, restaurar |
+| Sound | Estéreo o mono; música, efectos y voces con los 5 niveles del juego; restaurar |
+| Controls | Vibración de cada jugador, restaurar |
+| Extras | Créditos del juego, restaurar todo, salir |
+
+**Probado en Windows a 1280x800** (30-12-2026), con un mando virtual de SDL y copias de una partida:
+
+| Prueba | Resultado |
+|---|---|
+| Entrar en OPTION | Encendido, sin que llegue a verse el menú original |
+| Mono, efectos, voces y vibración; salir, cerrar y volver a abrir | La partida los conserva. Al poner la vibración, el mando recibe la muestra |
+| Créditos | Salen dentro de la tele, y B devuelve a Extras |
+| Restaurar todo | Vuelve todo a como venía, también en `ajustes.ini` las claves de imagen |
+| Generar texturas desde la tele | El juego se para, sale el progreso, se cancela y ofrece seguir |
+| Salir de Gatcha Force desde la tele | Se cierra bien |
+| Menú en combate | Con su marco y el juego parado. Al cerrarlo sigue |
+
+`gatcha-prueba-ajustes` cubre los canales y pasa en Windows y en Linux (WSL), donde también compila todo y pasan `gatcha-prueba-tarjeta` y
+`gatcha-prueba-video`. El reloj de `--prueba-mando` ya no corre si la ventana se queda parada.
+
+**Sin probar:** el sonido del menú y de los cambios de volumen, de oído; un mando de verdad; la Deck. Las pruebas se hicieron con la sesión de Windows
+bloqueada, y la ventana se paraba medio segundo de vez en cuando, también fuera del menú. Hay que ver que no pasa con la sesión abierta.
 
 ### Fase 1: ventanas de la tarjeta (hecha el 30-12-2026)
 

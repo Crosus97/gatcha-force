@@ -68,6 +68,20 @@ static void test_menu_input() {
   CHECK(step({.x = 60}, true).dx == 0);
   step({}, true);
 
+  // Canales: L1 (L), anterior; R1 (Z) o R2 (R), siguiente. Un paso por pulsación, y con Select no cuentan.
+  constexpr uint16_t kR = 0x0020, kL = 0x0040;
+  CHECK(step({.button = kL}, true).channel == -1 && step({.button = kL}, true, 1000).channel == 0);
+  step({}, true);
+  CHECK(step({.button = kZ}, true).channel == 1);
+  step({}, true);
+  CHECK(step({.button = kR}, true).channel == 1);
+  step({}, true);
+  step({.select = true}, true);
+  CHECK(step({.button = kZ, .select = true}, true).channel == 0);
+  step({}, true);
+  CHECK(step({.button = kZ}, false).channel == 0);
+  step({}, true);
+
   // El juego no ve nada con el menú abierto; al cerrarlo con B, no ve esa B hasta que se suelta, y sí los demás.
   CHECK(in.gate({.button = kB}, true).buttons == 0 && !in.gate({}, true).stick);
   auto gate = in.gate({.button = kB, .y = 100}, false);

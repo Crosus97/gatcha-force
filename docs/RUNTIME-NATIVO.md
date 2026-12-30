@@ -837,7 +837,7 @@ GQR y HID2 los sigue gestionando el módulo.
 | 802642EC → 802641F8 | SRR0/1, SPRG0, GQR | Volcado de contexto de un manejador de aserciones (`"%s in %s on line %d."`) | Solo en un fallo; no hace falta nada |
 
 **Pantalla de la tarjeta.** Tres funciones del juego se sustituyen también, sin ser del SDK ni tocar hardware: 801AF0F4, 801B2080 y 801B27A0
-(30-12-2026; `docs/MENU-AJUSTES.md`, «Fase 1»).
+(30-12-2026; `docs/MENU-AJUSTES.md`, «Fase 1»). Con el menú en la tele, también 800FF618 («Fase 2»).
 
 Accesos con la base pasada como argumento entre funciones no los ve el script. Los cubre la red
 de seguridad de 17.1.
@@ -2155,6 +2155,9 @@ La línea de órdenes manda sobre el fichero y no se guarda. Con guion o semilla
 - `recomplauncher.json` cumple el esquema publicado. **Sin probar dentro de RecompLauncher** ni en la Deck.
 
 ### 17.37 Menú dentro del juego y pausa (28-12-2026)
+
+Desde el 30-12-2026, en `feat/menu-tv`, el dibujo y los canales son otros, y en OPTION el juego no se para: `docs/MENU-AJUSTES.md`, «Fase 2: el menú en
+la tele». La pausa es la misma.
 
 Fase 2 de `docs/MENU-AJUSTES.md`: `runtime/src/menu.cpp` (dibujo y ajustes) y `menu_input.cpp` (mando). Se abre con Select
 al soltarlo solo, Esc o F2.

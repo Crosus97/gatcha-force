@@ -4,7 +4,8 @@
 
 namespace gatcha {
 namespace {
-constexpr uint16_t kLeft = 0x0001, kRight = 0x0002, kDown = 0x0004, kUp = 0x0008, kA = 0x0100, kB = 0x0200,
+constexpr uint16_t kLeft = 0x0001, kRight = 0x0002, kDown = 0x0004, kUp = 0x0008, kZ = 0x0010, kR = 0x0020,
+                   kL = 0x0040, kA = 0x0100, kB = 0x0200,
                    kStart = 0x1000;
 constexpr auto kFirstRepeat = std::chrono::milliseconds(400), kNextRepeat = std::chrono::milliseconds(120);
 constexpr int kStickOn = 64, kStickOff = 40;  // de 127; dos umbrales para que no baile en el límite
@@ -52,6 +53,8 @@ MenuInput::Actions MenuInput::update(const Pad& pad, bool open, Clock::time_poin
   }
   out.accept = (pressed & (kA | kStart)) != 0;
   out.back = (pressed & kB) != 0;
+  if (!pad.select)  // Select + R1 es el contador
+    out.channel = int((pressed & (kR | kZ)) != 0) - int((pressed & kL) != 0);
   return out;
 }
 

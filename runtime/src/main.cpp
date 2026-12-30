@@ -87,6 +87,7 @@
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_power.h>
 #include <SDL3/SDL_stdinc.h>
+#include <imgui.h>
 
 #include <filesystem>
 #include <fstream>
@@ -107,6 +108,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <thread>
 
 namespace {
@@ -189,7 +191,7 @@ uint32_t texture_upscale_for(uint32_t height) {
 
 // Mandos de aurora (SDL3) → menú de ajustes y copia que lee PADRead nativa. Solo desde el hilo principal.
 void update_pads(gatcha::Guest& guest, gatcha::Osd& osd, gatcha::MenuInput& input, gatcha::Menu& menu,
-                 gatcha::Menu::Values& values) {
+                 gatcha::Menu::Values& values, bool l1) {
   PADStatus status[PAD_CHANMAX];
   PADRead(status);
   // Select + R1 (Z) enseña u oculta los datos de rendimiento; el juego no ve esa Z.
@@ -199,10 +201,11 @@ void update_pads(gatcha::Guest& guest, gatcha::Osd& osd, gatcha::MenuInput& inpu
   if (combo && !held)
     values.osd = osd.visible = !osd.visible;
   held = combo;
+  // L1 no es ningún botón del juego (L y R son L2 y R2): solo lo ve el menú.
   const gatcha::MenuInput::Pad pad{
-      .button = status[0].button, .select = select, .x = status[0].stickX, .y = status[0].stickY};
-  menu.act(input.update(pad, menu.open, std::chrono::steady_clock::now()), values);
-  const auto gate = input.gate(pad, menu.open);
+      .button = uint16_t(status[0].button | (l1 && menu.open() ? PAD_TRIGGER_L : 0)), .select = select, .x = status[0].stickX, .y = status[0].stickY};
+  menu.act(input.update(pad, menu.open(), std::chrono::steady_clock::now()), values);
+  const auto gate = input.gate(pad, menu.open());
   if (combo)
     status[0].button &= uint16_t(~PAD_TRIGGER_Z);
   status[0].button &= gate.buttons;
@@ -566,11 +569,11 @@ int main(int argc, char* argv[]) {
 #if GATCHA_HAVE_MODULE
   gatcha::Menu menu;
   gatcha::MenuInput menu_input;
-  menu.detect_language();
   g_menu = &menu;
   config.imGuiInitCallback = [](const AuroraWindowSize*) {
-    g_menu->load_font();
+    ImGui::GetIO().Fonts->AddFontDefault();  // la de los datos de rendimiento y el aviso de los gráficos
     guest.card_ui.load_font();
+    g_menu->load_font(guest.card_ui.font());
   };
 #endif
   config.emulateXfb = true;  // el juego presenta con su copia a la XFB (GXCopyDisp)
@@ -603,6 +606,12 @@ int main(int argc, char* argv[]) {
   }
   bool quit = false;  // pedido en el menú; se sale con el juego ya parado
   menu.quit = [&] { quit = true; };
+  menu.defaults.fullscreen = fullscreen_auto;
+  menu.game_changed = [](const gatcha::GameOptions& o) { guest.option_ui.change(o); };
+  menu.game_reset = [] { guest.option_ui.reset(); };
+  menu.credits = [] { guest.option_ui.credits(); };
+  menu.left = [] { guest.option_ui.leave(); };
+  menu.sound = [](gatcha::OptionUi::Sound s) { guest.option_ui.play(s); };
   menu.make_textures = [&] { make_textures = true; };
   menu.cancel_textures = [&] {
     make_textures = false;
@@ -643,10 +652,9 @@ int main(int argc, char* argv[]) {
   menu.changed = [&](const gatcha::Menu::Values& v, const char* section, const char* key, const std::string& value) {
     std::printf("[menú] %s/%s = %s\n", section, key, value.c_str());
     std::fflush(stdout);
-    if (v.osd != osd.visible) {
-      osd.visible = v.osd;  // se guarda abajo, como con F1
+    osd.visible = v.osd;  // se guarda abajo, como con F1
+    if (key == std::string_view("rendimiento"))
       return;
-    }
     VISetFrameBufferScale(float(v.resolution));
     if (v.fullscreen != VIGetWindowFullscreen())
       VISetWindowFullscreen(v.fullscreen);
@@ -670,7 +678,7 @@ int main(int argc, char* argv[]) {
   bool have_frame = false;
   uint32_t pipelines_seen = 0;
   double waited_seen = 0;
-  bool menu_was_open = false;
+  bool menu_was_open = false, menu_paused = false, l1 = false;
   std::optional<std::chrono::steady_clock::time_point> pause_until;  // --prueba-pausas
 #endif
   while (!exiting) {
@@ -678,6 +686,10 @@ int main(int argc, char* argv[]) {
     while (event != nullptr && event->type != AURORA_NONE) {
       if (event->type == AURORA_EXIT) exiting = true;
 #if GATCHA_HAVE_MODULE
+      if (event->type == AURORA_SDL_EVENT &&
+          (event->sdl.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event->sdl.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
+          event->sdl.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
+        l1 = event->sdl.gbutton.down;
       if (event->type == AURORA_SDL_EVENT && event->sdl.type == SDL_EVENT_KEY_DOWN &&
           !event->sdl.key.repeat) {
         const SDL_Scancode key = event->sdl.key.scancode;
@@ -685,6 +697,8 @@ int main(int argc, char* argv[]) {
           osd.visible = !osd.visible;
         else if (key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_F2)
           menu.act({.toggle = true}, values);
+        else if (key == SDL_SCANCODE_Q || key == SDL_SCANCODE_E)
+          menu.act({.channel = key == SDL_SCANCODE_Q ? -1 : 1}, values);
       }
 #endif
       ++event;
@@ -693,19 +707,25 @@ int main(int argc, char* argv[]) {
     test_pad.update();
     values.osd = osd.visible;
     values.fullscreen = VIGetWindowFullscreen();
-    update_pads(guest, osd, menu_input, menu, values);
+    if (guest.option_ui.active() && !menu.open())
+      menu.show(true);
+    menu.game = guest.option_ui.options();
+    update_pads(guest, osd, menu_input, menu, values, l1);
     if (quit && guest.paused())
       exiting = true;
     update_motors(guest, exiting || guest.paused());
-    if (menu.open && pause_until && std::chrono::steady_clock::now() >= *pause_until) {
-      menu.open = false;
+    if (menu.open() && pause_until && std::chrono::steady_clock::now() >= *pause_until) {
+      menu.hide();
       pause_until.reset();
     }
-    if (menu.open != menu_was_open) {
-      menu_was_open = menu.open;
-      guest.request_pause(menu.open);
+    if (menu.needs_pause() != menu_paused) {
+      menu_paused = !menu_paused;
+      guest.request_pause(menu_paused);
+    }
+    if (menu.open() != menu_was_open) {
+      menu_was_open = menu.open();
       if (!pause_until && pause_every == 0) {
-        std::printf("[menú] %s\n", menu.open ? "abierto" : "cerrado");
+        std::printf("[menú] %s\n", !menu.open() ? "cerrado" : menu.in_tv() ? "abierto en la tele" : "abierto");
         std::fflush(stdout);
       }
     }
@@ -748,7 +768,7 @@ int main(int argc, char* argv[]) {
                   : generator.end() == End::NoSpace ? Problem::NoSpace
                   : generator.end() == End::Failed  ? Problem::Failed
                                                     : Problem::None;
-      t.battery = menu.open && SDL_GetPowerInfo(nullptr, nullptr) == SDL_POWERSTATE_ON_BATTERY;
+      t.battery = menu.open() && SDL_GetPowerInfo(nullptr, nullptr) == SDL_POWERSTATE_ON_BATTERY;
     }
     const uint32_t auto_text = texture_upscale_for(aurora_get_window_size().fb_height);
     aurora::set_texture_upscale(values.text_upscale != 0 ? values.text_upscale : auto_text);
@@ -846,8 +866,8 @@ int main(int argc, char* argv[]) {
       textures.enable(!textures.enabled());
     if (game_frames % 300 == 0)
       textures.report();
-    if (pause_every > 0 && !menu.open && game_frames % pause_every == 0) {
-      menu.open = true;
+    if (pause_every > 0 && !menu.open() && game_frames % pause_every == 0) {
+      menu.show(false);
       pause_until = std::chrono::steady_clock::now() + std::chrono::milliseconds(pause_ms);
     }
     if (next_freeze < freeze_at.size() && game_frames == freeze_at[next_freeze]) {

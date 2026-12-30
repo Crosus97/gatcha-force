@@ -4,6 +4,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <string>
@@ -63,7 +64,11 @@ public:
   void update() {
     if (!joystick_)
       return;
-    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start_).count();
+    // Si la ventana se queda parada, el reloj de las pulsaciones también: ni se pierden ni se alargan.
+    const auto at = std::chrono::steady_clock::now();
+    clock_ += std::min<std::chrono::nanoseconds>(at - seen_, std::chrono::milliseconds(50));
+    seen_ = at;
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(clock_).count();
     uint32_t now = 0;
     for (const Press& p : presses_)
       if (ms >= p.first && ms < p.last)
@@ -86,7 +91,8 @@ private:
   std::vector<Press> presses_;
   SDL_Joystick* joystick_ = nullptr;
   uint32_t last_ = 0;
-  std::chrono::steady_clock::time_point start_ = std::chrono::steady_clock::now();
+  std::chrono::steady_clock::time_point seen_ = std::chrono::steady_clock::now();
+  std::chrono::nanoseconds clock_{};
 };
 
 }  // namespace gatcha

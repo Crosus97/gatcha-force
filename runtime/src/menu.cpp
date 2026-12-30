@@ -5,27 +5,41 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <cstdio>
-#include <cstring>
+#include <iterator>
 
 namespace gatcha {
 namespace {
-enum Item { kText, kResolution, kTextures, kModel, kMake, kFullscreen, kPerformance, kContinue, kQuit, kItems };
+enum Channel { kPicture, kSound, kControls, kExtras, kChannels };
+constexpr const char* kChannelNames[kChannels] = {"Picture", "Sound", "Controls", "Extras"};
+enum Item {
+  kScreen, kResolution, kPerformance, kTextures, kModel, kMake, kText, kResetPicture,
+  kOutput, kMusic, kEffects, kVoices, kResetSound,
+  kRumble1, kRumble2, kRumble3, kRumble4, kResetControls,
+  kCredits, kResetAll, kQuit, kItems
+};
+constexpr const char* kNames[] = {
+    "Screen", "Internal resolution", "Performance overlay", "HD textures", "Texture model", "Make HD textures",
+    "Text sharpness", "Reset this tab",
+    "Output", "Music", "Effects", "Voices", "Reset this tab",
+    "Vibration, player 1", "Vibration, player 2", "Vibration, player 3", "Vibration, player 4", "Reset this tab",
+    "Game credits", "Reset everything", "Quit Gatcha Force"};
+static_assert(std::size(kNames) == kItems);
 constexpr float kFontPixels = 48;
 
+constexpr auto kTubeStep = std::chrono::milliseconds(32), kSnowTime = std::chrono::milliseconds(200);
+constexpr struct { float w, h; } kTube[] = {{6, 6}, {14, 10}, {60, 5}, {260, 4}, {560, 4}, {771, 6}, {771, 60}, {771, 260}, {771, 636}};
+constexpr float kFlash[] = {.5f, .1f, .3f, .05f};  // al encender, ya con la imagen
+constexpr int kTubeSteps = int(std::size(kTube)), kFlashSteps = int(std::size(kFlash));
+
 std::string scale_value(uint32_t n) { return n == 0 ? "auto" : std::to_string(n); }
+bool is_volume(int item) { return item >= kMusic && item <= kVoices; }
+bool is_rumble(int item) { return item >= kRumble1 && item <= kRumble4; }
 }  // namespace
 
-void Menu::detect_language() {
-  int count = 0;
-  SDL_Locale** locales = SDL_GetPreferredLocales(&count);
-  spanish_ = locales && count > 0 && locales[0]->language && std::strcmp(locales[0]->language, "es") == 0;
-  SDL_free(locales);
-}
-
-void Menu::load_font() {
-  ImFontAtlas& atlas = *ImGui::GetIO().Fonts;
-  atlas.AddFontDefault();  // la primera es la de los datos de rendimiento y el aviso de los gráficos
+void Menu::load_font(ImFont* title) {
+  title_ = title;
   const char* base = SDL_GetBasePath();
   const std::string path = std::string(base ? base : "") + "DroidSans.ttf";
   size_t size = 0;
@@ -37,61 +51,182 @@ void Menu::load_font() {
   }
   ImFontConfig config;
   config.FontDataOwnedByAtlas = false;
-  font_ = atlas.AddFontFromMemoryTTF(data, int(size), kFontPixels, &config);
+  font_ = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data, int(size), kFontPixels, &config);
+}
+
+void Menu::show(bool in_tv) {
+  in_tv_ = in_tv;
+  state_ = State::Opening;
+  since_ = Clock::now();
+  snow_until_ = {};
+  if (!from_credits_ || !in_tv)
+    channel_ = row_ = 0;
+  confirm_ = from_credits_ = to_credits_ = false;
+}
+
+void Menu::hide() { state_ = State::Closed; }
+
+void Menu::close() {
+  state_ = State::Closing;
+  since_ = Clock::now();
+}
+
+std::vector<int> Menu::channels() const {
+  // Los ajustes que guarda el juego, solo en OPTION: fuera no se guardarían.
+  return in_tv_ ? std::vector<int>{kPicture, kSound, kControls, kExtras} : std::vector<int>{kPicture, kExtras};
 }
 
 std::vector<int> Menu::items() const {
-  if (!textures.shown)
-    return {kText, kResolution, kFullscreen, kPerformance, kContinue, kQuit};
-  if (!textures.can_make)
-    return {kText, kResolution, kTextures, kFullscreen, kPerformance, kContinue, kQuit};
-  return {kText, kResolution, kTextures, kModel, kMake, kFullscreen, kPerformance, kContinue, kQuit};
+  switch (channels()[size_t(channel_)]) {
+  case kPicture:
+    if (!textures.shown)
+      return {kScreen, kResolution, kPerformance, kText, kResetPicture};
+    if (!textures.can_make)
+      return {kScreen, kResolution, kPerformance, kTextures, kText, kResetPicture};
+    return {kScreen, kResolution, kPerformance, kTextures, kModel, kMake, kText, kResetPicture};
+  case kSound: return {kOutput, kMusic, kEffects, kVoices, kResetSound};
+  case kControls: return {kRumble1, kRumble2, kRumble3, kRumble4, kResetControls};
+  default: return in_tv_ ? std::vector<int>{kCredits, kResetAll, kQuit} : std::vector<int>{kQuit};
+  }
+}
+
+bool Menu::confirms(int item) const {
+  return item == kResetPicture || item == kResetSound || item == kResetControls || item == kResetAll || item == kQuit;
+}
+
+void Menu::restore_picture(Values& v) {
+  v = defaults;
+  if (!changed)
+    return;
+  changed(v, "Pantalla", "rendimiento", "no");
+  changed(v, "Pantalla", "completa", "auto");
+  changed(v, "Pantalla", "resolucion", "auto");
+  changed(v, "Textos", "ampliacion", "auto");
+  changed(v, "Texturas", "hd", "no");
+  changed(v, "Texturas", "modelo", "mezcla");
 }
 
 void Menu::act(const MenuInput::Actions& a, Values& v) {
-  if (open && textures.running) {  // el juego sigue parado hasta que acabe
+  const auto now = Clock::now();
+  if (state_ == State::Opening && now - since_ >= kTubeStep * (kTubeSteps + kFlashSteps))
+    state_ = State::Open;
+  if (state_ == State::Closing && now - since_ >= kTubeStep * kTubeSteps) {
+    state_ = State::Closed;
+    if (in_tv_) {
+      from_credits_ = to_credits_;
+      if (const auto& next = to_credits_ ? credits : left)
+        next();
+    }
+    return;
+  }
+  if (state_ == State::Closed) {
+    if (a.toggle)
+      show(false);
+    return;
+  }
+  if (state_ != State::Open || quitting_)
+    return;
+  if (textures.running) {  // el juego sigue parado hasta que acabe
     if ((a.accept || a.back) && cancel_textures)
       cancel_textures();
     return;
   }
-  if (quitting_)
-    return;
-  if (a.toggle) {
-    open = !open;
-    row_ = 0;
-    confirm_quit_ = false;
+  if (a.toggle || a.back) {
+    play(OptionUi::Sound::Back);
+    close();
     return;
   }
-  if (!open)
+  if (a.channel != 0) {
+    const int count = int(channels().size());
+    channel_ = (channel_ + a.channel + count) % count;
+    row_ = 0;
+    confirm_ = false;
+    snow_until_ = now + kSnowTime;
+    play(OptionUi::Sound::Move);
     return;
+  }
   const std::vector<int> rows = items();
   const int count = int(rows.size());
   row_ = std::min(row_, count - 1);
-  if (a.back || (a.accept && rows[size_t(row_)] == kContinue)) {
-    open = false;
-    return;
-  }
   if (a.dy != 0) {
     row_ = (row_ + a.dy + count) % count;
-    confirm_quit_ = false;
+    confirm_ = false;
+    play(OptionUi::Sound::Move);
   }
   const int item = rows[size_t(row_)];
-  if (item == kQuit) {  // dos veces A: lo que no se haya guardado se pierde
-    if (a.accept && confirm_quit_ && quit) {
-      quitting_ = true;
-      quit();
+  if (confirms(item)) {
+    if (!a.accept)
+      return;
+    play(OptionUi::Sound::Accept);
+    if (!confirm_) {
+      confirm_ = true;
+      return;
     }
-    confirm_quit_ = confirm_quit_ || a.accept;
+    confirm_ = false;
+    GameOptions g = game;
+    if (item == kQuit) {  // lo que no se haya guardado se pierde
+      if (quit) {
+        quitting_ = true;
+        quit();
+      }
+    } else if (item == kResetSound) {
+      g.mono = {};
+      g.level = GameOptions{}.level;
+      if (game_changed)
+        game_changed(g);
+    } else if (item == kResetControls) {
+      g.rumble = 0;
+      if (game_changed)
+        game_changed(g);
+    } else {
+      restore_picture(v);
+      if (item == kResetAll && game_reset)
+        game_reset();
+    }
     return;
   }
   if (item == kMake) {
-    if (a.accept && !(textures.ready && textures.same) && make_textures)
+    if (a.accept && !(textures.ready && textures.same) && make_textures) {
+      play(OptionUi::Sound::Accept);
       make_textures();
+    }
+    return;
+  }
+  if (item == kCredits) {
+    if (a.accept) {
+      play(OptionUi::Sound::Accept);
+      to_credits_ = true;
+      close();
+    }
     return;
   }
   const int step = a.dx != 0 ? a.dx : a.accept ? 1 : 0;
   if (step == 0)
     return;
+  if (is_volume(item)) {
+    GameOptions g = game;
+    uint8_t& level = g.level[size_t(item - kMusic)];
+    const int last = GameOptions::kMaxLevel;
+    // Con la cruceta se para en los extremos; con A da la vuelta.
+    level = uint8_t(a.dx != 0 ? std::clamp(int(level) + step, 0, last) : (int(level) + 1) % (last + 1));
+    if (g == game)
+      return;
+    play(OptionUi::Sound::Move);
+    if (game_changed)
+      game_changed(g);
+    return;
+  }
+  play(OptionUi::Sound::Move);
+  if (item == kOutput || is_rumble(item)) {
+    GameOptions g = game;
+    if (item == kOutput)
+      g.mono = !g.mono;
+    else
+      g.rumble ^= uint8_t(1u << (item - kRumble1));
+    if (game_changed)
+      game_changed(g);
+    return;
+  }
   const auto cycle = [step](uint32_t n) { return uint32_t((int(n) + step + 5) % 5); };  // automático y 1 a 4
   const char *section = "Pantalla", *key = "";
   std::string value;
@@ -112,7 +247,7 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
     v.hd_pbrify = !v.hd_pbrify;
     section = "Texturas", key = "modelo", value = v.hd_pbrify ? "pbrify" : "mezcla";
     break;
-  case kFullscreen:
+  case kScreen:
     v.fullscreen = !v.fullscreen;
     key = "completa", value = v.fullscreen ? "si" : "no";
     break;
@@ -128,127 +263,270 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
 }
 
 std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) const {
-  const auto yes_no = [this](bool b) { return b ? tr("S\xC3\xAD", "On") : tr("No", "Off"); };
+  const auto on_off = [](bool b) { return b ? "On" : "Off"; };
+  if (is_rumble(item))
+    return on_off(game.rumble >> (item - kRumble1) & 1);
+  if (confirms(item))
+    return item == kQuit && quitting_ ? "Quitting" : confirm_ && items()[size_t(row_)] == item ? "Are you sure?" : "";
   switch (item) {
+  case kScreen: return v.fullscreen ? "Fullscreen" : "Window";
   case kText:
     if (v.text_upscale == 0)
-      return std::string(tr("Autom\xC3\xA1tico", "Automatic")) + " (x" + std::to_string(auto_text) + ")";
-    return v.text_upscale == 1 ? tr("No", "Off") : "x" + std::to_string(v.text_upscale);
+      return "Automatic (x" + std::to_string(auto_text) + ")";
+    return v.text_upscale == 1 ? "Off" : "x" + std::to_string(v.text_upscale);
   case kResolution:
     if (v.resolution == 0)
-      return tr("La de la pantalla", "Same as the screen");
+      return "Same as screen";
     return std::to_string(v.resolution * 640) + "x" + std::to_string(v.resolution * 480);
-  case kTextures: return v.hd && !textures.ready ? tr("S\xC3\xAD, sin generar", "On, not made yet") : yes_no(v.hd);
-  case kModel: return v.hd_pbrify ? tr("Solo PBRify", "PBRify only") : tr("Mezcla", "Mix");
+  case kTextures: return v.hd && !textures.ready ? "On, not made yet" : on_off(v.hd);
+  case kModel: return v.hd_pbrify ? "PBRify only" : "Mix";
   case kMake:
     if (textures.running)
-      return textures.total ? std::to_string(100 * textures.done / textures.total) + " %" : tr("Preparando", "Starting");
+      return textures.total ? std::to_string(100 * textures.done / textures.total) + " %" : "Starting";
     if (textures.ready && textures.same)
-      return std::string(tr("Hechas", "Done")) + " (x" + std::to_string(textures.scale) + ")";
-    return textures.started ? tr("Seguir", "Resume") : textures.ready ? tr("Otra vez", "Again") : tr("Empezar", "Start");
-  case kFullscreen: return yes_no(v.fullscreen);
-  case kPerformance: return yes_no(v.osd);
-  case kQuit: return quitting_ ? tr("Saliendo", "Quitting") : confirm_quit_ ? tr("\xC2\xBFSeguro?", "Are you sure?") : "";
+      return "Done (x" + std::to_string(textures.scale) + ")";
+    return textures.started ? "Resume" : textures.ready ? "Again" : "Start";
+  case kPerformance: return on_off(v.osd);
+  case kOutput: return game.mono ? "Mono" : "Stereo";
+  case kCredits: return "View";
   default: return "";
   }
 }
 
-void Menu::draw(const Values& values, uint32_t auto_text) const {
-  if (!open)
-    return;
-  const char* const names[kItems] = {
-      tr("Texto n\xC3\xADtido", "Sharp text"), tr("Resoluci\xC3\xB3n", "Resolution"),
-      tr("Texturas HD", "HD textures"), tr("Modelo de las texturas", "Texture model"),
-      tr("Generar texturas HD", "Make HD textures"),
-      tr("Pantalla completa", "Fullscreen"), tr("Datos de rendimiento", "Performance overlay"),
-      tr("Seguir jugando", "Continue"), tr("Salir del juego", "Quit game")};
-  const char* const help[kItems] = {
-      tr("Redibuja los bordes de los textos, los men\xC3\xBAs y los marcadores del juego.",
-         "Redraws the edges of the game's text, menus and HUD."),
-      tr("A la que dibuja el juego. M\xC3\xA1s alta, bordes m\xC3\xA1s suaves y m\xC3\xA1s trabajo.",
-         "What the game draws at. Higher is smoother and heavier."),
-      tr("Escenarios, robots y dibujos m\xC3\xA1s definidos.", "Sharper stages, robots and pictures."),
-      tr("Mezcla: Real-CUGAN en los dibujos y PBRify en cielos y suelos.",
-         "Mix: Real-CUGAN for drawings, PBRify for skies and floors."),
-      "", "", tr("Tambi\xC3\xA9n con F1 o Select + R1.", "Also with F1 or Select + R1."), "",
-      confirm_quit_ ? tr("Pulsa A otra vez para salir.", "Press A again to quit.")
-                    : tr("Cierra Gatcha Force. Lo que no hayas guardado se pierde.", "Closes Gatcha Force. Anything you have not saved is lost.")};
-  const std::string size = textures.scale == 4 ? "800 MB" : "200 MB";
-  std::string make = std::string(tr("Una sola vez, a partir de tu disco. Unos minutos y ", "Only once, from your own disc. A few minutes and ")) + size + ".";
-  std::string make2 = textures.battery ? tr("Est\xC3\xA1s con bater\xC3\xAD" "a: mejor, enchufado.", "You are on battery: better plugged in.") : "";
-  if (make2.empty() && textures.ready && !textures.same)
-    make2 = tr("Sustituyen a las que hay ahora.", "They replace the current ones.");
+std::string Menu::help_text(int item, const Values& v) const {
   using Problem = Textures::Problem;
-  if (textures.running) {
-    make = std::to_string(textures.done) + " / " + std::to_string(textures.total);
-    make2 = tr("El juego espera. Si cancelas, luego sigue donde se qued\xC3\xB3.", "The game waits. If you cancel, it resumes later where it stopped.");
-  } else if (textures.problem == Problem::NoSpace) {
-    make = std::string(tr("Falta espacio en el disco: ", "Not enough disk space: ")) + std::to_string(textures.missing_mb) + tr(" MB m\xC3\xA1s.", " MB more.");
-  } else if (textures.problem == Problem::NoGpu) {
-    make = tr("Hace falta una tarjeta gr\xC3\xA1" "fica con Vulkan.", "A graphics card with Vulkan is needed.");
-  } else if (textures.problem == Problem::Failed) {
-    make = tr("No se han podido terminar. Prueba otra vez: sigue donde se qued\xC3\xB3.", "They could not be finished. Try again: it resumes where it stopped.");
+  if (is_rumble(item))
+    return "The controller shakes when you take a heavy hit. Uses a little more battery.";
+  if (confirms(item) && confirm_)
+    return item == kQuit ? "Press A again to quit. Anything you have not saved is lost." : "Press A again to reset.";
+  switch (item) {
+  case kScreen: return "Fullscreen fills the screen. In a window you can see other things too; the game runs the same.";
+  case kResolution: return "Higher means finer edges. In exchange it uses more battery and may run slower.";
+  case kPerformance: return "Shows how fast the game runs, in a corner. Also with F1 or Select + R1.";
+  case kTextures:
+    if (v.hd && !textures.ready)
+      return "Not made yet: choose Make HD textures.";
+    return "Sharper stages, robots and pictures. In exchange it uses more graphics memory.";
+  case kModel: return "Mix takes more care of drawings; PBRify only treats everything the same. If you change it, make them again.";
+  case kMake:
+    if (textures.running)
+      return (textures.total ? std::to_string(textures.done) + " / " + std::to_string(textures.total) + ". " : "") +
+             "The game waits. If you cancel, it resumes later where it stopped.";
+    if (textures.problem == Problem::NoSpace)
+      return "Not enough disk space: " + std::to_string(textures.missing_mb) + " MB more.";
+    if (textures.problem == Problem::NoGpu)
+      return "A graphics card with Vulkan is needed.";
+    if (textures.problem == Problem::Failed)
+      return "They could not be finished. Try again: it resumes where it stopped.";
+    return std::string("Made once, from your own disc. Takes a few minutes and about ") + (textures.scale == 4 ? "800 MB." : "200 MB.") +
+           (textures.battery ? " You are on battery: better plugged in." : textures.ready && !textures.same ? " They replace the current ones." : "");
+  case kText: return "Clean edges on text and HUD. Off leaves them blurry, as on the console.";
+  case kOutput: return "Stereo: you hear which side things come from. Mono: same on both sides; good with one speaker.";
+  case kMusic: return "Only the music.";
+  case kEffects: return "Shots, hits and menus. Too low and it is harder to hear an attack coming.";
+  case kVoices: return "What the characters say.";
+  case kCredits: return "The original Gotcha Force staff credits. Press B there to come back.";
+  case kResetAll: return "Puts every tab back as it came. Your saves are not touched.";
+  case kQuit: return "Closes the game. Anything you have not saved is lost.";
+  default: return "Puts this tab back as it came. The others stay as they are.";
   }
-  const char* const later = tr("Se ve al seguir jugando.", "You will see it when you continue.");
+}
 
+// Las medidas son las de la maqueta, de 771x636. La imagen del juego es de 640x448, centrada en la ventana, y la pantalla de
+// la tele ocupa en ella x 91-553,6 e y 32,3-413,6 (medido en una captura).
+void Menu::draw(const Values& values, uint32_t auto_text) const {
+  if (!open())
+    return;
+  constexpr float W = 771, H = 636;
   ImDrawList& list = *ImGui::GetForegroundDrawList();
-  const ImVec2 screen = ImGui::GetIO().DisplaySize;
-  const float s = std::min(screen.y / 720.0f, screen.x / 900.0f);
-  ImFont* font = font_ ? font_ : ImGui::GetFont();
-  const auto text = [&](float x, float y, float size, ImU32 color, const std::string& t, float align) {
-    const float width = font->CalcTextSizeA(size * s, FLT_MAX, 0, t.c_str()).x;
-    list.AddText(font, size * s, {x - width * align, y}, color, t.c_str());
-    return width;
+  const ImVec2 window = ImGui::GetIO().DisplaySize;
+  const float image = std::min(window.x / 640, window.y / 448), s = image * (in_tv_ ? .6f : .54f);
+  const float left = window.x / 2 + (in_tv_ ? (91 - 320) * image : -385.5f * s);
+  const float top = window.y / 2 + (in_tv_ ? (32.3f - 224) * image : -320 * s);
+  const auto at = [&](float x, float y) { return ImVec2(left + x * s, top + y * s); };
+  const auto fill = [&](float x, float y, float w, float h, ImU32 color, float round = 0, ImDrawFlags corners = 0) {
+    list.AddRectFilled(at(x, y), at(x + w, y + h), color, round * s, corners);
   };
-  constexpr ImU32 kWhite = IM_COL32(255, 255, 255, 255), kSoft = IM_COL32(190, 200, 215, 255),
-                  kAccent = IM_COL32(255, 205, 60, 255);
+  const auto shade = [&](float x, float y, float w, float h, ImU32 a, ImU32 b, bool across = false) {
+    list.AddRectFilledMultiColor(at(x, y), at(x + w, y + h), a, across ? b : a, b, across ? a : b);
+  };
+  ImFont* title = title_ ? title_ : ImGui::GetFont();
+  ImFont* plain = font_ ? font_ : ImGui::GetFont();
+  const auto width = [&](ImFont* f, float size, const std::string& t) { return f->CalcTextSizeA(size, FLT_MAX, 0, t.c_str()).x; };
+  // Centrado en vertical en `y`. `align`: 0, desde x; 1, hasta x.
+  const auto text = [&](ImFont* f, float x, float y, float size, ImU32 color, const std::string& t, float align = 0, bool shadow = false) {
+    const ImVec2 p = at(x - width(f, size, t) * align, y - size / 2);
+    if (shadow)
+      list.AddText(f, size * s, {p.x + 2 * s, p.y + 2 * s}, IM_COL32(0, 0, 0, 255), t.c_str());
+    list.AddText(f, size * s, p, color, t.c_str());
+  };
+  constexpr ImU32 kGlass = IM_COL32(5, 6, 7, 255), kWhite = IM_COL32(255, 255, 255, 255), kLabel = IM_COL32(37, 208, 59, 255),
+                  kChosen = IM_COL32(77, 255, 95, 255), kValue = IM_COL32(232, 205, 24, 255), kBar = IM_COL32(40, 63, 112, 255),
+                  kTab = IM_COL32(29, 42, 69, 255), kHelp = IM_COL32(37, 201, 232, 255);
+  const auto now = Clock::now();
+
+  if (!in_tv_) {  // en cualquier otro sitio, el juego más oscuro y la tele alrededor
+    list.AddRectFilled({0, 0}, window, IM_COL32(0, 0, 0, 115));
+    fill(-53, -54, 877, 748, IM_COL32(50, 53, 63, 255), 20);
+    fill(-16, -16, 803, 668, IM_COL32(12, 13, 17, 255), 10);
+    fill(-16, 652, 803, 9, IM_COL32(90, 95, 104, 255));
+    text(title, 386, 676, 17, IM_COL32(123, 130, 144, 255), "GATCHA FORCE", .5f);
+    list.AddCircleFilled(at(773, 676), 4.5f * s, IM_COL32(255, 51, 51, 255));
+  }
+  fill(0, 0, W, H, kGlass);
+
+  // Tubo: el punto se hace línea y la línea, pantalla. Al apagar, al revés.
+  float flash = 0;
+  if (state_ == State::Opening || state_ == State::Closing) {
+    const int n = int((now - since_) / kTubeStep);
+    if (state_ == State::Closing || n < kTubeSteps) {
+      const auto t = kTube[state_ == State::Closing ? std::max(0, kTubeSteps - 1 - n) : n];
+      if (state_ == State::Opening || n < kTubeSteps) {
+        const float glow = t.h < 20 ? 8.f : 0.f;
+        if (glow > 0 && t.w < W)
+          fill((W - t.w) / 2 - glow, (H - t.h) / 2 - glow, t.w + 2 * glow, t.h + 2 * glow, IM_COL32(187, 221, 255, 70), t.h / 2 + glow);
+        fill((W - t.w) / 2, (H - t.h) / 2, t.w, t.h, IM_COL32(255, 255, 255, t.h == H ? 204 : 255), t.h < 20 ? t.h / 2 : 0);
+      }
+      return;
+    }
+    flash = kFlash[std::min(n - kTubeSteps, kFlashSteps - 1)];
+  }
+  const auto lines = [&] {  // líneas de barrido: la mitad de cada cuatro píxeles
+    const float period = std::max(2.f, std::round(4 * s)), dark = std::floor(period / 2);
+    for (float y = std::round(top) + period - dark; y < top + H * s; y += period)
+      list.AddRectFilled({left, y}, {left + W * s, y + dark}, IM_COL32(0, 0, 0, 68));
+  };
+  const std::vector<int> tabs = channels();
+  if (now < snow_until_) {
+    constexpr int kColumns = 97, kRows = 80;
+    uint32_t seed = uint32_t(now.time_since_epoch() / std::chrono::milliseconds(40)) * 2654435761u | 1;
+    for (int y = 0; y < kRows; ++y)
+      for (int x = 0; x < kColumns; ++x) {
+        seed ^= seed << 13, seed ^= seed >> 17, seed ^= seed << 5;
+        const int c = int(seed >> 24) * 210 / 255;
+        fill(float(x) * W / kColumns, float(y) * H / kRows, W / kColumns, H / kRows, IM_COL32(c, c, c, 255));
+      }
+    text(title, W - 30, 46, 80, IM_COL32(25, 224, 48, 255), "CH " + std::to_string(channel_ + 1), 1, true);
+    lines();
+    return;
+  }
+
+  shade(0, 0, W, H * .42f, IM_COL32(12, 15, 19, 255), IM_COL32(29, 35, 43, 255));
+  shade(0, H * .42f, W, H * .58f, IM_COL32(29, 35, 43, 255), IM_COL32(12, 15, 19, 255));
+
+  // Pestañas y canal.
+  const float tab = (599 - 6 * 3) / 4.f;
+  for (size_t i = 0; i < tabs.size(); ++i) {
+    const bool on = int(i) == channel_;
+    const float x = 30 + float(i) * (tab + 6);
+    fill(x, 22, tab, 40, on ? kValue : kTab, 7, ImDrawFlags_RoundCornersTop);
+    const std::string n = "CH " + std::to_string(i + 1), name = kChannelNames[tabs[i]];
+    const float a = width(title, 15, n), start = x + (tab - a - 7 - width(title, 20, name)) / 2;
+    text(title, start, 42, 15, on ? IM_COL32(107, 91, 0, 255) : IM_COL32(111, 128, 166, 255), n);
+    text(title, start + a + 7, 42, 20, on ? IM_COL32(27, 21, 0, 255) : IM_COL32(143, 160, 196, 255), name);
+  }
+  text(title, W - 30, 39, 46, IM_COL32(39, 227, 60, 255), "CH " + std::to_string(channel_ + 1), 1, true);
+  fill(30, 66, W - 60, 4, kValue);
+
+  // Filas.
   const std::vector<int> rows = items();
-  const int count = int(rows.size()), current = textures.running ? int(std::find(rows.begin(), rows.end(), kMake) - rows.begin()) : std::min(row_, count - 1);
-  const float width = 820 * s, row = (count > 5 ? 50 : 58) * s, pad = 32 * s, height = float(count) * row + 230 * s;
-  const float x = (screen.x - width) / 2, y = (screen.y - height) / 2;
-  list.AddRectFilled({0, 0}, screen, IM_COL32(0, 0, 0, 130));
-  list.AddRectFilled({x, y}, {x + width, y + height}, IM_COL32(18, 24, 38, 240), 14 * s);
-  text(x + pad, y + 24 * s, 38, kWhite, tr("Ajustes", "Settings"), 0);
+  const int count = int(rows.size());
+  const int current = textures.running ? int(std::find(rows.begin(), rows.end(), kMake) - rows.begin()) : std::min(row_, count - 1);
+  const bool dense = tabs[size_t(channel_)] == kPicture;
+  const float row = dense ? 40.f : 54.f, size = dense ? 25.f : 28.f;
   for (int i = 0; i < count; ++i) {
     const int item = rows[size_t(i)];
-    const float top = y + 88 * s + float(i) * row, base = top + (row - 28 * s) / 2, mid = top + row / 2;
-    const bool selected = i == current;
-    if (selected)
-      list.AddRectFilled({x + pad / 2, top + 3 * s}, {x + width - pad / 2, top + row - 3 * s},
-                         IM_COL32(60, 84, 130, 255), 8 * s);
-    text(x + pad, base, 28, selected ? kWhite : kSoft, names[item], 0);
-    if (item == kContinue)
-      continue;
-    const float right = x + width - pad - 22 * s;
-    const float w = text(right, base, 28, selected ? kAccent : kSoft, value_text(item, values, auto_text), 1);
+    const float y = 77 + float(i) * row, mid = y + row / 2;
+    const bool on = i == current;
+    if (on) {
+      fill(30, y, W - 60, row, kBar, 20);
+      const ImVec2 c = at(48, mid);  // el tornillo
+      list.AddCircleFilled(c, 21 * s, IM_COL32(16, 16, 10, 255));
+      list.AddCircleFilled(c, 18 * s, kValue);
+      for (const float d : {-8.f, 8.f})
+        list.AddLine({c.x - 8 * s, c.y - d * s}, {c.x + 8 * s, c.y + d * s}, IM_COL32(122, 106, 0, 255), 8 * s);
+    }
+    text(title, 76, mid, size, on ? kChosen : kLabel, kNames[item], 0, true);
+    const bool arrows = on && !confirms(item) && item != kMake && item != kCredits;
+    const float right = W - 46 - (arrows ? 22 : 0);
+    float used = 0;
+    if (is_volume(item)) {
+      constexpr float kBlock = 26, kGap = 6;
+      const int blocks = GameOptions::kMaxLevel + 1, level = game.level[size_t(item - kMusic)];
+      used = float(blocks) * (kBlock + kGap) - kGap;
+      for (int b = 0; b < blocks; ++b) {
+        const float h = b <= level ? 25.f : 5.f;
+        fill(right - used + float(b) * (kBlock + kGap), mid - h / 2, kBlock, h, b <= level ? IM_COL32(37, 224, 58, 255) : IM_COL32(31, 58, 37, 255));
+      }
+    } else {
+      const std::string value = value_text(item, values, auto_text);
+      used = width(title, size, value);
+      text(title, right, mid, size, kValue, value, 1, true);
+    }
+    if (arrows) {
+      const float a = right + 10, b = right - used - 10;
+      list.AddTriangleFilled(at(a, mid - 6), at(a + 11, mid), at(a, mid + 6), kValue);
+      list.AddTriangleFilled(at(b, mid - 6), at(b, mid + 6), at(b - 11, mid), kValue);
+    }
     if (item == kMake && textures.running && textures.total) {
-      const float bar = x + pad, end = x + width - pad, at = bar + (end - bar) * float(textures.done) / float(textures.total);
-      list.AddRectFilled({bar, top + row - 8 * s}, {end, top + row - 4 * s}, IM_COL32(18, 24, 38, 255));
-      list.AddRectFilled({bar, top + row - 8 * s}, {at, top + row - 4 * s}, kAccent);
-    }
-    if (selected && item != kMake && item != kQuit) {
-      const float r = 8 * s, a = right + 14 * s, b = right - w - 14 * s;
-      list.AddTriangleFilled({a, mid - r}, {a + r, mid}, {a, mid + r}, kAccent);
-      list.AddTriangleFilled({b, mid - r}, {b, mid + r}, {b - r, mid}, kAccent);
+      fill(76, y + row - 6, W - 122, 4, kGlass);
+      fill(76, y + row - 6, (W - 122) * float(textures.done) / float(textures.total), 4, kValue);
     }
   }
-  const float foot = y + 88 * s + float(count) * row + 14 * s;
-  const int item = rows[size_t(current)];
-  if (item == kMake) {
-    text(x + pad, foot, 21, kSoft, make, 0);
-    text(x + pad, foot + 28 * s, 21, kSoft, make2, 0);
-  } else if (item == kTextures && values.hd && !textures.ready) {
-    text(x + pad, foot, 21, kSoft, tr("A\xC3\xBAn no est\xC3\xA1n hechas: elige \xC2\xABGenerar texturas HD\xC2\xBB.", "Not made yet: choose \"Make HD textures\"."), 0);
-  } else {
-    text(x + pad, foot, 21, kSoft, help[item], 0);
-    if (item == kModel)
-      text(x + pad, foot + 28 * s, 21, kSoft, tr("Si lo cambias, hay que generarlas otra vez.", "If you change it, they have to be made again."), 0);
-    if (item == kText || item == kResolution || item == kTextures)
-      text(x + pad, foot + 28 * s, 21, kSoft, later, 0);
+
+  // Ayuda: «P», el canal y la fila, como en el teletexto.
+  fill(0, H - 142, W, 86, IM_COL32(0, 0, 0, 255));
+  fill(0, H - 142, W, 3, kHelp);
+  const std::string page = "P" + std::to_string(channel_ + 1) + "0" + std::to_string(current + 1);
+  const float tag = width(title, 17, page) + 18;
+  fill(30, H - 131, tag, 22, kHelp);
+  text(title, 39, H - 120, 17, IM_COL32(0, 0, 0, 255), page);
+  const std::string help = help_text(rows[size_t(current)], values);
+  float x = 30 + tag + 10, y = H - 120;
+  for (size_t p = 0; p < help.size();) {
+    const size_t e = std::min(help.find(' ', p), help.size());
+    const std::string word = help.substr(p, e - p);
+    const float w = width(plain, 19, word);
+    if (x + w > W - 30) {
+      x = 30;
+      y += 25;
+    }
+    text(plain, x, y, 19, kWhite, word);
+    x += w + width(plain, 19, " ");
+    p = e + 1;
   }
-  text(x + pad, foot + 74 * s, 21, kSoft,
-       textures.running ? tr("A o B: cancelar", "A or B: cancel") : tr("Cruceta o palanca: elegir y cambiar     A: aceptar     B: volver al juego",
-          "D-pad or stick: choose and change     A: accept     B: back to the game"), 0);
+
+  // Pie: los botones.
+  fill(0, H - 56, W, 56, IM_COL32(22, 24, 29, 255));
+  struct Button { const char *key, *what; ImU32 color; };
+  const bool act_only = confirms(rows[size_t(current)]) || rows[size_t(current)] == kMake || rows[size_t(current)] == kCredits;
+  std::vector<Button> buttons;
+  if (textures.running)
+    buttons = {{"B", "Cancel", IM_COL32(190, 48, 48, 255)}};
+  else
+    buttons = {{"A", act_only ? "Select" : "Change", IM_COL32(29, 146, 60, 255)}, {"L1 R1", "Channel", IM_COL32(59, 62, 72, 255)}, {"B", "Back", IM_COL32(190, 48, 48, 255)}};
+  const auto cap = [&](const Button& b) { return std::max(36.f, width(title, 17, b.key) + 18); };
+  float total = 28 * float(buttons.size() - 1);
+  for (const Button& b : buttons)
+    total += cap(b) + 8 + width(title, 19, b.what);
+  x = (W - total) / 2;
+  for (const Button& b : buttons) {
+    const float w = cap(b);
+    fill(x, H - 44, w, 32, IM_COL32(10, 11, 13, 255), 9);
+    fill(x, H - 44, w, 28, b.color, 9);
+    text(title, x + w / 2, H - 30, 17, kWhite, b.key, .5f);
+    text(title, x + w + 8, H - 28, 19, IM_COL32(201, 206, 216, 255), b.what);
+    x += w + 8 + width(title, 19, b.what) + 28;
+  }
+
+  lines();
+  constexpr ImU32 kEdge = IM_COL32(0, 0, 0, 110), kNone = IM_COL32(0, 0, 0, 0);
+  shade(0, 0, W, 40, kEdge, kNone);
+  shade(0, H - 40, W, 40, kNone, kEdge);
+  shade(0, 0, 40, H, kEdge, kNone, true);
+  shade(W - 40, 0, 40, H, kNone, kEdge, true);
+  if (flash > 0)
+    fill(0, 0, W, H, IM_COL32(255, 255, 255, int(flash * 255)));
 }
 
 }  // namespace gatcha

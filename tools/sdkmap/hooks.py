@@ -19,6 +19,7 @@ APROBADAS = [
     ("801AF0F4", "CardWindowOptions", 10, "opciones de los avisos de la tarjeta (docs/MENU-AJUSTES.md, fase 1)"),
     ("801B2080", "CardWindowCreate", 10, "ventana de los avisos de la tarjeta (docs/MENU-AJUSTES.md, fase 1)"),
     ("801B27A0", "CardWindowReady", 10, "si esa ventana ya se ha abierto (docs/MENU-AJUSTES.md, fase 1)"),
+    ("800FF618", "OptionStep", 10, "menú de OPTION, sustituido por el nuestro (docs/MENU-AJUSTES.md, fase 2)"),
 ]
 
 FILA = re.compile(r"^\|\s*(\d+)\s*\|\s*`([^`]+)`\s*\|\s*([0-9A-F]{8})\s*\|\s*(C|1|N|X)\s*\|")

@@ -1,6 +1,7 @@
-// Menú de ajustes dentro del juego (docs/MENU-AJUSTES.md, fase 2). Todo desde el hilo principal.
+// Menú de ajustes (docs/MENU-AJUSTES.md, «El menú dentro de la tele»). Todo desde el hilo principal.
 #pragma once
 
+#include "option_ui.hpp"
 #include "settings.hpp"
 
 #include <chrono>
@@ -28,6 +29,7 @@ public:
     bool toggle = false;  // Select, al soltarlo y sin haber pulsado otro botón mientras tanto
     bool accept = false, back = false;
     int dx = 0, dy = 0;  // un paso; se repite si se mantiene
+    int channel = 0;     // L, anterior; R o Z (R1), siguiente
   };
   // Una lectura del mando. Las acciones, salvo `toggle`, solo salen con el menú abierto.
   Actions update(const Pad& pad, bool open, Clock::time_point now);
@@ -50,7 +52,7 @@ private:
 
 class Menu {
 public:
-  bool open = false;
+  using Clock = std::chrono::steady_clock;
 
   // Valores que se están usando. 0 en los dos primeros es automático.
   struct Values {
@@ -58,6 +60,8 @@ public:
     bool fullscreen = false, osd = false;
     bool hd = false, hd_pbrify = false;
   };
+  Values defaults;     // para restaurar
+  GameOptions game;    // los que guarda el juego. Lo rellena el programa en cada vuelta
   // Cómo están las texturas HD. Lo rellena el programa en cada vuelta.
   struct Textures {
     enum class Problem { None, NoGpu, NoSpace, Failed };
@@ -77,24 +81,46 @@ public:
   std::function<void()> quit;
   // Se llama con cada cambio: la sección, la clave y el valor de ajustes.ini.
   std::function<void(const Values&, const char* section, const char* key, const std::string& value)> changed;
+  // Solo en la tele: los ajustes del juego, sus créditos, los sonidos y volver al cuarto.
+  std::function<void(const GameOptions&)> game_changed;
+  std::function<void()> game_reset, credits, left;
+  std::function<void(OptionUi::Sound)> sound;
 
-  // Antes de aurora_initialize: idioma del sistema.
-  void detect_language();
-  // Desde el aviso de aurora que carga las fuentes de ImGui.
-  void load_font();
+  // Encender. En la tele del cuarto, con el juego en marcha detrás; fuera, en su propio marco y con el juego parado.
+  void show(bool in_tv);
+  void hide();  // sin apagado: para las pruebas
+  bool open() const { return state_ != State::Closed; }
+  bool in_tv() const { return in_tv_; }
+  // Lo que no se puede hacer con el juego en marcha.
+  bool needs_pause() const { return open() && (!in_tv_ || quitting_ || textures.running); }
+
+  // Desde el aviso de aurora que carga las fuentes de ImGui. `title`: la de los rótulos.
+  void load_font(ImFont* title);
+  // Una vez por vuelta, con el mando.
   void act(const MenuInput::Actions& actions, Values& values);
   // Dibuja con ImGui: entre aurora_begin_frame y aurora_end_frame. `auto_text`, la ampliación automática actual.
   void draw(const Values& values, uint32_t auto_text) const;
 
 private:
-  std::vector<int> items() const;  // las filas que se ven
-  const char* tr(const char* es, const char* en) const { return spanish_ ? es : en; }
+  enum class State { Closed, Opening, Open, Closing };
+  std::vector<int> channels() const;  // los que se ven
+  std::vector<int> items() const;     // las filas del canal
+  bool confirms(int item) const;      // pide A dos veces
   std::string value_text(int item, const Values& values, uint32_t auto_text) const;
+  std::string help_text(int item, const Values& values) const;
+  void restore_picture(Values& values);
+  void play(OptionUi::Sound s) const {
+    if (in_tv_ && sound)
+      sound(s);
+  }
+  void close();
 
-  int row_ = 0;
-  bool confirm_quit_ = false, quitting_ = false;
-  bool spanish_ = false;
-  ImFont* font_ = nullptr;
+  State state_ = State::Closed;
+  bool in_tv_ = false;
+  Clock::time_point since_{}, snow_until_{};
+  int channel_ = 0, row_ = 0;
+  bool confirm_ = false, quitting_ = false, to_credits_ = false, from_credits_ = false;
+  ImFont *font_ = nullptr, *title_ = nullptr;
 };
 
 }  // namespace gatcha

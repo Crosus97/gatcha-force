@@ -11,6 +11,7 @@
 #include "audio_out.hpp"
 #include "ax/mixer.hpp"
 #include "card_ui.hpp"
+#include "option_ui.hpp"
 #include "core/cpu.h"
 #include "gxbridge.hpp"
 #include "memory_card.hpp"
@@ -206,6 +207,7 @@ public:
   void sync_card();   // lleva los cambios a la carpeta y los apunta en el registro
   // Icono y ventanas de la tarjeta (sdk/cardui.cpp).
   CardUi card_ui;
+  OptionUi option_ui;
   void watch_card_ui();  // una vez por fotograma, desde PADRead
   void reopen_card();
 

@@ -27,6 +27,7 @@ public:
 
   // ---- Hilo principal ----
   void load_font();  // desde el aviso de aurora que carga las fuentes de ImGui
+  ImFont* font() const { return font_; }
   // Entre aurora_begin_frame y aurora_end_frame.
   void draw();
 

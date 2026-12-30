@@ -2,6 +2,7 @@
 # Generado por tools/sdkmap/hooks.py desde docs/SDK-GG4E08.md: solo estado C,
 # más las sustituciones aprobadas en 17.2. No editar a mano.
 # DIRECCIÓN NOMBRE PASO
+800FF618 OptionStep 10  # menú de OPTION, sustituido por el nuestro (docs/MENU-AJUSTES.md, fase 2)
 801AF0F4 CardWindowOptions 10  # opciones de los avisos de la tarjeta (docs/MENU-AJUSTES.md, fase 1)
 801B2080 CardWindowCreate 10  # ventana de los avisos de la tarjeta (docs/MENU-AJUSTES.md, fase 1)
 801B27A0 CardWindowReady 10  # si esa ventana ya se ha abierto (docs/MENU-AJUSTES.md, fase 1)
