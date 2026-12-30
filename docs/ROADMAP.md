@@ -48,18 +48,28 @@ runtime nativo (17.30).
 - [ ] que un ajuste cambiado en la ficha de RecompLauncher se aplica en el juego, y que la casilla «Make HD textures» funciona (0.1.3);
 - [ ] que no hay bajadas en un combate tan cargado como el de la 0.1.0 (17-20 ms por fotograma). `registros/` lo dice.
 
-**0.2.0 (beta): preparada el 30-12-2026, sin publicar.** Todo está en `runtime/m0`; el detalle, en `docs/RUNTIME-NATIVO.md`, 17.39. Lleva vibración,
-«Salir del juego» en el menú, el vídeo del opening sin líneas (#22), RVZ y GCZ (#16), mensajes de `--prepare` en inglés o español y el
-manifiesto al día (glibc 2.39, `folders.logs`, Vulkan 1.1 y CRC32 de Redump). README en inglés (`README.md`) y en español (`README.es.md`), y
-notas en `packaging/notas/0.2.0.md`. Actualizar desde la 0.1.3 no recompila el juego. Para publicarla falta:
-- [ ] vibración con un mando de verdad, en el PC;
-- [ ] la prueba corta del usuario en la Deck (`docs/PRUEBA-STEAMDECK.md`);
-- [ ] su permiso para integrar en `main` y publicar el tag `v0.2.0` y la release;
-- [ ] decidir el #5: «Salir» está hecho, pero reasignar botones, que también es del #5, no.
+**0.2.0 (beta): lista en la rama `release/0.2.0` (commit `0dff505`) y sin publicar** (30-12-2026). La rama es exactamente lo que se publica: lo que
+se haga después en otras ramas no entra en la beta. Lleva vibración, «Salir del juego» en el menú, el vídeo del opening sin líneas, RVZ y GCZ,
+mensajes de `--prepare` en inglés o español, el manifiesto al día y el README en dos idiomas. Detalle en `docs/RUNTIME-NATIVO.md`, 17.39.
+El fichero ya está montado en el clon de WSL, `dist/GatchaForce-0.2.0-Linux-x64.tar.xz` (no está en git), SHA-256
+`7d73f496b90fad98d3b6a97b4ef32f80393aaf3d4873830840422f359e5eed3f`. Si una prueba obliga a cambiar código, se arregla en `release/0.2.0`, se
+vuelve a montar y se lleva también a `runtime/m0`.
 
-**Catálogo de RecompLauncher: se enviará con la 0.2.0, no antes** (decidido por el usuario el 30-12-2026). El envío y el informe de VirusTotal los
-hace el usuario desde su cuenta. Los textos y las capturas que hacen falta están en `docs/FICHA-RECOMPLAUNCHER.md`. Falta el icono propio. Para
-más adelante, de sus Recomp Standards: AppImage compilada en un sistema más antiguo y release montada en CI.
+Pendiente, antes de publicar (lo hace el usuario):
+- [ ] vibración con un mando real en el PC: OPTION → RUMBLE → 1P en ON;
+- [ ] la prueba corta de `docs/PRUEBA-STEAMDECK.md` en la Deck.
+
+Al publicar, con su permiso:
+- [ ] integrar `release/0.2.0` en `main`;
+- [ ] tag `v0.2.0` y release con `packaging/notas/0.2.0.md` y ese fichero;
+- [ ] cerrar #16, #22 y #5, y abrir una issue nueva para reasignar botones, que era parte del #5 y no está hecho.
+
+Después, para el catálogo de RecompLauncher (decidido el 30-12-2026: con la 0.2.0, no antes):
+- [ ] icono propio y capturas del juego en marcha (nunca en el repo);
+- [ ] VirusTotal del mismo fichero publicado;
+- [ ] envío de la ficha (`docs/FICHA-RECOMPLAUNCHER.md`), desde la cuenta del usuario.
+
+Más adelante, de sus Recomp Standards: AppImage compilada en un sistema más antiguo y release montada en CI.
 
 **Después de la 0.2.0:** rediseño del menú de ajustes (#2).
 
