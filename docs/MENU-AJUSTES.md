@@ -20,7 +20,9 @@ El issue se escribió para ModernGekko; este plan es para el runtime nativo.
 | Texturas HD | **No**, Sí. Si no están generadas, ofrece «Generar texturas HD» |
 | Modelo de las texturas HD | **Mezcla** (Real-CUGAN y PBRify), Solo PBRify. Cambiarlo obliga a generarlas otra vez |
 
-Más adelante, cada uno con su issue: formato de imagen (#1), vibración (17.30), mandos e iconos (#5) y guardado moderno
+**Salir del juego** (hecho el 30-12-2026): última fila, con confirmación (`docs/RUNTIME-NATIVO.md`, 17.39).
+
+Más adelante, cada uno con su issue: formato de imagen (#1), mandos e iconos (#5) y guardado moderno
 (#4). El menú no enseña un ajuste hasta que funciona.
 
 Fuera, y por qué:

@@ -20,7 +20,7 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
 - [ ] M2: mandos y tarjeta de memoria.
   - [x] Mando en la Deck, teclado y tarjeta en la ranura A, con un `.gci` por partida.
   - [x] Importar partidas de Dolphin ([#15](https://github.com/Crosus97/gatcha-force/issues/15)). Sin probar: devolverlas a Dolphin.
-  - [ ] Vibración. Mando físico en el PC, sin probar. Más de un mando.
+  - [ ] Vibración: hecha (17.39), probada solo con un mando virtual. Mando físico en el PC y más de un mando, sin probar.
 - [ ] M3: el juego entero. Se juegan combates a 60 FPS en la Deck; sin probar una historia completa.
 - [x] M4: release para Linux y la Deck, desde la 0.1.0 (27-12-2026).
 - [ ] Versión para Windows ([#19](https://github.com/Crosus97/gatcha-force/issues/19)). El runtime compila y funciona; falta la
@@ -36,7 +36,7 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 `packaging/notas/0.1.2.md`): menú de ajustes dentro del juego y en RecompLauncher (#2) y textos nítidos (#3). El usuario ha
 jugado y guardado en la Deck con la versión de prueba.
 
-**Última release: 0.1.3 (alfa), publicada el 28-12-2026** (tag `v0.1.3`; notas en `packaging/notas/0.1.3.md`): texturas HD (menú, casilla y ajustes de RecompLauncher) y efectos de
+**Última release publicada: 0.1.3 (alfa), publicada el 28-12-2026** (tag `v0.1.3`; notas en `packaging/notas/0.1.3.md`): texturas HD (menú, casilla y ajustes de RecompLauncher) y efectos de
 sonido que ya no cierran el juego. `disc.cpp` no se toca sin querer: va en `gatcha-dol`, y si su ejecutable cambia, actualizar recompila el
 juego. Para comprobarlo, el `--prepare` de la versión anterior sobre los datos de la nueva tiene que decir `Already built`.
 
@@ -48,16 +48,20 @@ runtime nativo (17.30).
 - [ ] que un ajuste cambiado en la ficha de RecompLauncher se aplica en el juego, y que la casilla «Make HD textures» funciona (0.1.3);
 - [ ] que no hay bajadas en un combate tan cargado como el de la 0.1.0 (17-20 ms por fotograma). `registros/` lo dice.
 
-**Catálogo de RecompLauncher: se enviará con la 0.2.0 (beta), no antes** (decidido por el usuario el 30-12-2026). El envío y el informe de
-VirusTotal los hace el usuario desde su cuenta. Hecho el 30-12-2026 y ya en `main`: «How to play / Cómo jugar» y avisos en el README, y
-plantilla de issue para fallos (`.github/ISSUE_TEMPLATE/fallo.yml`). `saves` está bien declarado, comprobado en el código; sin probar una
-copia y restauración desde el launcher. Falta, según sus Recomp Standards (`docs/DEVELOPERS.md` de RecompLauncher):
-- [ ] `recomplauncher.json`: `glibc` a 2.39 (`objdump -T` y `readelf -V` de `gatcha-runtime`, `gatcha-dol` y `gatcha-texturas` de la 0.1.3; dice
-      2.38), `folders.logs`, `graphics.vulkan` y el CRC32 de Redump en `dumps`;
-- [ ] mensajes de `--prepare` en inglés cuando el sistema no esté en español;
-- [ ] RVZ y GCZ (#16), AppImage compilada en un sistema más antiguo, y release montada en CI;
-- [ ] para la ficha: icono propio (obligatorio), de 1 a 4 capturas del juego en marcha (nunca en el repo), textos al día con la 0.2.0, y
-      VirusTotal del mismo fichero que se publique. El formulario pregunta si se usó IA: sí.
+**0.2.0 (beta): preparada el 30-12-2026, sin publicar.** Todo está en `runtime/m0`; el detalle, en `docs/RUNTIME-NATIVO.md`, 17.39. Lleva vibración,
+«Salir del juego» en el menú, el vídeo del opening sin líneas (#22), RVZ y GCZ (#16), mensajes de `--prepare` en inglés o español y el
+manifiesto al día (glibc 2.39, `folders.logs`, Vulkan 1.1 y CRC32 de Redump). README en inglés (`README.md`) y en español (`README.es.md`), y
+notas en `packaging/notas/0.2.0.md`. Actualizar desde la 0.1.3 no recompila el juego. Para publicarla falta:
+- [ ] vibración con un mando de verdad, en el PC;
+- [ ] la prueba corta del usuario en la Deck (`docs/PRUEBA-STEAMDECK.md`);
+- [ ] su permiso para integrar en `main` y publicar el tag `v0.2.0` y la release;
+- [ ] decidir el #5: «Salir» está hecho, pero reasignar botones, que también es del #5, no.
+
+**Catálogo de RecompLauncher: se enviará con la 0.2.0, no antes** (decidido por el usuario el 30-12-2026). El envío y el informe de VirusTotal los
+hace el usuario desde su cuenta. Los textos y las capturas que hacen falta están en `docs/FICHA-RECOMPLAUNCHER.md`. Falta el icono propio. Para
+más adelante, de sus Recomp Standards: AppImage compilada en un sistema más antiguo y release montada en CI.
+
+**Después de la 0.2.0:** rediseño del menú de ajustes (#2).
 
 **Hecho el 27-12-2026:**
 
@@ -76,9 +80,7 @@ copia y restauración desde el launcher. Falta, según sus Recomp Standards (`do
 - [x] Teclado en el puerto 1 (17.27), probado en Windows.
 - [x] OSD con F1 y registro por segundo en `registros/` (17.28). Select + R1, probado en la Deck con la 0.1.2.
 - [ ] Mando físico en el PC: sin probar.
-- [ ] Vibración: sin empezar el código. `PADControlMotor` (80213B48) solo tiene la prueba de orden. Falta la traza en
-      ModernGekko (`tools/trazasdk`), que ya está compilado en el portátil, con el módulo y el disco extraído. Después:
-      sustituirla y llamar a `PADControlMotor` de aurora desde el hilo principal. `PADRead` nativa devuelve 0 (sin motor).
+- [ ] Vibración: hecha el 30-12-2026 (17.39). Falta sentirla en un mando de verdad.
 - [x] Informe de fallos en `fallos/` (17.30), probado en Windows (parada) y en Linux (caída).
 - [ ] Build de pruebas: sin empezar.
 
@@ -87,7 +89,7 @@ copia y restauración desde el launcher. Falta, según sus Recomp Standards (`do
    (`docs/ANALISIS.md`, «Fuente moderna»). Tipografía elegida: Lilita One; será una opción del menú (#2).
 2. **Menú de ajustes (#2)** (`docs/MENU-AJUSTES.md`): fases 1 y 2 publicadas en la 0.1.2 (17.36 y 17.37). Sigue la fase 3,
    la fuente moderna.
-3. 16:9 (planteamiento en el #1), vibración (17.30) y build de pruebas.
+3. 16:9 (planteamiento en el #1) y build de pruebas.
 
 **Bloque pedido por el usuario el 28-12-2026: investigar y proponer, sin implementar.** Va antes que la fase 3 del menú. Todo se genera
 desde la ISO del jugador: ni packs de texturas, ni modelos, ni traducciones de terceros. Resultados del 28-12-2026 en
@@ -123,7 +125,7 @@ El encargo:
    tiene tildes y ñ.
 
 **Pendiente, sin orden:** los picos fijos de la demo (lecturas 4161, 4374 y 5313), las paradas que quedan la primera vez que
-sale cada shader (#12; en la sesión de la 0.1.1, la peor de 0,28 s) y las líneas del entrelazado en el opening (#22).
+sale cada shader (#12; en la sesión de la 0.1.1, la peor de 0,28 s).
 
 **Normas de trabajo acordadas:**
 - Lo que rompe el dibujo en general se arregla al momento; los fallos visuales sueltos, a una issue.
@@ -181,9 +183,9 @@ Todas se construyen solo a partir de la ISO del jugador (regla de `CLAUDE.md`).
 - [ ] Opciones gráficas ([#13](https://github.com/Crosus97/gatcha-force/issues/13)): resolución interna hecha; faltan MSAA,
       anisotrópico y filtros.
 - [ ] Saltar logos y vídeos, cargas más rápidas ([#14](https://github.com/Crosus97/gatcha-force/issues/14)).
-- [ ] Aceptar RVZ y GCZ ([#16](https://github.com/Crosus97/gatcha-force/issues/16)).
+- [x] Aceptar RVZ y GCZ ([#16](https://github.com/Crosus97/gatcha-force/issues/16)).
 - [ ] Logros con Recomp Achievements ([#18](https://github.com/Crosus97/gatcha-force/issues/18)).
-- [ ] Líneas del entrelazado en el opening ([#22](https://github.com/Crosus97/gatcha-force/issues/22)).
+- [x] Líneas del entrelazado en el opening ([#22](https://github.com/Crosus97/gatcha-force/issues/22)).
 - [ ] Completar jugando la tabla de controles de `docs/ANALISIS.md`: Y, Z, L, R, stick C y el combate.
 
 ## Pendiente de decidir
