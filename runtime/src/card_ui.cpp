@@ -40,7 +40,6 @@ Text describe(int message, uint32_t slot, const std::string& folder) {
     if (slot == 1)
       return {"Slot B is empty", {"Gatcha Force only has a memory card in Slot A."}};
     return {"No memory card", {"The game was started without one: nothing will be saved."}};
-  case 10: return {"No save yet", {"There is no Gotcha Force save on the memory card."}};
   case 11: return {"This is not a memory card", {}};
   case 12: return {"No room for the save", {"There are too many saves in the folder.", "Move some of them somewhere else and try again."}};
   case 19: return {"Couldn't delete the save", {}};

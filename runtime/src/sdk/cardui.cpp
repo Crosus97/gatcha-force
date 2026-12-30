@@ -21,6 +21,7 @@ constexpr bool quiet(int message) {
   return (message >= 0 && message <= 5) || message == 7 || message == 14 || message == 15 || message == 17 || message == 18;
 }
 constexpr int kSaved = 7, kSaveFailed = 8;
+constexpr int kNoSave = 10;  // la tarjeta no tiene partida: no es un error, y se sigue sin preguntar
 constexpr uint8_t kManageCard = 31;  // lleva al menú de la consola, que aquí no existe
 constexpr uint8_t kReplaceCard = 30, kInsertCard = 41, kRetry = 42;
 constexpr int kDeafFrames = 15;  // lo que tarda una ventana en admitir botones, para no cerrarla sin leerla
@@ -59,7 +60,7 @@ void CardWindowCreate(Guest& g) {
   }
   idle_frames = 0;
   frames_open = 0;
-  if (quiet(message)) {
+  if (quiet(message) || message == kNoSave) {
     g.card_ui.close();
     g.card_ui.busy(true);
     return;
@@ -89,6 +90,10 @@ void CardWindowReady(Guest& g) {
 // 801AF0F4(S, opción, x, y, tabla, colores): la misma lógica, sin dibujar. Tabla en 8038096C, 8 bytes por entrada.
 void CardWindowOptions(Guest& g) {
   auto& c = g.cpu();
+  if (int8_t(g.read8(kState + kMessage)) == kNoSave) {
+    c.gpr[3] = 0x80;  // opción 0, seguir sin cargar (801AFFF0-801B0020)
+    return;
+  }
   const uint32_t table = 0x8038096Cu + c.gpr[7] * 8;
   int option = int32_t(c.gpr[4]);
   const uint8_t flags = g.read8(table), on_cancel = g.read8(table + 2);

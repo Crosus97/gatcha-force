@@ -74,13 +74,18 @@ Más adelante, de sus Recomp Standards: AppImage compilada en un sistema más an
 **En curso, para después de la 0.2.0: rediseño del menú de ajustes (#2), en la rama `feat/menu-tv`** (sale de `runtime/m0`; commits y push ahí, sin
 preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU-AJUSTES.md`, «Rediseño: el menú dentro de la tele».
 - [x] Viabilidad (capa sobre la pantalla, no textura) y maqueta, aprobadas por el usuario el 30-12-2026. Maqueta: `build/maqueta-menu/`, fuera de git.
-- [x] Fase 1, las ventanas de la tarjeta (30-12-2026): solo un icono, y ventana si algo va mal. Probada en Windows a 1280x800; falta un mando físico y la
-      Deck. Por decidir: el aviso «No save yet» con la tarjeta vacía.
+- [x] Fase 1, las ventanas de la tarjeta (30-12-2026): solo un icono, y ventana si algo va mal. La tarjeta vacía no avisa. Probada en Windows a 1280x800 y
+      en la Deck, en curso (`~/gatcha-force-dev/menu-tv`, un lanzador por caso).
+- [ ] Sin probar de la fase 1:
+  - [ ] mando físico: elegir opciones en los avisos de partida dañada y de «no se ha podido guardar»;
+  - [ ] los sonidos de esas ventanas, de oído;
+  - [ ] guardar desde la historia;
+  - [ ] TRADE y la ranura B.
 - [ ] **Lo siguiente: fase 2, el menú en la tele.**
 - [ ] Menú en la tele, sonido, imagen, controles, extras y recuadro en combate.
 
-Para compilar en Windows, el clon `C:\dev\gatcha-force` ya está en `feat/menu-tv`; los commits se le llevan desde el clon de WSL. La Deck no está disponible; se
-prueba en el portátil a 1280x800. No se borra `dist/`.
+Para compilar en Windows, el clon `C:\dev\gatcha-force` ya está en `feat/menu-tv`; los commits se le llevan desde el clon de WSL. En el
+portátil se prueba a 1280x800. No se borra `dist/`.
 
 **Hecho el 27-12-2026:**
 

@@ -156,8 +156,8 @@ el arranque pasaba por los mensajes 0, 2 y 5, y guardar por 0, 3 y 7, con +4 a 2
 | Fondo oscuro | 800449E8 lo pone y 80044AF0 lo quita |
 
 **Mensajes** (`afs_data.afs`, entrada 2851, primera pieza; se saca con `tools/afs.py ISO extrae CARPETA 2851`, en una carpeta fuera del repo):
-- Se quitan: 0 comprobando, 1 y 2 cargando, 3 guardando, 4 y 5 cargado, 7 guardado, 14 y 15 formateando y formateado, 17 y 18 borrando y borrado.
-- Se quedan, en nuestra ventana: 6 no se ha podido cargar, 8 no se ha podido guardar, 9 y 13 sin tarjeta, 10 no hay partida, 11 no es una tarjeta, 12 sin
+- Se quitan: 0 comprobando, 1 y 2 cargando, 3 guardando, 4 y 5 cargado, 7 guardado, 14 y 15 formateando y formateado, 17 y 18 borrando y borrado, y 10 no hay partida.
+- Se quedan, en nuestra ventana: 6 no se ha podido cargar, 8 no se ha podido guardar, 9 y 13 sin tarjeta, 11 no es una tarjeta, 12 sin
   espacio, 19 no se ha podido borrar, 20 partida dañada, 21 y 22 tarjeta sin formato, 23 y 24 tarjeta inservible, 25 partida cambiada, 26 no es la
   tarjeta original.
 - Opciones: 27 a 42. El 43, el 44 y el 45 son del escaneo progresivo y no se tocan.
@@ -171,7 +171,9 @@ el arranque pasaba por los mensajes 0, 2 y 5, y guardar por 0, 3 y 7, con +4 a 2
    cierre un error sin verlo, y la opción elegida parpadea 10 fotogramas en vez de 60. No ofrece «MANAGE MEMORY CARD», que lleva al menú de la consola
    (8002A84C).
 5. El icono es la tarjeta de la maqueta, abajo a la derecha de la imagen y por encima de «Preparando gráficos». Se ve al menos un segundo.
-6. Los avisos llevan texto nuestro, en inglés, con Lilita One. «REPLACE», «INSERT» y «RETRY» se llaman «Try again».
+6. Tarjeta sin partida (10): no es un error, y no se avisa (decidido por el usuario el 30-12-2026). Solo sale de 801AFF14; 801AF0F4 devuelve
+   directamente la opción 0, seguir sin cargar, y el juego pone el resultado -1 como si se hubiera elegido.
+7. Los avisos llevan texto nuestro, en inglés, con Lilita One. «REPLACE», «INSERT» y «RETRY» se llaman «Try again».
 
 **Errores que antes no se veían:**
 - **No se puede escribir la partida.** El juego escribe en la tarjeta en memoria y daba el guardado por bueno aunque fallara el fichero. Ahora, antes del
@@ -186,7 +188,7 @@ el arranque pasaba por los mensajes 0, 2 y 5, y guardar por 0, 3 y 7, con +4 a 2
 | Arranque | De 5 segundos y medio a 38 fotogramas de comprobar y cargar; solo el icono |
 | Guardar y cargar desde OPTION y EDIT FORCE | Solo el icono. La partida se carga en el ejecutable nuevo y en el anterior |
 | Partida dañada | Aviso; «Delete» la aparta en `borradas/` y el juego sigue. Con un mando virtual de SDL |
-| Tarjeta vacía | Arranca sin avisos. Al entrar en OPTION sale «No save yet» (10); se sigue y guarda |
+| Tarjeta vacía | Sin avisos al arrancar ni al entrar en OPTION y EDIT FORCE. Al salir se guarda la primera partida |
 | No se puede escribir la partida | Aviso con la carpeta. Quitado el obstáculo, «Try again» guarda |
 | Carpeta que no se puede usar, y `--sin-tarjeta` | Aviso 13 |
 | Pregunta del escaneo progresivo | Sale igual que antes. Solo se ve forzando `VIGetDTVStatus` a 1: en el port no aparece |
@@ -197,5 +199,3 @@ el arranque pasaba por los mensajes 0, 2 y 5, y guardar por 0, 3 y 7, con +4 a 2
 
 **Sin probar:** un mando físico, la Deck, y los avisos de TRADE y de la ranura B. El formateo (14 y 15) conserva su espera de 4 segundos al terminar, pero no
 debería salir: la tarjeta siempre está formateada.
-
-**Por decidir:** si «No save yet» debe salir al entrar en OPTION o EDIT FORCE con la tarjeta vacía. No es un error, y «Try again» no sirve de nada ahí.
