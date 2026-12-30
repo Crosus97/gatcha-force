@@ -177,6 +177,7 @@ void PADRead(Guest& g) {
   auto& c = g.cpu();
   const uint32_t status = c.gpr[3];
   const Guest::Pads pads = g.next_pads();
+  g.apply_options();
   uint32_t enabled = 0;
   g.pads_connected = 0;
   for (uint32_t i = 0; i < 4; ++i) {

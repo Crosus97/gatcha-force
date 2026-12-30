@@ -8,6 +8,7 @@ constexpr uint16_t kLeft = 0x0001, kRight = 0x0002, kDown = 0x0004, kUp = 0x0008
                    kL = 0x0040, kA = 0x0100, kB = 0x0200,
                    kStart = 0x1000;
 constexpr auto kFirstRepeat = std::chrono::milliseconds(400), kNextRepeat = std::chrono::milliseconds(120);
+constexpr auto kStall = std::chrono::milliseconds(100);
 constexpr int kStickOn = 64, kStickOff = 40;  // de 127; dos umbrales para que no baile en el límite
 
 // -1, 0 o 1. `last` es lo que daba antes.
@@ -43,6 +44,9 @@ MenuInput::Actions MenuInput::update(const Pad& pad, bool open, Clock::time_poin
   dy_ = dy;
   if (moved)
     repeat_ = now + kFirstRepeat;
+  else if (now - seen_ > kStall)  // la ventana se ha quedado parada: ese tiempo no cuenta como botón mantenido
+    repeat_ += now - seen_;
+  seen_ = now;
   if (!open)
     return out;
   if (moved || now >= repeat_) {

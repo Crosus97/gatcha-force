@@ -209,6 +209,7 @@ public:
   CardUi card_ui;
   OptionUi option_ui;
   void watch_card_ui();  // una vez por fotograma, desde PADRead
+  void apply_options();  // igual (sdk/option.cpp)
   void reopen_card();
 
   // --traza-tarjeta: una línea cada vez que cambia el estado de las ventanas de la tarjeta (cardui.cpp).

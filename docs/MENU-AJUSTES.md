@@ -132,13 +132,49 @@ extras, combate y repaso, 20-30.
 1. **Hecho.** Ventanas de la tarjeta: siempre hay tarjeta, así que fuera «No Memory Card found», también en el arranque; cargar y guardar, con el icono del juego. Los errores
    de verdad (no se puede escribir, partida dañada) se siguen enseñando.
 2. **Hecho.** Menú en la tele: capa, encendido y apagado, canales, ayuda, y OPTION sustituido.
-3. Sonido: volumen de 0 a 100 de música, efectos y voces.
+3. **Hecho.** Sonido: volumen de 0 a 100 de música, efectos y voces.
 4. Imagen: sincronía vertical, contador de FPS y efectos nuevos (esperar o no).
 5. Controles: dos asignaciones por acción, mando y teclado o ratón, y vibración.
 6. Extras: créditos, restaurar todo y salir.
 7. Recuadro en combate y repaso a 1280x800.
 
-**Sin averiguar:** qué hace cada botón en combate (`docs/ANALISIS.md`, «Controles del juego») y si VOICE baja solo las voces.
+**Sin averiguar:** qué hace cada botón en combate (`docs/ANALISIS.md`, «Controles del juego»).
+
+### Fase 3: sonido de 0 a 100 (hecha el 31-12-2026)
+
+**Cómo.** El juego multiplica el volumen por un factor que saca de una tabla con el nivel de la partida, de 0 a 4: 0,6, 0,7, 0,8, 0,9 y 1. Las tablas están en la RAM,
+así que se cambian los cinco valores por el nuestro, sin ganchos nuevos ni volver a preparar el juego (`runtime/src/sdk/option.cpp`):
+
+| Tabla | De qué | Quién la mira |
+|---|---|---|
+| 80319FFC, dos de 5 | Voces, canales 0 y 1 | 800E99C8, 800E9B60, 800E9C78 y 800E9F60 |
+| 8031A024 | Música, canal 2, y el vídeo del opening | Las mismas, y 801B737C |
+| 8031B430 | Efectos | 800EFB3C, 800EFC04 y 800EFCB8, al empezar cada sonido |
+
+- Lo que ya suena por un canal (803CD218, 68 bytes cada uno) cambia al momento: su volumen (+12), sus dos topes (+16 y +20) y su fundido (+28) se
+  multiplican por la misma proporción, y 800E95A4 lo aplica. Un efecto que ya ha empezado, y el vídeo del opening, no cambian hasta el siguiente.
+- El porcentaje es de amplitud: 60 suena como el nivel más bajo del original y 100, como el más alto. A 0, silencio.
+- Se guardan en `ajustes.ini`: `[Sonido] salida` (`estereo` o `mono`), `musica`, `efectos` y `voces` (de 0 a 100), y `[Controles] vibracion1` a `vibracion4`
+  (`si` o `no`). Mandan sobre la partida, y se comprueban una vez por fotograma por si se carga otra. Lo que no está en el fichero sale de la partida.
+- Por eso Sound y Controls ya salen fuera de OPTION, también en combate. Con el juego parado, el cambio se oye al volver.
+
+**Medido** (Windows, `--volcado-audio`, misma semilla y mismo guion; amplitud media de cada 2 s):
+
+| Prueba | Resultado |
+|---|---|
+| Música a 100 frente al original al máximo, en el menú principal | De 0,99 a 1,01 veces |
+| Música a 50 frente a 100 | De 0,50 a 0,51 veces |
+| Música a 0 | Ni una muestra distinta de cero |
+| Mono | Los dos canales, idénticos |
+| Combate con la música a 0: solo efectos, solo voces, y todo a 0 | Cada uno suena sin el otro; todo a 0, silencio. VOICE baja solo las voces |
+| En combate, música de 100 a 75 desde el menú | Lo que sonaba baja a 0,77 veces |
+| En OPTION, música de 0 a 100 manteniendo la cruceta | Vuelve entera |
+| En combate, encender la vibración | El mando virtual recibe los golpes siguientes |
+| Restaurar todo | Todo a como venía, también en `ajustes.ini` |
+
+También se ha corregido un salto doble en el menú: si la ventana se quedaba parada con la cruceta pulsada, ese tiempo contaba como mantenerla.
+
+**Sin probar:** de oído; con un mando de verdad.
 
 ### Fase 2: el menú en la tele (hecha el 30-12-2026)
 
@@ -154,8 +190,8 @@ recompilar el módulo. El juego sigue llevando la cámara a la tele, y cargando 
 
 **El menú** (`runtime/src/menu.cpp`, hilo principal; `option_ui.hpp`, lo que se pasan los dos hilos):
 - En OPTION, el juego sigue en marcha detrás: suenan la música y los efectos de sus menús. Solo se para para generar texturas o salir.
-- En cualquier otro sitio se abre con Select, Esc o F2, como antes, con el juego parado. Es el mismo dibujo, algo más pequeño y con un marco de tele. Ahí solo
-  hay Picture y Extras, con salir: los ajustes que guarda el juego se guardan al salir de OPTION.
+- En cualquier otro sitio se abre con Select, Esc o F2, como antes, con el juego parado. Es el mismo dibujo, algo más pequeño y con un marco de tele. Desde la
+  fase 3 tiene los mismos cuatro canales; en Extras, solo salir: los créditos y restaurarlo todo necesitan OPTION.
 - Canales con L1 y R1 (también L2 y R2), y Q y E en el teclado. L1 no es ningún botón del juego: solo lo ve el menú.
 - Encendido y apagado, 0,3 s; nieve al cambiar de canal, 0,2 s; líneas de barrido y viñeta.
 - Restaurar y salir piden A dos veces.
@@ -166,7 +202,7 @@ recompilar el módulo. El juego sigue llevando la cámara a la tele, y cargando 
 | Canal | Filas |
 |---|---|
 | Picture | Pantalla, resolución interna, datos de rendimiento, texturas HD, modelo, generar, nitidez de los textos, restaurar |
-| Sound | Estéreo o mono; música, efectos y voces con los 5 niveles del juego; restaurar |
+| Sound | Estéreo o mono; música, efectos y voces de 0 a 100; restaurar |
 | Controls | Vibración de cada jugador, restaurar |
 | Extras | Créditos del juego, restaurar todo, salir |
 

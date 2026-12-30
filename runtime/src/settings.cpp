@@ -1,6 +1,7 @@
 #include "settings.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -66,6 +67,15 @@ bool parse_yes_no(std::string_view text, bool& out) {
   return true;
 }
 
+bool parse_percent(std::string_view text, std::optional<uint8_t>& out) {
+  unsigned n = 0;
+  const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), n);
+  if (error != std::errc{} || end != text.data() + text.size() || n > unsigned(GameOptions::kMaxVolume))
+    return false;
+  out = uint8_t(n);
+  return true;
+}
+
 }  // namespace
 
 bool parse_scale(std::string_view text, uint32_t& out) {
@@ -113,6 +123,18 @@ Settings load_settings(const fs::path& file, std::vector<std::string>& notices) 
       uint32_t n = 0;
       if ((ok = parse_scale(line.value, n) && n != 1 && n != 3))
         s.hd_scale = n;
+    } else if (name == "Sonido/salida") {
+      if ((ok = line.value == "estereo" || line.value == "mono"))
+        s.game.mono = line.value == "mono";
+    } else if (name == "Sonido/musica") {
+      ok = parse_percent(line.value, s.game.volume[0]);
+    } else if (name == "Sonido/efectos") {
+      ok = parse_percent(line.value, s.game.volume[1]);
+    } else if (name == "Sonido/voces") {
+      ok = parse_percent(line.value, s.game.volume[2]);
+    } else if (name.starts_with("Controles/vibracion") && name.size() == 20 && name[19] >= '1' && name[19] <= '4') {
+      if ((ok = parse_yes_no(line.value, yes)))
+        s.game.rumble[size_t(name[19] - '1')] = yes;
     }
     if (!ok)
       notices.push_back(name + ": valor no válido, se ignora: " + std::string(line.value.substr(0, 40)));

@@ -33,7 +33,16 @@ static void test_menu_input() {
   constexpr uint16_t kZ = 0x0010, kA = 0x0100, kB = 0x0200, kDown = 0x0004;
   MenuInput in;
   MenuInput::Clock::time_point t{std::chrono::seconds(1)};
-  const auto step = [&](Pad p, bool open, int ms = 16) { return in.update(p, open, t += std::chrono::milliseconds(ms)); };
+  const auto once = [&](Pad p, bool open, int ms) { return in.update(p, open, t += std::chrono::milliseconds(ms)); };
+  // Pasa `ms` con el botón puesto, a vueltas de 16 ms como mucho. Devuelve la última.
+  const auto step = [&](Pad p, bool open, int ms = 16) {
+    for (; ms > 16; ms -= 16)
+      in.update(p, open, t += std::chrono::milliseconds(16));
+    return once(p, open, ms);
+  };
+  // La ventana se queda parada con el botón pulsado: no se repite.
+  CHECK(step({.button = kDown}, true).dy == 1 && once({.button = kDown}, true, 700).dy == 0);
+  step({}, true);
 
   // Select solo: al soltar, no al pulsar.
   CHECK(!step({.select = true}, false).toggle && !step({.select = true}, false).toggle);
@@ -136,6 +145,25 @@ int main(int argc, char** argv) {
   CHECK(s.text_upscale == 0 && s.resolution == 0 && s.fullscreen == Full::kAuto && !s.osd && notices.size() == 4);
   write(f, "[Pantalla]\nresolucion=\n");
   CHECK(load().resolution == 0 && notices.empty());
+
+  // Sonido y vibración: lo que falta es de la partida; lo elegido manda.
+  write(f, "[Sonido]\nsalida=mono\nmusica=0\nvoces=100\n[Controles]\nvibracion1=si\nvibracion4=no\n");
+  s = load();
+  CHECK(notices.empty() && s.game.mono == true && s.game.volume[0] == 0 && !s.game.volume[1] && s.game.volume[2] == 100);
+  CHECK(s.game.rumble[0] == true && !s.game.rumble[1] && s.game.rumble[3] == false);
+  {
+    const GameOptions saved{.mono = false, .volume = {60, 70, 80}, .rumble = 0b1010};
+    const GameOptions used = s.game.over(saved);
+    CHECK(used.mono && used.volume == (std::array<uint8_t, 3>{0, 70, 100}) && used.rumble == 0b0011);
+    GameChoices c;
+    c.choose(saved, saved);
+    CHECK(c.over({}) == GameOptions{} && GameChoices::all(used).over(saved) == used);
+    c.choose(saved, used);
+    CHECK(c.over(saved) == used && !c.volume[1] && !c.rumble[1]);
+  }
+  write(f, "[Sonido]\nsalida=si\nmusica=101\nefectos=-1\nvoces=5x\n[Controles]\nvibracion1=1\nvibracion5=si\n");
+  s = load();
+  CHECK(notices.size() == 5 && s.game.over({}) == GameOptions{});
 
   // Texturas HD.
   write(f, "[Texturas]\nhd=si\nmodelo=pbrify\nescala=4\n");

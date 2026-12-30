@@ -45,7 +45,7 @@ private:
   uint16_t last_ = 0;
   bool select_ = false, select_alone_ = false;
   int dx_ = 0, dy_ = 0;
-  Clock::time_point repeat_{};
+  Clock::time_point repeat_{}, seen_{};
   bool was_open_ = false, stick_held_ = false;
   uint16_t held_ = 0;
 };
@@ -61,7 +61,7 @@ public:
     bool hd = false, hd_pbrify = false;
   };
   Values defaults;     // para restaurar
-  GameOptions game;    // los que guarda el juego. Lo rellena el programa en cada vuelta
+  GameOptions game;    // sonido y vibración. Lo rellena el programa en cada vuelta
   // Cómo están las texturas HD. Lo rellena el programa en cada vuelta.
   struct Textures {
     enum class Problem { None, NoGpu, NoSpace, Failed };
@@ -81,8 +81,8 @@ public:
   std::function<void()> quit;
   // Se llama con cada cambio: la sección, la clave y el valor de ajustes.ini.
   std::function<void(const Values&, const char* section, const char* key, const std::string& value)> changed;
-  // Solo en la tele: los ajustes del juego, sus créditos, los sonidos y volver al cuarto.
   std::function<void(const GameOptions&)> game_changed;
+  // Solo en la tele: restaurarlo todo, los créditos, los sonidos y volver al cuarto.
   std::function<void()> game_reset, credits, left;
   std::function<void(OptionUi::Sound)> sound;
 
@@ -103,8 +103,7 @@ public:
 
 private:
   enum class State { Closed, Opening, Open, Closing };
-  std::vector<int> channels() const;  // los que se ven
-  std::vector<int> items() const;     // las filas del canal
+  std::vector<int> items() const;  // las filas del canal
   bool confirms(int item) const;      // pide A dos veces
   std::string value_text(int item, const Values& values, uint32_t auto_text) const;
   std::string help_text(int item, const Values& values) const;

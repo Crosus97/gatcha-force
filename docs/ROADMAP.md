@@ -93,8 +93,9 @@ preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU
 - [ ] Sin probar de la fase 2:
   - [ ] que no hay parones de medio segundo con la sesión de Windows abierta (salieron con ella bloqueada, también fuera del menú);
   - [ ] los sonidos del menú y los cambios de volumen, de oído;
-  - [ ] con un mando de verdad y en la Deck.
-- [ ] **Lo siguiente: sonido de 0 a 100.** Después, imagen, controles, extras y repaso del recuadro en combate.
+  - [ ] con un mando de verdad y en la Deck: preparado en `~/gatcha-force-dev/menu-tv/6-menu-tele.sh`, en Steam «GF prueba 6 - Menu en la tele».
+- [x] Fase 3, sonido de 0 a 100 (31-12-2026), y Sound y Controls también en combate. Medida en Windows. Falta oírla.
+- [ ] **Lo siguiente: imagen.** Después, controles, extras y repaso del recuadro en combate.
 
 Para compilar en Windows, el clon `C:\dev\gatcha-force` ya está en `feat/menu-tv`; los commits se le llevan desde el clon de WSL. En el
 portátil se prueba a 1280x800. No se borra `dist/`.

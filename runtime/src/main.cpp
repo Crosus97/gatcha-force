@@ -607,8 +607,7 @@ int main(int argc, char* argv[]) {
   bool quit = false;  // pedido en el menú; se sale con el juego ya parado
   menu.quit = [&] { quit = true; };
   menu.defaults.fullscreen = fullscreen_auto;
-  menu.game_changed = [](const gatcha::GameOptions& o) { guest.option_ui.change(o); };
-  menu.game_reset = [] { guest.option_ui.reset(); };
+  guest.option_ui.choose(settings.game);
   menu.credits = [] { guest.option_ui.credits(); };
   menu.left = [] { guest.option_ui.leave(); };
   menu.sound = [](gatcha::OptionUi::Sound s) { guest.option_ui.play(s); };
@@ -648,6 +647,27 @@ int main(int argc, char* argv[]) {
   const auto save = [&](const char* section, const char* key, const std::string& value) {
     if (std::string why; !settings_path.empty() && !gatcha::save_setting(settings_path, section, key, value, why))
       std::fprintf(stderr, "[ajustes] no se guardan: %s\n", why.c_str());
+  };
+  const auto save_game = [&](const gatcha::GameChoices& c) {  // solo lo elegido
+    if (c.mono)
+      save("Sonido", "salida", *c.mono ? "mono" : "estereo");
+    constexpr const char* kVolumes[] = {"musica", "efectos", "voces"};
+    for (size_t i = 0; i < c.volume.size(); ++i)
+      if (c.volume[i])
+        save("Sonido", kVolumes[i], std::to_string(*c.volume[i]));
+    for (size_t p = 0; p < c.rumble.size(); ++p)
+      if (c.rumble[p])
+        save("Controles", ("vibracion" + std::to_string(p + 1)).c_str(), *c.rumble[p] ? "si" : "no");
+  };
+  menu.game_changed = [&, save_game](const gatcha::GameOptions& o) {
+    gatcha::GameChoices changes;
+    changes.choose(menu.game, o);
+    guest.option_ui.change(o);
+    save_game(changes);
+  };
+  menu.game_reset = [save_game] {
+    guest.option_ui.reset();
+    save_game(gatcha::GameChoices::all({}));
   };
   menu.changed = [&](const gatcha::Menu::Values& v, const char* section, const char* key, const std::string& value) {
     std::printf("[menú] %s/%s = %s\n", section, key, value.c_str());

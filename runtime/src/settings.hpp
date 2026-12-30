@@ -1,6 +1,8 @@
 // Ajustes del jugador (docs/MENU-AJUSTES.md): un INI que también escribe RecompLauncher.
 #pragma once
 
+#include "option_ui.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <string>
@@ -18,6 +20,7 @@ struct Settings {
   bool hd_textures = false;    // texturas HD (docs/TEXTURAS-HD.md)
   bool hd_pbrify = false;      // modelo: solo PBRify; si no, la mezcla
   uint32_t hd_scale = 0;       // 2 o 4; 0: automática
+  GameChoices game;            // sonido y vibración; lo que falta, como lo tenga la partida
 };
 
 // auto (0) o un número de 1 a 4.

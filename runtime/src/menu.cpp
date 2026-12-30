@@ -27,6 +27,7 @@ constexpr const char* kNames[] = {
     "Game credits", "Reset everything", "Quit Gatcha Force"};
 static_assert(std::size(kNames) == kItems);
 constexpr float kFontPixels = 48;
+constexpr int kVolumeStep = 5;
 
 constexpr auto kTubeStep = std::chrono::milliseconds(32), kSnowTime = std::chrono::milliseconds(200);
 constexpr struct { float w, h; } kTube[] = {{6, 6}, {14, 10}, {60, 5}, {260, 4}, {560, 4}, {771, 6}, {771, 60}, {771, 260}, {771, 636}};
@@ -71,13 +72,8 @@ void Menu::close() {
   since_ = Clock::now();
 }
 
-std::vector<int> Menu::channels() const {
-  // Los ajustes que guarda el juego, solo en OPTION: fuera no se guardarían.
-  return in_tv_ ? std::vector<int>{kPicture, kSound, kControls, kExtras} : std::vector<int>{kPicture, kExtras};
-}
-
 std::vector<int> Menu::items() const {
-  switch (channels()[size_t(channel_)]) {
+  switch (channel_) {
   case kPicture:
     if (!textures.shown)
       return {kScreen, kResolution, kPerformance, kText, kResetPicture};
@@ -137,8 +133,7 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
     return;
   }
   if (a.channel != 0) {
-    const int count = int(channels().size());
-    channel_ = (channel_ + a.channel + count) % count;
+    channel_ = (channel_ + a.channel + kChannels) % kChannels;
     row_ = 0;
     confirm_ = false;
     snow_until_ = now + kSnowTime;
@@ -171,7 +166,7 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
       }
     } else if (item == kResetSound) {
       g.mono = {};
-      g.level = GameOptions{}.level;
+      g.volume = GameOptions{}.volume;
       if (game_changed)
         game_changed(g);
     } else if (item == kResetControls) {
@@ -205,10 +200,10 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
     return;
   if (is_volume(item)) {
     GameOptions g = game;
-    uint8_t& level = g.level[size_t(item - kMusic)];
-    const int last = GameOptions::kMaxLevel;
+    uint8_t& volume = g.volume[size_t(item - kMusic)];
+    constexpr int kLast = GameOptions::kMaxVolume;
     // Con la cruceta se para en los extremos; con A da la vuelta.
-    level = uint8_t(a.dx != 0 ? std::clamp(int(level) + step, 0, last) : (int(level) + 1) % (last + 1));
+    volume = uint8_t(a.dx != 0 ? std::clamp(int(volume) + step * kVolumeStep, 0, kLast) : volume >= kLast ? 0 : std::min(volume + kVolumeStep, kLast));
     if (g == game)
       return;
     play(OptionUi::Sound::Move);
@@ -299,6 +294,7 @@ std::string Menu::help_text(int item, const Values& v) const {
     return "The controller shakes when you take a heavy hit. Uses a little more battery.";
   if (confirms(item) && confirm_)
     return item == kQuit ? "Press A again to quit. Anything you have not saved is lost." : "Press A again to reset.";
+  const std::string later = in_tv_ ? "" : " You will hear it when you go back to the game.";
   switch (item) {
   case kScreen: return "Fullscreen fills the screen. In a window you can see other things too; the game runs the same.";
   case kResolution: return "Higher means finer edges. In exchange it uses more battery and may run slower.";
@@ -322,9 +318,9 @@ std::string Menu::help_text(int item, const Values& v) const {
            (textures.battery ? " You are on battery: better plugged in." : textures.ready && !textures.same ? " They replace the current ones." : "");
   case kText: return "Clean edges on text and HUD. Off leaves them blurry, as on the console.";
   case kOutput: return "Stereo: you hear which side things come from. Mono: same on both sides; good with one speaker.";
-  case kMusic: return "Only the music.";
-  case kEffects: return "Shots, hits and menus. Too low and it is harder to hear an attack coming.";
-  case kVoices: return "What the characters say.";
+  case kMusic: return "Only the music. At zero, silence." + later;
+  case kEffects: return "Shots, hits and menus. Too low and it is harder to hear an attack coming." + later;
+  case kVoices: return "What the characters say." + later;
   case kCredits: return "The original Gotcha Force staff credits. Press B there to come back.";
   case kResetAll: return "Puts every tab back as it came. Your saves are not touched.";
   case kQuit: return "Closes the game. Anything you have not saved is lost.";
@@ -396,7 +392,6 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
     for (float y = std::round(top) + period - dark; y < top + H * s; y += period)
       list.AddRectFilled({left, y}, {left + W * s, y + dark}, IM_COL32(0, 0, 0, 68));
   };
-  const std::vector<int> tabs = channels();
   if (now < snow_until_) {
     constexpr int kColumns = 97, kRows = 80;
     uint32_t seed = uint32_t(now.time_since_epoch() / std::chrono::milliseconds(40)) * 2654435761u | 1;
@@ -416,11 +411,11 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
 
   // Pestañas y canal.
   const float tab = (599 - 6 * 3) / 4.f;
-  for (size_t i = 0; i < tabs.size(); ++i) {
-    const bool on = int(i) == channel_;
+  for (int i = 0; i < kChannels; ++i) {
+    const bool on = i == channel_;
     const float x = 30 + float(i) * (tab + 6);
     fill(x, 22, tab, 40, on ? kValue : kTab, 7, ImDrawFlags_RoundCornersTop);
-    const std::string n = "CH " + std::to_string(i + 1), name = kChannelNames[tabs[i]];
+    const std::string n = "CH " + std::to_string(i + 1), name = kChannelNames[i];
     const float a = width(title, 15, n), start = x + (tab - a - 7 - width(title, 20, name)) / 2;
     text(title, start, 42, 15, on ? IM_COL32(107, 91, 0, 255) : IM_COL32(111, 128, 166, 255), n);
     text(title, start + a + 7, 42, 20, on ? IM_COL32(27, 21, 0, 255) : IM_COL32(143, 160, 196, 255), name);
@@ -432,7 +427,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   const std::vector<int> rows = items();
   const int count = int(rows.size());
   const int current = textures.running ? int(std::find(rows.begin(), rows.end(), kMake) - rows.begin()) : std::min(row_, count - 1);
-  const bool dense = tabs[size_t(channel_)] == kPicture;
+  const bool dense = channel_ == kPicture;
   const float row = dense ? 40.f : 54.f, size = dense ? 25.f : 28.f;
   for (int i = 0; i < count; ++i) {
     const int item = rows[size_t(i)];
@@ -451,13 +446,16 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
     const float right = W - 46 - (arrows ? 22 : 0);
     float used = 0;
     if (is_volume(item)) {
-      constexpr float kBlock = 26, kGap = 6;
-      const int blocks = GameOptions::kMaxLevel + 1, level = game.level[size_t(item - kMusic)];
-      used = float(blocks) * (kBlock + kGap) - kGap;
-      for (int b = 0; b < blocks; ++b) {
-        const float h = b <= level ? 25.f : 5.f;
-        fill(right - used + float(b) * (kBlock + kGap), mid - h / 2, kBlock, h, b <= level ? IM_COL32(37, 224, 58, 255) : IM_COL32(31, 58, 37, 255));
+      constexpr float kBlock = 8, kGap = 4, kNumber = 58;
+      constexpr int kBlocks = GameOptions::kMaxVolume / kVolumeStep;
+      const int volume = game.volume[size_t(item - kMusic)];
+      used = kNumber + float(kBlocks) * (kBlock + kGap) - kGap;
+      for (int b = 0; b < kBlocks; ++b) {
+        const bool lit = b * kVolumeStep < volume;
+        const float h = lit ? 25.f : 5.f;
+        fill(right - used + float(b) * (kBlock + kGap), mid - h / 2, kBlock, h, lit ? IM_COL32(37, 224, 58, 255) : IM_COL32(31, 58, 37, 255));
       }
+      text(title, right, mid, size, kValue, std::to_string(volume), 1, true);
     } else {
       const std::string value = value_text(item, values, auto_text);
       used = width(title, size, value);
