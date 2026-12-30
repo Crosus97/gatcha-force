@@ -5,12 +5,13 @@
 //   gatcha-force [--iso <iso>] --data <dir> [args...]   juega; args van a gatcha-runtime
 //   gatcha-force --texturas-hd --iso <iso> --data <dir>  genera las texturas HD en <dir>/texturas-hd (docs/TEXTURAS-HD.md);
 //                       con --prepare, después de preparar el juego
+//   (la imagen del disco puede ser .iso, .rvz o .gcz)
 //   gatcha-force --importar <.gci o .raw> --data <dir>  juega con esa partida de Dolphin (la copia)
 //
 // La release trae compilado el runtime (bin/gatcha-runtime), sin nada del juego. prepare saca main.dol
 // de la ISO del jugador, lo traduce a C con DolRecomp y lo compila con el clang recortado de la
 // release. El resto del disco se lee de la ISO al jugar. "progress <0-1> <texto>" y "wrong-input" son
-// las líneas que entiende RecompLauncher.
+// las líneas que entiende RecompLauncher. Los textos salen en español si el sistema está en español y, si no, en inglés.
 #include "settings.hpp"
 
 #include <sys/wait.h>
@@ -43,6 +44,18 @@ constexpr char kModule[] = "gg4e08_module.so";
 constexpr char kBuildVersion[] = "nativo-1";
 
 fs::path g_home;  // carpeta de la release
+
+// Idioma del sistema, como lo mira gettext. RecompLauncher enseña estos textos tal cual.
+bool spanish() {
+  static const bool es = [] {
+    for (const char* name : {"LC_ALL", "LC_MESSAGES", "LANG"})
+      if (const char* v = std::getenv(name); v && *v)
+        return std::strncmp(v, "es", 2) == 0 && !std::isalpha(static_cast<unsigned char>(v[2]));
+    return false;
+  }();
+  return es;
+}
+std::string tr(const char* es, const char* en) { return spanish() ? es : en; }
 
 void progress(double value, const std::string& text) {
   std::printf("progress %.3f %s\n", value, text.c_str());
@@ -82,7 +95,7 @@ int run(const std::vector<std::string>& argv, const std::function<void(const std
       args.push_back(const_cast<char*>(a.c_str()));
     args.push_back(nullptr);
     execv(args[0], args.data());
-    std::fprintf(stderr, "no se pudo ejecutar %s: %s\n", args[0], std::strerror(errno));
+    std::fprintf(stderr, spanish() ? "no se pudo ejecutar %s: %s\n" : "could not run %s: %s\n", args[0], std::strerror(errno));
     _exit(127);
   }
   close(fds[1]);
@@ -115,7 +128,7 @@ struct Tail {
   [[noreturn]] void fail(const std::string& what, int code) const {
     for (const auto& l : lines)
       std::fprintf(stderr, "  %s\n", l.c_str());
-    ::fail(what + " ha fallado (código " + std::to_string(code) + ").");
+    ::fail(what + tr(" ha fallado (código ", " failed (code ") + std::to_string(code) + ").");
   }
 };
 
@@ -128,7 +141,7 @@ void run_or_fail(const std::vector<std::string>& argv, const std::string& what) 
 std::string part(const char* relative) {
   const fs::path p = g_home / relative;
   if (!fs::exists(p))
-    fail("Falta " + p.string() + " en la instalación. Reinstala el juego.");
+    fail(tr("Falta ", "Missing from the installation: ") + p.string() + tr(" en la instalación. Reinstala el juego.", ". Reinstall the game."));
   return p.string();
 }
 
@@ -186,7 +199,7 @@ std::string escape(const std::string& s, const char* special) {
   std::string out;
   for (const char c : s) {
     if (c == '\n')
-      fail("Ruta con salto de línea: no se puede usar.");
+      fail(tr("Ruta con salto de línea: no se puede usar.", "The path has a line break: it can't be used."));
     if (std::strchr(special, c))
       out.push_back('$');
     out.push_back(c);
@@ -231,7 +244,7 @@ Options parse(int argc, char** argv) {
     if (const char* d = std::getenv("RECOMPLAUNCHER_DATA"); d && *d)
       o.data = d;
   if (o.data.empty())
-    fail("Falta --data <carpeta>.");
+    fail(tr("Falta --data <carpeta>.", "Missing --data <folder>."));
   o.data = fs::absolute(o.data);
   return o;
 }
@@ -256,7 +269,8 @@ std::string make_textures(const Options& o, const fs::path& iso, double from) {
   std::vector<std::string> notices;
   const gatcha::Settings s = gatcha::load_settings(file, notices);
   const unsigned scale = s.hd_scale ? s.hd_scale : screen_height() > 1080 ? 4 : 2;
-  progress(from, "Generando las texturas HD");
+  const std::string making = tr("Generando las texturas HD", "Making the HD textures");
+  progress(from, making);
   Tail tail;
   const int code = run({part("bin/gatcha-texturas"), "genera", iso.string(), (o.data / "texturas-hd").string(), "--modelo",
                         s.hd_pbrify ? "pbrify" : "mezcla", "--escala", std::to_string(scale)},
@@ -264,20 +278,25 @@ std::string make_textures(const Options& o, const fs::path& iso, double from) {
                          unsigned n = 0, total = 0;
                          if (std::sscanf(l.c_str(), "progreso %u %u", &n, &total) == 2 && total)
                            progress(from + (0.999 - from) * n / total,
-                                    "Generando las texturas HD (" + std::to_string(n) + "/" + std::to_string(total) + ")");
+                                    making + " (" + std::to_string(n) + "/" + std::to_string(total) + ")");
                          else if (l[0] != '[')  // entre corchetes, los datos de la gráfica
                            tail(l);
                        });
   if (code != 0) {
     for (const auto& l : tail.lines)
       std::fprintf(stderr, "  %s\n", l.c_str());
-    return code == 4   ? "Las texturas HD necesitan una tarjeta gráfica con Vulkan."
-           : code == 5 ? "No hay espacio en el disco para las texturas HD."
-                       : "No se han podido generar las texturas HD (código " + std::to_string(code) + ").";
+    return code == 4   ? tr("Las texturas HD necesitan una tarjeta gráfica con Vulkan.", "HD textures need a graphics card with Vulkan.")
+           : code == 5 ? tr("No hay espacio en el disco para las texturas HD.", "Not enough disk space for the HD textures.")
+                       : tr("No se han podido generar las texturas HD (código ", "The HD textures could not be made (code ") +
+                             std::to_string(code) + ").";
   }
   std::string error;
   if (!gatcha::save_setting(file, "Texturas", "hd", "si", error))
-    return "Las texturas HD están hechas, pero no se guarda el ajuste: " + error + ". Actívalas en el menú del juego.";
+  {
+    std::fprintf(stderr, "%s\n", error.c_str());
+    return tr("Las texturas HD están hechas, pero no se guarda el ajuste. Actívalas en el menú del juego.",
+              "The HD textures are made, but the setting can't be saved. Turn them on in the game's menu.");
+  }
   return "";
 }
 
@@ -286,7 +305,8 @@ int finish(const Options& o, const fs::path& iso, double from, const std::string
   if (o.textures)
     if (const std::string why = make_textures(o, iso, from); !why.empty()) {
       std::fprintf(stderr, "%s\n", why.c_str());
-      progress(1.0, why + " El juego está listo; puedes generarlas más tarde desde su menú.");
+      progress(1.0, why + tr(" El juego está listo; puedes generarlas más tarde desde su menú.",
+                                " The game is ready; you can make them later from its menu."));
       return 0;
     }
   progress(1.0, text);
@@ -295,21 +315,23 @@ int finish(const Options& o, const fs::path& iso, double from, const std::string
 
 int prepare(const Options& o) {
   const auto t0 = std::chrono::steady_clock::now();
-  progress(0.0, "Comprobando tu copia");
+  progress(0.0, tr("Comprobando tu copia", "Checking your copy"));
   if (o.game.empty())
-    wrong_game("No se ha indicado la copia del juego.");
+    wrong_game(tr("No se ha indicado la copia del juego.", "No copy of the game was given."));
   if (!fs::is_regular_file(o.game))
-    wrong_game("No se encuentra el fichero: " + o.game.string());
+    wrong_game(tr("No se encuentra el fichero: ", "File not found: ") + o.game.string());
   std::string ext = o.game.extension().string();
   std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-  if (ext != ".iso")
-    wrong_game("De momento solo se acepta una imagen .iso. Si tu copia es RVZ o GCZ, conviértela a ISO.");
-  {
+  if (ext != ".iso" && ext != ".rvz" && ext != ".gcz")
+    wrong_game(tr("Hace falta una imagen del disco en .iso, .rvz o .gcz.", "A disc image is needed: .iso, .rvz or .gcz."));
+  const std::string other_disc =
+      tr("Este disco no es Gotcha Force USA (GG4E08).", "This disc is not Gotcha Force USA (GG4E08).");
+  if (ext != ".gcz") {  // en GCZ la cabecera del disco va comprimida: la comprueba gatcha-dol
     std::ifstream f(o.game, std::ios::binary);
-    char id[7] = {};
-    f.read(id, 6);
-    if (std::strcmp(id, kDiscId) != 0)
-      wrong_game("Este disco no es Gotcha Force USA (GG4E08).");
+    char head[0x5E] = {};  // RVZ guarda la cabecera del disco en 0x58
+    f.read(head, sizeof head);
+    if (std::memcmp(ext == ".rvz" ? head + 0x58 : head, kDiscId, 6) != 0)
+      wrong_game(other_disc);
   }
 
   const fs::path iso = fs::absolute(o.game);
@@ -323,13 +345,21 @@ int prepare(const Options& o) {
   }
   fs::remove(stamp);  // lo que quede de una compilación cortada no cuenta como terminado
 
-  progress(0.02, "Sacando el programa del juego de tu disco");
+  progress(0.02, tr("Sacando el programa del juego de tu disco", "Taking the game's program out of your disc"));
   const fs::path dol = build / "dol", out = build / "dolrecomp-output", obj = build / "obj";
   for (const fs::path& p : {dol, out, obj})
     fs::remove_all(p);
-  run_or_fail({part("bin/gatcha-dol"), iso.string(), dol.string()}, "La lectura del disco");
+  {
+    Tail tail;
+    if (const int code = run({part("bin/gatcha-dol"), iso.string(), dol.string()}, std::ref(tail)); code != 0) {
+      for (const auto& l : tail.lines)
+        if (l.find("no Gotcha Force") != std::string::npos)  // disc.cpp
+          wrong_game(other_disc);
+      tail.fail(tr("La lectura del disco", "Reading the disc"), code);
+    }
+  }
 
-  progress(0.04, "Traduciendo el código del juego a C");
+  progress(0.04, tr("Traduciendo el código del juego a C", "Translating the game's code to C"));
   const unsigned jobs = std::max(1u, std::thread::hardware_concurrency());
   run_or_fail({part("bin/dolrecomp"), "-j" + std::to_string(jobs), "--backend=c", "--cpu", "gekko", "--gamecube",
                "--c-direct-calls", "--c-reduced-entries", "--entry-hooks", part("module/GG4E08-hooks.txt"), (dol / "main.dol").string(),
@@ -337,7 +367,7 @@ int prepare(const Options& o) {
               "DolRecomp");
 
   // Lo mismo que runtime/module/CMakeLists.txt.
-  progress(0.08, "Preparando la compilación");
+  progress(0.08, tr("Preparando la compilación", "Getting ready to compile"));
   const fs::path gen = out / "generated", source = part("module");
   std::vector<fs::path> sources;
   std::error_code ec;
@@ -347,7 +377,7 @@ int prepare(const Options& o) {
       if (it->path().extension() == ".c")
         sources.push_back(it->path());
     if (sources.size() == before)
-      fail("DolRecomp no ha generado código.");
+      fail(tr("DolRecomp no ha generado código.", "DolRecomp made no code."));
   }
   // Los más grandes primero: alguno tarda minutos y no puede quedarse solo para el final.
   std::sort(sources.begin(), sources.end(), [](const fs::path& a, const fs::path& b) {
@@ -382,22 +412,23 @@ int prepare(const Options& o) {
     }
     ninja << "build " << kModule << ".tmp: link" << objects << "\n";
     if (!ninja.flush())
-      fail("No se puede escribir en " + build.string() + ".");
+      fail(tr("No se puede escribir en ", "Can't write to ") + build.string() + ".");
   }
 
-  progress(0.09, "Compilando el juego");
+  const std::string compiling = tr("Compilando el juego", "Compiling the game");
+  progress(0.09, compiling);
   Tail tail;
   const int code = run({part("toolchain/bin/ninja"), "-j", std::to_string(jobs)},
                        [&](const std::string& l) {
                          tail(l);
                          unsigned n = 0, total = 0;
                          if (std::sscanf(l.c_str(), "[%u/%u]", &n, &total) == 2 && total)
-                           progress(0.09 + 0.90 * n / total, "Compilando el juego (" + std::to_string(n) + "/" +
+                           progress(0.09 + 0.90 * n / total, compiling + " (" + std::to_string(n) + "/" +
                                                                  std::to_string(total) + ")");
                        },
                        build);
   if (code != 0)
-    tail.fail("La compilación del juego", code);
+    tail.fail(tr("La compilación del juego", "Compiling the game"), code);
   fs::rename(build / (std::string(kModule) + ".tmp"), module);
   for (const fs::path& p : {dol, out, obj, build / "build.ninja", build / ".ninja_log", build / ".ninja_deps"})
     fs::remove_all(p);
@@ -408,7 +439,7 @@ int prepare(const Options& o) {
     fs::remove_all(o.data / "game");
   std::ofstream(stamp) << stamp_text;
   const auto s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - t0).count();
-  return finish(o, iso, 0.99, "Listo en " + std::to_string(s) + " s");
+  return finish(o, iso, 0.99, tr("Listo en ", "Ready in ") + std::to_string(s) + " s");
 }
 
 // La copia del jugador: la que se indique o la que se preparó.
@@ -418,14 +449,14 @@ fs::path game_copy(const Options& o) {
   if (const size_t at = stamp.find("\niso="); iso.empty() && at != std::string::npos)
     iso = stamp.substr(at + 5, stamp.find('\n', at + 5) - at - 5);
   if (!fs::is_regular_file(iso))
-    fail("No se encuentra tu copia del juego: " + iso.string() + ".");
+    fail(tr("No se encuentra tu copia del juego: ", "Your copy of the game was not found: ") + iso.string());
   return fs::absolute(iso);
 }
 
 int textures_only(const Options& o) {
   if (const std::string why = make_textures(o, game_copy(o), 0.0); !why.empty())
     fail(why);
-  progress(1.0, "Texturas HD listas");
+  progress(1.0, tr("Texturas HD listas", "HD textures ready"));
   return 0;
 }
 
@@ -433,7 +464,8 @@ int play(const Options& o) {
   const fs::path build = o.data / "build", module = build / kModule;
   const std::string stamp = read_file(build / "prepared.txt");
   if (stamp.empty() || !fs::is_regular_file(module))
-    fail("El juego no está preparado. Ejecuta antes: gatcha-force --prepare --game=<iso> --data " + o.data.string());
+    fail(tr("El juego no está preparado. Ejecuta antes:", "The game is not prepared. Run this first:") +
+         " gatcha-force --prepare --game=<iso> --data " + o.data.string());
   const fs::path iso = game_copy(o);
 
   // La caché de shaders del controlador, dentro de la carpeta de datos como todo lo demás.
@@ -449,7 +481,7 @@ int play(const Options& o) {
     argv.push_back(a.data());
   argv.push_back(nullptr);
   execv(argv[0], argv.data());
-  fail("No se pudo arrancar " + args[0] + ": " + std::strerror(errno));
+  fail(tr("No se pudo arrancar ", "Could not start ") + args[0] + ": " + std::strerror(errno));
 }
 
 }  // namespace
