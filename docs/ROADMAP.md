@@ -26,7 +26,7 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
 - [ ] Versión para Windows ([#19](https://github.com/Crosus97/gatcha-force/issues/19)). El runtime compila y funciona; falta la
       release, con el módulo como DLL y el toolchain para Windows.
 
-## Estado para retomar (28-12-2026)
+## Estado para retomar (30-12-2026)
 
 Se trabaja en la rama **`runtime/m0`** y se integra en `main`. Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo último está en
 `docs/RUNTIME-NATIVO.md`, 17.25 a 17.38. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
@@ -48,11 +48,16 @@ runtime nativo (17.30).
 - [ ] que un ajuste cambiado en la ficha de RecompLauncher se aplica en el juego, y que la casilla «Make HD textures» funciona (0.1.3);
 - [ ] que no hay bajadas en un combate tan cargado como el de la 0.1.0 (17-20 ms por fotograma). `registros/` lo dice.
 
-**Catálogo de RecompLauncher (revisado el 30-12-2026 con sus Recomp Standards).** El envío lo hace el usuario. Para la próxima release:
+**Catálogo de RecompLauncher: se enviará con la 0.2.0 (beta), no antes** (decidido por el usuario el 30-12-2026). El envío y el informe de
+VirusTotal los hace el usuario desde su cuenta. Hecho el 30-12-2026 y ya en `main`: «How to play / Cómo jugar» y avisos en el README, y
+plantilla de issue para fallos (`.github/ISSUE_TEMPLATE/fallo.yml`). `saves` está bien declarado, comprobado en el código; sin probar una
+copia y restauración desde el launcher. Falta, según sus Recomp Standards (`docs/DEVELOPERS.md` de RecompLauncher):
 - [ ] `recomplauncher.json`: `glibc` a 2.39 (`objdump -T` y `readelf -V` de `gatcha-runtime`, `gatcha-dol` y `gatcha-texturas` de la 0.1.3; dice
-      2.38), `folders.logs` y `graphics.vulkan`;
+      2.38), `folders.logs`, `graphics.vulkan` y el CRC32 de Redump en `dumps`;
 - [ ] mensajes de `--prepare` en inglés cuando el sistema no esté en español;
-- [ ] RVZ y GCZ (#16), AppImage compilada en un sistema más antiguo, y release montada en CI.
+- [ ] RVZ y GCZ (#16), AppImage compilada en un sistema más antiguo, y release montada en CI;
+- [ ] para la ficha: icono propio (obligatorio), de 1 a 4 capturas del juego en marcha (nunca en el repo), textos al día con la 0.2.0, y
+      VirusTotal del mismo fichero que se publique. El formulario pregunta si se usó IA: sí.
 
 **Hecho el 27-12-2026:**
 
