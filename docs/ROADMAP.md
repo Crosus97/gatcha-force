@@ -44,6 +44,12 @@ Antes, el mismo día, la 0.1.1 (`a6c35ae`): traductor más rápido (17.33; `tool
 traductor), shaders en paralelo (17.31) y `prepare` en 7 min 29 s en la Deck. La 0.1.0, del 27-12, fue la primera con el
 runtime nativo (17.30).
 
+**Pruebas pendientes del usuario (30-12-2026). La beta 0.2.0 no se publica hasta que confirme la vibración:**
+- [ ] vibración en combate en la Deck: Steam, Ajenos a Steam, «GF prueba 5 - Vibracion (sola)». El juego llega solo a un combate y se deja pegar; a partir
+      del minuto tiene que vibrar unas 6 veces en 25 segundos;
+- [ ] guardar desde STORY en la Deck, con «GF prueba 1 - Con partida»: un solo icono de tarjeta y el mapa sin quedarse oscuro;
+- [ ] vibración con un mando real en el PC: OPTION, RUMBLE, 1P en ON, y un combate.
+
 **Falta que el usuario confirme:**
 - [ ] que un ajuste cambiado en la ficha de RecompLauncher se aplica en el juego, y que la casilla «Make HD textures» funciona (0.1.3);
 - [ ] que no hay bajadas en un combate tan cargado como el de la 0.1.0 (17-20 ms por fotograma). `registros/` lo dice.
