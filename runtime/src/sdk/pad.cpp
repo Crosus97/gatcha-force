@@ -167,14 +167,23 @@ namespace {
 // u32 PADRead(PADStatus* status) — 8021379C. Por canal, 12 bytes: botones (sin el bit 0x80,
 // 80213B08-80213B10), palancas, gatillos, analógicos y err (0x0A). Con error, los 10 primeros
 // bytes a 0 (802138B4-802138C8 y sus copias); el byte 0x0B no se toca. Devuelve la máscara de
-// canales con motor (80213A34-80213A40): 0 hasta que haya vibración (M2); el juego no la mira
-// (8010D4D0 pisa r3).
+// canales con motor (80213A34-80213A40); el juego no la mira (8010D4D0 pisa r3).
+// PADControlMotor (80213B48) se queda traducida y necesita dos cosas: el canal en la máscara de canales
+// activos (r13-20380, 80213B70-80213B80), que se pone aquí, y su tipo de mando (SIGetType, si.cpp).
 void PADRead(Guest& g) {
   auto& c = g.cpu();
   const uint32_t status = c.gpr[3];
   const Guest::Pads pads = g.next_pads();
+  uint32_t enabled = 0;
+  g.pads_connected = 0;
   for (uint32_t i = 0; i < 4; ++i) {
     const Guest::Pad p = pads[i].err == 0 ? pads[i] : Guest::Pad{.err = pads[i].err};
+    if (p.err == 0) {
+      enabled |= 0x80000000u >> i;
+      g.pads_connected |= 1u << i;
+    } else {
+      g.motors[i].store(0, std::memory_order_relaxed);  // PAD_MOTOR_STOP
+    }
     const uint32_t a = status + i * 12u;
     g.write16(a, uint16_t(p.button & ~0x0080u));
     g.write8(a + 2, uint8_t(p.stick_x));
@@ -187,7 +196,8 @@ void PADRead(Guest& g) {
     g.write8(a + 9, p.analog_b);
     g.write8(a + 10, uint8_t(p.err));
   }
-  c.gpr[3] = 0;
+  g.write32(c.gpr[13] - 20380u, enabled);
+  c.gpr[3] = enabled;
 }
 
 constexpr Native kNatives[] = {

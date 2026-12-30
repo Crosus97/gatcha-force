@@ -10,7 +10,7 @@
 
 namespace gatcha {
 namespace {
-enum Item { kText, kResolution, kTextures, kModel, kMake, kFullscreen, kPerformance, kContinue, kItems };
+enum Item { kText, kResolution, kTextures, kModel, kMake, kFullscreen, kPerformance, kContinue, kQuit, kItems };
 constexpr float kFontPixels = 48;
 
 std::string scale_value(uint32_t n) { return n == 0 ? "auto" : std::to_string(n); }
@@ -42,10 +42,10 @@ void Menu::load_font() {
 
 std::vector<int> Menu::items() const {
   if (!textures.shown)
-    return {kText, kResolution, kFullscreen, kPerformance, kContinue};
+    return {kText, kResolution, kFullscreen, kPerformance, kContinue, kQuit};
   if (!textures.can_make)
-    return {kText, kResolution, kTextures, kFullscreen, kPerformance, kContinue};
-  return {kText, kResolution, kTextures, kModel, kMake, kFullscreen, kPerformance, kContinue};
+    return {kText, kResolution, kTextures, kFullscreen, kPerformance, kContinue, kQuit};
+  return {kText, kResolution, kTextures, kModel, kMake, kFullscreen, kPerformance, kContinue, kQuit};
 }
 
 void Menu::act(const MenuInput::Actions& a, Values& v) {
@@ -54,9 +54,12 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
       cancel_textures();
     return;
   }
+  if (quitting_)
+    return;
   if (a.toggle) {
     open = !open;
     row_ = 0;
+    confirm_quit_ = false;
     return;
   }
   if (!open)
@@ -68,9 +71,19 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
     open = false;
     return;
   }
-  if (a.dy != 0)
+  if (a.dy != 0) {
     row_ = (row_ + a.dy + count) % count;
+    confirm_quit_ = false;
+  }
   const int item = rows[size_t(row_)];
+  if (item == kQuit) {  // dos veces A: lo que no se haya guardado se pierde
+    if (a.accept && confirm_quit_ && quit) {
+      quitting_ = true;
+      quit();
+    }
+    confirm_quit_ = confirm_quit_ || a.accept;
+    return;
+  }
   if (item == kMake) {
     if (a.accept && !(textures.ready && textures.same) && make_textures)
       make_textures();
@@ -135,6 +148,7 @@ std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) cons
     return textures.started ? tr("Seguir", "Resume") : textures.ready ? tr("Otra vez", "Again") : tr("Empezar", "Start");
   case kFullscreen: return yes_no(v.fullscreen);
   case kPerformance: return yes_no(v.osd);
+  case kQuit: return quitting_ ? tr("Saliendo", "Quitting") : confirm_quit_ ? tr("\xC2\xBFSeguro?", "Are you sure?") : "";
   default: return "";
   }
 }
@@ -147,7 +161,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
       tr("Texturas HD", "HD textures"), tr("Modelo de las texturas", "Texture model"),
       tr("Generar texturas HD", "Make HD textures"),
       tr("Pantalla completa", "Fullscreen"), tr("Datos de rendimiento", "Performance overlay"),
-      tr("Seguir jugando", "Continue")};
+      tr("Seguir jugando", "Continue"), tr("Salir del juego", "Quit game")};
   const char* const help[kItems] = {
       tr("Redibuja los bordes de los textos, los men\xC3\xBAs y los marcadores del juego.",
          "Redraws the edges of the game's text, menus and HUD."),
@@ -156,7 +170,9 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
       tr("Escenarios, robots y dibujos m\xC3\xA1s definidos.", "Sharper stages, robots and pictures."),
       tr("Mezcla: Real-CUGAN en los dibujos y PBRify en cielos y suelos.",
          "Mix: Real-CUGAN for drawings, PBRify for skies and floors."),
-      "", "", tr("Tambi\xC3\xA9n con F1 o Select + R1.", "Also with F1 or Select + R1."), ""};
+      "", "", tr("Tambi\xC3\xA9n con F1 o Select + R1.", "Also with F1 or Select + R1."), "",
+      confirm_quit_ ? tr("Pulsa A otra vez para salir.", "Press A again to quit.")
+                    : tr("Cierra Gatcha Force. Lo que no hayas guardado se pierde.", "Closes Gatcha Force. Anything you have not saved is lost.")};
   const std::string size = textures.scale == 4 ? "800 MB" : "200 MB";
   std::string make = std::string(tr("Una sola vez, a partir de tu disco. Unos minutos y ", "Only once, from your own disc. A few minutes and ")) + size + ".";
   std::string make2 = textures.battery ? tr("Est\xC3\xA1s con bater\xC3\xAD" "a: mejor, enchufado.", "You are on battery: better plugged in.") : "";
@@ -210,7 +226,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
       list.AddRectFilled({bar, top + row - 8 * s}, {end, top + row - 4 * s}, IM_COL32(18, 24, 38, 255));
       list.AddRectFilled({bar, top + row - 8 * s}, {at, top + row - 4 * s}, kAccent);
     }
-    if (selected && item != kMake) {
+    if (selected && item != kMake && item != kQuit) {
       const float r = 8 * s, a = right + 14 * s, b = right - w - 14 * s;
       list.AddTriangleFilled({a, mid - r}, {a + r, mid}, {a, mid + r}, kAccent);
       list.AddTriangleFilled({b, mid - r}, {b, mid + r}, {b - r, mid}, kAccent);

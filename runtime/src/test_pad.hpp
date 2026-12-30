@@ -48,6 +48,11 @@ public:
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = kButtons;
     desc.name = "Mando de prueba";
+    desc.Rumble = [](void*, Uint16 low, Uint16 high) {
+      std::printf("[prueba] vibración del mando: %u %u\n", low, high);
+      std::fflush(stdout);
+      return true;
+    };
     const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
     joystick_ = id ? SDL_OpenJoystick(id) : nullptr;
     if (joystick_)  // los gatillos descansan en el mínimo del eje

@@ -1700,6 +1700,9 @@ void Guest::stop(const std::string& reason) {
   report_threads();
   report_gx();
   report_reserve(true);
+  if (const uint32_t n = video_results[0] + video_results[1] + video_results[2]; n != 0)
+    std::printf("  vídeo: %u cuadros, %u rehechos y %u mezclados; %.3f ms de media\n", n, video_results[1], video_results[2],
+                video_ms / n);
   std::printf("  funciones del SDK enganchadas que se han llamado:\n");
   for (size_t i = 0; i < std::size(kHooks); ++i)
     if (hook_calls_[i])

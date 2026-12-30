@@ -73,6 +73,8 @@ public:
     Problem problem = Problem::None;
   } textures;
   std::function<void()> make_textures, cancel_textures;
+  // Salir del juego, ya confirmado. El programa se cierra con el juego parado, para no cortar un guardado.
+  std::function<void()> quit;
   // Se llama con cada cambio: la sección, la clave y el valor de ajustes.ini.
   std::function<void(const Values&, const char* section, const char* key, const std::string& value)> changed;
 
@@ -90,6 +92,7 @@ private:
   std::string value_text(int item, const Values& values, uint32_t auto_text) const;
 
   int row_ = 0;
+  bool confirm_quit_ = false, quitting_ = false;
   bool spanish_ = false;
   ImFont* font_ = nullptr;
 };

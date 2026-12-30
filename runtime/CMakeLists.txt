@@ -185,7 +185,7 @@ add_executable(gatcha-runtime src/main.cpp)
 target_link_libraries(gatcha-runtime PRIVATE aurora::core aurora::gx aurora::main aurora::pad aurora::vi gxruntime_headers)
 add_dependencies(gatcha-runtime gatcha_font)
 if (GATCHA_ISO OR GATCHA_RELEASE)
-  target_sources(gatcha-runtime PRIVATE src/guest.cpp src/crash.cpp src/audio_out.cpp src/osd.cpp src/settings.cpp src/menu.cpp src/menu_input.cpp src/gxbridge.cpp src/texturas/pack.cpp src/texturas/manifest.cpp src/texturas/generator.cpp src/sdk/format.cpp src/sdk/os.cpp src/sdk/exi.cpp src/sdk/si.cpp src/sdk/alarm.cpp src/sdk/dvd.cpp src/sdk/context.cpp src/sdk/gx.cpp src/sdk/vi.cpp
+  target_sources(gatcha-runtime PRIVATE src/guest.cpp src/crash.cpp src/audio_out.cpp src/osd.cpp src/settings.cpp src/menu.cpp src/menu_input.cpp src/gxbridge.cpp src/video_fields.cpp src/texturas/pack.cpp src/texturas/manifest.cpp src/texturas/generator.cpp src/sdk/format.cpp src/sdk/os.cpp src/sdk/exi.cpp src/sdk/si.cpp src/sdk/alarm.cpp src/sdk/dvd.cpp src/sdk/context.cpp src/sdk/gx.cpp src/sdk/vi.cpp
     src/sdk/audio.cpp src/ax/mixer.cpp src/sdk/pad.cpp src/sdk/card.cpp src/memory_card.cpp src/sdk/table.cpp)
   target_include_directories(gatcha-runtime PRIVATE module "${CMAKE_BINARY_DIR}/generated")
   target_link_libraries(gatcha-runtime PRIVATE gatcha_disc)
@@ -215,6 +215,8 @@ else ()
 endif ()
 
 # Prueba del fichero de ajustes y del manejo del menú: tampoco usa la ISO ni aurora.
+add_executable(gatcha-prueba-video EXCLUDE_FROM_ALL "${GATCHA_ROOT}/tools/video/prueba.cpp" src/video_fields.cpp)
+target_include_directories(gatcha-prueba-video PRIVATE src)
 add_executable(gatcha-prueba-ajustes EXCLUDE_FROM_ALL "${GATCHA_ROOT}/tools/ajustes/prueba.cpp" src/settings.cpp src/menu_input.cpp src/texturas/manifest.cpp)
 target_include_directories(gatcha-prueba-ajustes PRIVATE src)
 if (MSVC)

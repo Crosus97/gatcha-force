@@ -49,6 +49,7 @@
 //   --registro DIR    carpeta del registro de rendimiento, una línea por segundo (por defecto, registros
 //                     en la carpeta de datos del usuario; con guion o semilla no se escribe)
 //   --perfil FICHERO  cada milisegundo, qué hilo del juego corre y dónde (CSV)
+//   --video-original  deja el vídeo del opening con las líneas del entrelazado (para comparar)
 //   --sin-sonido      no abre la tarjeta de sonido
 //   --volcado-audio FICHERO  guarda lo que se envía a la tarjeta (s16 estéreo, 32 kHz)
 //   --prueba-parada N MS  para el hilo principal MS milisegundos en el fotograma N del juego (como
@@ -96,6 +97,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <vector>
 #include <chrono>
 #include <optional>
@@ -222,6 +224,17 @@ void update_pads(gatcha::Guest& guest, gatcha::Osd& osd, gatcha::MenuInput& inpu
   guest.set_pads(pads);
 }
 
+// Vibración que pide el juego → mando. Con el juego parado o cerrándose, motores quietos.
+void update_motors(gatcha::Guest& guest, bool still) {
+  static std::array<uint8_t, 4> last{};  // PAD_MOTOR_STOP
+  for (uint32_t i = 0; i < last.size(); ++i) {
+    const uint8_t now = still ? uint8_t(PAD_MOTOR_STOP) : guest.motors[i].load(std::memory_order_relaxed);
+    if (now != last[i])
+      PADControlMotor(i, now);
+    last[i] = now;
+  }
+}
+
 gatcha::Menu* g_menu = nullptr;  // el aviso de aurora no lleva datos propios
 #endif
 
@@ -244,7 +257,7 @@ int main(int argc, char* argv[]) {
   std::vector<long> freeze_at;
   std::string pad_script;
   uint16_t seed = 0;
-  bool sound = true;
+  bool sound = true, fix_video = true;
   bool use_card = true;
   gatcha::Osd osd;
   std::string log_dir, profile_path;
@@ -346,6 +359,8 @@ int main(int argc, char* argv[]) {
       log_dir = argv[++i];
     } else if (std::strcmp(argv[i], "--sin-tarjeta") == 0) {
       use_card = false;
+    } else if (std::strcmp(argv[i], "--video-original") == 0) {
+      fix_video = false;
     } else if (std::strcmp(argv[i], "--sin-sonido") == 0) {
       sound = false;
     } else if (std::strcmp(argv[i], "--volcado-audio") == 0 && i + 1 < argc) {
@@ -464,6 +479,7 @@ int main(int argc, char* argv[]) {
   if (!times_path.empty() && !guest.time_frames_to(times_path))
     std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", times_path.c_str());
   guest.idle_sleep = idle_sleep;
+  guest.fix_video = fix_video;
   guest.spin_wait_ms = spin_wait_ms;
   guest.dvd_test = dvd_test;
   guest.fpu_test = fpu_test;
@@ -569,6 +585,8 @@ int main(int argc, char* argv[]) {
     if (values.hd && !textures.enabled())
       std::printf("[texturas] puestas en los ajustes, pero sin generar en %s\n", textures_dir.c_str());
   }
+  bool quit = false;  // pedido en el menú; se sale con el juego ya parado
+  menu.quit = [&] { quit = true; };
   menu.make_textures = [&] { make_textures = true; };
   menu.cancel_textures = [&] {
     make_textures = false;
@@ -660,6 +678,9 @@ int main(int argc, char* argv[]) {
     values.osd = osd.visible;
     values.fullscreen = VIGetWindowFullscreen();
     update_pads(guest, osd, menu_input, menu, values);
+    if (quit && guest.paused())
+      exiting = true;
+    update_motors(guest, exiting || guest.paused());
     if (menu.open && pause_until && std::chrono::steady_clock::now() >= *pause_until) {
       menu.open = false;
       pause_until.reset();
@@ -823,6 +844,7 @@ int main(int argc, char* argv[]) {
   }
 
 #if GATCHA_HAVE_MODULE
+  update_motors(guest, true);
   generator.cancel();  // lo hecho vale: se sigue la próxima vez
   // El hilo del juego ve la petición, imprime el informe y termina el proceso.
   guest.stop_requested = true;

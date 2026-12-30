@@ -14,6 +14,8 @@
 #include "gxbridge.hpp"
 #include "memory_card.hpp"
 
+#include "video_fields.hpp"
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -170,6 +172,16 @@ public:
   void set_pads(const Pads& pads);
   // Estado para una llamada a PADRead: el del mando, más las pulsaciones del guion.
   Pads next_pads();
+  // Vídeo del opening (17.39): cada cuadro, al terminar de convertirlo (DCFlushRangeNoSync, os.cpp).
+  bool fix_video = true;
+  VideoFields video_fields;
+  std::array<uint32_t, 3> video_results{};  // por VideoFields::Result
+  double video_ms = 0;
+
+  // Vibración: la pide el juego (SISetCommand, si.cpp) y la aplica el hilo principal. Por canal, PAD_MOTOR_*.
+  std::array<std::atomic<uint8_t>, 4> motors{};
+  // Canales con mando en la última lectura (bit 0, el primero). Solo desde el hilo del juego.
+  uint32_t pads_connected = 0;
   // Guion de pruebas: "N:BOTONES[:DURACIÓN],..." con N = número de llamada a PADRead (una por
   // fotograma del juego), botones unidos con + y duración en llamadas (6 por defecto).
   bool set_pad_script(const std::string& text, std::string& error);

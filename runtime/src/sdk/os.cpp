@@ -4,6 +4,7 @@
 #include "../guest.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <cstring>
@@ -118,6 +119,22 @@ void OSInitSram(Guest& g) {
 // DCEnable, DCInvalidateRange, DCFlushRange, ICInvalidateRange, ICFlashInvalidate, ICEnable y
 // LCDisable no tienen nada que hacer (el original usa dcbi, dcbf, icbi, sc, HID0 y HID2).
 void Nothing(Guest&) {}
+
+// DCFlushRangeNoSync(addr, size): igual, pero cuando la llama 801B79EC (vuelta 801B7AE8) es que acaba de convertir un
+// cuadro del vídeo (mwPlyFxCnvFrmYUV422, 802AB110) y va a dibujarlo. En su estructura (r31), el ancho (+20), el alto
+// (+24), y el tamaño (+28) y la dirección (+32) del plano de luz, una textura I8. El de color va después y no se toca.
+void DCFlushRangeNoSync(Guest& g) {
+  const auto& c = g.cpu();
+  if (c.lr != 0x801B7AE8u || !g.fix_video)
+    return;
+  const uint32_t w = g.read32(c.gpr[31] + 20), h = g.read32(c.gpr[31] + 24), size = c.gpr[4];
+  uint8_t* luma = g.ptr(c.gpr[3], size);
+  if (luma == nullptr || w > 720 || h > 576 || size != w * h)
+    return;
+  const auto start = std::chrono::steady_clock::now();
+  ++g.video_results[size_t(g.video_fields.fix(luma, w, h))];
+  g.video_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+}
 
 // DCInvalidateRange(addr, size): nada que hacer en la caché, pero la CPU va a leer esa zona: si es
 // el destino de una copia de EFB a textura, el puente GX avisa (docs/RUNTIME-NATIVO.md 17.13).
@@ -295,7 +312,7 @@ constexpr Native kNatives[] = {
     {"DCInvalidateRange", &DCInvalidateRange},
     {"DCFlushRange", &Nothing},
     {"DCStoreRange", &Nothing},
-    {"DCFlushRangeNoSync", &Nothing},
+    {"DCFlushRangeNoSync", &DCFlushRangeNoSync},
     {"ICInvalidateRange", &Nothing},
     {"ICFlashInvalidate", &Nothing},
     {"ICEnable", &Nothing},

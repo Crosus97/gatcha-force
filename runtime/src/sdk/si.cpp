@@ -1,4 +1,5 @@
-// SI "sin mandos" (paso 3 del M0): ningún dispositivo responde en los cuatro puertos.
+// SI sin hardware (paso 3 del M0): los mandos los da PADRead nativa (pad.cpp). De SI solo quedan el tipo de
+// cada canal y la orden de vibración.
 // Los registros de SI no se tocan; se mantiene en RAM lo que el resto del SDK lee.
 #include "sdk.hpp"
 
@@ -11,6 +12,7 @@ namespace {
 
 constexpr uint32_t kSiShadow = 0x803A4CFCu;  // +4: copia del registro de sondeo (SISetXY, 8020A11C)
 constexpr uint32_t kSiType = 0x803A4D10u;    // tipo por canal (SIGetType, 8020A8B0-8020A8BC)
+constexpr uint32_t kSiStandardPad = 0x09000000u;  // SI_GC_STANDARD: mando de GameCube con motor
 constexpr uint32_t kSiNoResponse = 0x08u;    // tipo guardado cuando nadie contesta (8020A908)
 
 // u32 SISetXY(u32 x, u32 y) — 8020A0FC. Solo la copia en RAM; sin escribir CC006430 (8020A148).
@@ -49,12 +51,25 @@ void set_sampling_rate(Guest& g, uint32_t rate) {
 void SIRefreshSamplingRate(Guest& g) { set_sampling_rate(g, g.read32(g.cpu().gpr[13] - 20696u)); }
 
 // u32 SIGetType(s32 chan) — 8020A898. Sin mando, el tipo que acaba guardando es "sin respuesta".
+// Con mando, el normal: PADControlMotor comprueba que no lleve el bit 0x20000000, sin motor (80213B88-80213B90).
 void SIGetType(Guest& g) {
   auto& c = g.cpu();
   const uint32_t chan = c.gpr[3] & 3u;
-  g.write32(kSiType + chan * 4u, kSiNoResponse);
-  c.gpr[3] = kSiNoResponse;
+  const uint32_t type = (g.pads_connected >> chan & 1u) != 0 ? kSiStandardPad : kSiNoResponse;
+  g.write32(kSiType + chan * 4u, type);
+  c.gpr[3] = type;
 }
+
+// void SISetCommand(s32 chan, u32 command) — 8020A0D8: escribía la orden en CC006400 + 12*chan. La única que
+// importa es la de PADControlMotor (80213BAC-80213BC0): 0x40 en el byte alto y PAD_MOTOR_* en los dos bits bajos.
+void SISetCommand(Guest& g) {
+  const auto& c = g.cpu();
+  if ((c.gpr[4] >> 16 & 0xFFu) == 0x40u)
+    g.motors[c.gpr[3] & 3u].store(uint8_t(c.gpr[4] & 3u), std::memory_order_relaxed);
+}
+
+// void SITransferCommands(void) — 8020A0EC: solo tocaba CC006438.
+void SITransferCommands(Guest&) {}
 
 // void SIInit(void) — 80209D9C.
 void SIInit(Guest& g) {
@@ -81,6 +96,8 @@ void SIInit(Guest& g) {
 
 constexpr Native kNatives[] = {
     {"SIInit", &SIInit},
+    {"SISetCommand", &SISetCommand},
+    {"SITransferCommands", &SITransferCommands},
     {"SISetXY", &SISetXY},
     {"SIGetType", &SIGetType},
     {"SIRefreshSamplingRate", &SIRefreshSamplingRate},
