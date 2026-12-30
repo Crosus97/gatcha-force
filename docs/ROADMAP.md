@@ -48,6 +48,12 @@ runtime nativo (17.30).
 - [ ] que un ajuste cambiado en la ficha de RecompLauncher se aplica en el juego, y que la casilla «Make HD textures» funciona (0.1.3);
 - [ ] que no hay bajadas en un combate tan cargado como el de la 0.1.0 (17-20 ms por fotograma). `registros/` lo dice.
 
+**Catálogo de RecompLauncher (revisado el 30-12-2026 con sus Recomp Standards).** El envío lo hace el usuario. Para la próxima release:
+- [ ] `recomplauncher.json`: `glibc` a 2.39 (`objdump -T` y `readelf -V` de `gatcha-runtime`, `gatcha-dol` y `gatcha-texturas` de la 0.1.3; dice
+      2.38), `folders.logs` y `graphics.vulkan`;
+- [ ] mensajes de `--prepare` en inglés cuando el sistema no esté en español;
+- [ ] RVZ y GCZ (#16), AppImage compilada en un sistema más antiguo, y release montada en CI.
+
 **Hecho el 27-12-2026:**
 
 | Qué | Estado |

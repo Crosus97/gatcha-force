@@ -5,6 +5,42 @@ Port nativo no oficial de *Gotcha Force* (Capcom, GameCube, 2003) a PC mediante 
 *Unofficial native PC port of Gotcha Force (GameCube) for Linux and Steam Deck. You need your own disc image (USA, `GG4E08`);
 nothing from the game is included. Downloads and notes in English: [Releases](https://github.com/Crosus97/gatcha-force/releases).*
 
+## How to play / Cómo jugar
+
+**English**
+
+1. You need your own disc image of *Gotcha Force* (USA), disc ID `GG4E08`, as `.iso`. RVZ and GCZ are not supported yet.
+2. In [RecompLauncher](https://recomplauncher.com), install Gatcha Force and pick your `.iso`. The first time, your machine
+   builds the game from it: about 7 and a half minutes on a Steam Deck. Keep the `.iso`: the game reads it while you play.
+3. Press Play. On a Steam Deck, View opens the settings menu. There is no Windows download yet.
+
+**Something went wrong?** [Open an issue](https://github.com/Crosus97/gatcha-force/issues/new/choose) and attach the newest
+report from the `fallos/` folder (`fallo-DATE.txt`) or, if there is none, `logs/juego.log`. With RecompLauncher, both folders
+are in `recompdata/`, inside the game's folder. Reports contain paths from your computer, which may include your user name.
+Never attach your disc image.
+
+**Español**
+
+1. Necesitas tu propia imagen del disco de *Gotcha Force* (USA), ID `GG4E08`, en `.iso`. RVZ y GCZ aún no valen.
+2. En [RecompLauncher](https://recomplauncher.com), instala Gatcha Force y elige tu `.iso`. La primera vez, tu máquina
+   construye el juego a partir de ella: unos 7 minutos y medio en la Steam Deck. Conserva la `.iso`: el juego la lee al jugar.
+3. Pulsa Jugar. En la Steam Deck, View abre el menú de ajustes. Aún no hay descarga para Windows.
+
+**¿Algo ha fallado?** [Abre una issue](https://github.com/Crosus97/gatcha-force/issues/new/choose) y adjunta el informe más
+reciente de la carpeta `fallos/` (`fallo-FECHA.txt`) o, si no hay, `logs/juego.log`. Con RecompLauncher, las dos carpetas están
+en `recompdata/`, dentro de la del juego. Los informes llevan rutas de tu equipo, que pueden incluir tu nombre de usuario.
+No adjuntes nunca la ISO.
+
+> **No game data, not affiliated.** This project includes nothing from the game: no disc image, code, textures, audio or
+> video. It is a fan project, not affiliated with, endorsed or sponsored by Capcom or Nintendo. *Gotcha Force* and GameCube
+> belong to their respective owners.
+>
+> **Sin datos del juego y sin afiliación.** Este proyecto no incluye nada del juego: ni imagen de disco, ni código, ni
+> texturas, ni audio, ni vídeo. Es un proyecto de aficionados, sin afiliación, aprobación ni patrocinio de Capcom ni de
+> Nintendo. *Gotcha Force* y GameCube pertenecen a sus respectivos dueños.
+
+## Estado
+
 **Versión actual: 0.1.3 (alfa), para Linux x86_64 y Steam Deck.** Puede fallar.
 
 - **Funciona:** combates a 60 FPS en la Deck, sonido, vídeos, mando, teclado y guardado. Trae un menú de ajustes dentro del

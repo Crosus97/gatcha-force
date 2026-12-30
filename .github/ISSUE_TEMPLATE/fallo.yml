@@ -1,0 +1,62 @@
+name: Fallo / Bug report
+description: El juego se cierra, va mal o se ve mal. / The game crashes, runs badly or looks wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Escribe en español o en inglés. / Write in Spanish or English.
+
+        **No adjuntes nunca la ISO ni ficheros sacados del juego.** / **Never attach your disc image or files taken from the game.**
+  - type: input
+    id: version
+    attributes:
+      label: Versión / Version
+      description: La de la release que tienes instalada. / The release you have installed.
+      placeholder: 0.1.3
+    validations:
+      required: true
+  - type: dropdown
+    id: instalacion
+    attributes:
+      label: Cómo lo has instalado / How you installed it
+      options:
+        - RecompLauncher
+        - A mano, desde Releases / By hand, from Releases
+        - Compilado desde el código / Built from source
+    validations:
+      required: true
+  - type: input
+    id: equipo
+    attributes:
+      label: Equipo / Your device
+      description: Steam Deck (LCD u OLED), o sistema, procesador y tarjeta gráfica. / Steam Deck (LCD or OLED), or system, processor and graphics card.
+      placeholder: Steam Deck OLED, SteamOS, modo juego / Game Mode
+    validations:
+      required: true
+  - type: textarea
+    id: que-paso
+    attributes:
+      label: Qué pasó / What happened
+      description: Qué hacías, qué esperabas y qué pasó. Di si se repite. / What you were doing, what you expected and what happened. Say if it happens every time.
+    validations:
+      required: true
+  - type: textarea
+    id: informe
+    attributes:
+      label: Informe / Report
+      description: |
+        Arrastra aquí el `fallo-FECHA.txt` más reciente de la carpeta `fallos/`. Si no hay ninguno, `logs/juego.log` (o `logs/juego-anterior.log` si ya has vuelto a abrir el juego). Si falló la preparación, el texto que muestra RecompLauncher.
+        Con RecompLauncher están en `recompdata/`, dentro de la carpeta del juego; a mano, en la carpeta de `--data`.
+        **Es público:** lleva rutas de tu equipo, que pueden incluir tu nombre de usuario. Bórralo antes si no quieres que se vea.
+
+        Drag the newest `fallo-DATE.txt` from the `fallos/` folder here. If there is none, `logs/juego.log` (or `logs/juego-anterior.log` if you have opened the game again since). If preparing the game failed, the text RecompLauncher shows.
+        With RecompLauncher they are in `recompdata/`, inside the game's folder; by hand, in your `--data` folder.
+        **It is public:** it has paths from your computer, which may include your user name. Remove it first if you don't want it seen.
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Algo más / Anything else
+      description: Una captura o un vídeo ayudan si algo se ve mal. / A screenshot or a video helps if something looks wrong.
