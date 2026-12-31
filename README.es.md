@@ -1,3 +1,5 @@
+<img src="packaging/icono/gatcha-force-512.png" alt="" width="128" align="right">
+
 # Gatcha Force
 
 [English](README.md) | **Español**

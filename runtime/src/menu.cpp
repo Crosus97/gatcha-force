@@ -30,6 +30,10 @@ constexpr const char* kNames[] = {
     "Button mapping", "Button icons", "Gyro aiming", "Reset this tab",
     "Game credits", "Language", "Achievements", "Skip intro", "Reset everything", "Quit Gatcha Force", "Version"};
 static_assert(std::size(kNames) == kItems);
+// Las acciones de PadAction, con su botón del juego. De dónde sale cada una: docs/ANALISIS.md, «Controles del juego».
+constexpr const char* kActionNames[kPadActions] = {"Jump, accept (A)", "Attack, back (B)", "Special attack (X)", "Power up (Y)",
+                                                   "Change target (R)", "Aim at an ally (Z)", "L button", "Pause (Start)"};
+constexpr auto kListenTime = std::chrono::seconds(6);
 constexpr float kFontPixels = 48;
 constexpr int kVolumeStep = 5;
 
@@ -43,7 +47,7 @@ bool is_volume(int item) { return item >= kMusic && item <= kVoices; }
 bool is_rumble(int item) { return item >= kRumble1 && item <= kRumble4; }
 // Lo que está en docs/ROADMAP.md y todavía no existe.
 bool is_coming(int item) {
-  return (item >= kWidescreen && item <= kHighFps) || (item >= kMapping && item <= kGyro) || (item >= kLanguage && item <= kSkipIntro);
+  return (item >= kWidescreen && item <= kHighFps) || (item >= kIcons && item <= kGyro) || (item >= kLanguage && item <= kSkipIntro);
 }
 }  // namespace
 
@@ -70,7 +74,9 @@ void Menu::show(bool in_tv) {
   snow_until_ = {};
   if (!from_credits_ || !in_tv)
     channel_ = row_ = 0;
-  confirm_ = from_credits_ = to_credits_ = false;
+  confirm_ = from_credits_ = to_credits_ = mapping_ = false;
+  listening_.reset();
+  message_.clear();
 }
 
 void Menu::hide() { state_ = State::Closed; }
@@ -144,6 +150,15 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
       cancel_textures();
     return;
   }
+  if (listening_) {
+    if (a.toggle || now >= listen_until_)
+      heard("Nothing changed.");
+    return;
+  }
+  if (mapping_ && !a.toggle) {
+    act_buttons(a);
+    return;
+  }
   if (a.toggle || a.back) {
     play(OptionUi::Sound::Back);
     close();
@@ -189,6 +204,9 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
       if (game_changed)
         game_changed(g);
     } else if (item == kResetControls) {
+      if (reset_buttons)
+        for (int device : {0, 1})
+          reset_buttons(device);
       g.rumble = 0;
       if (game_changed)
         game_changed(g);
@@ -196,6 +214,9 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
       restore_picture(v);
       if (item == kResetAll && game_reset)
         game_reset();
+      if (item == kResetAll && reset_buttons)
+        for (int device : {0, 1})
+          reset_buttons(device);
     }
     return;
   }
@@ -211,6 +232,16 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
       play(OptionUi::Sound::Accept);
       to_credits_ = true;
       close();
+    }
+    return;
+  }
+  if (item == kMapping) {
+    if (a.accept) {
+      play(OptionUi::Sound::Accept);
+      mapping_ = true;
+      device_ = buttons.controller ? 0 : 1;
+      row_ = slot_ = 0;
+      message_.clear();
     }
     return;
   }
@@ -291,6 +322,54 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
     changed(v, section, key, value);
 }
 
+// La página de los botones: ocho acciones con dos botones cada una, y restaurar.
+void Menu::act_buttons(const MenuInput::Actions& a) {
+  if (a.back) {
+    play(OptionUi::Sound::Back);
+    mapping_ = confirm_ = false;
+    const std::vector<int> rows = items();
+    row_ = int(std::find(rows.begin(), rows.end(), kMapping) - rows.begin());
+    return;
+  }
+  if (a.channel != 0 || a.dx != 0 || a.dy != 0) {
+    if (a.channel != 0)
+      device_ ^= 1;
+    else if (a.dy != 0)
+      row_ = (row_ + a.dy + kPadActions + 1) % (kPadActions + 1);
+    else if (row_ < kPadActions)
+      slot_ ^= 1;
+    confirm_ = false;
+    message_.clear();
+    play(OptionUi::Sound::Move);
+  }
+  if (row_ == kPadActions) {
+    if (a.accept) {
+      play(OptionUi::Sound::Accept);
+      if (confirm_ && reset_buttons)
+        reset_buttons(device_);
+      message_ = confirm_ ? "Done." : "";
+      confirm_ = !confirm_;
+    }
+    return;
+  }
+  if (device_ == 0 && !buttons.controller)
+    return;
+  if (a.accept) {
+    play(OptionUi::Sound::Accept);
+    listening_ = Slot{device_, row_, slot_};
+    listen_until_ = Clock::now() + kListenTime;
+  } else if (a.clear && clear_button) {
+    play(OptionUi::Sound::Back);
+    message_ = clear_button(device_, row_, slot_);
+  }
+}
+
+void Menu::heard(std::string message) {
+  listening_.reset();
+  message_ = std::move(message);
+  play(OptionUi::Sound::Accept);
+}
+
 std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) const {
   const auto on_off = [](bool b) { return b ? "On" : "Off"; };
   if (is_rumble(item))
@@ -322,6 +401,7 @@ std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) cons
   case kNewEffects: return v.wait_effects ? "Wait" : "Don't wait";
   case kOutput: return game.mono ? "Mono" : "Stereo";
   case kCredits: return "View";
+  case kMapping: return "Change";
   case kVersion: return GATCHA_VERSION;
   default: return "";
   }
@@ -347,7 +427,7 @@ std::string Menu::help_text(int item, const Values& v) const {
   case kModernFont: return "Will draw messages and battle numbers with a cleaner, modern font. The original stays the default.";
   case kSmoothEdges: return "Will soften jagged edges and keep far away floors sharp.";
   case kHighFps: return "Will add in-between frames for smoother motion on fast screens. The game speed stays the same.";
-  case kMapping: return "Will let you choose what each button does, on the controller and on the keyboard.";
+  case kMapping: return "Choose what each button does, on your controller and on the keyboard and mouse.";
   case kIcons: return "Will show your own controller's buttons in the game: Xbox, PlayStation, Switch or Steam Deck.";
   case kGyro: return "Will let you aim by tilting the Steam Deck or a controller with a gyroscope.";
   case kLanguage: return "Will translate the game into Spanish, on your own machine and from your own disc.";
@@ -478,61 +558,93 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   text(title, W - 30, 39, 46, IM_COL32(39, 227, 60, 255), "CH " + std::to_string(channel_ + 1), 1, true);
   fill(30, 66, W - 60, 4, kValue);
 
-  // Filas.
+  // Filas, o la página de los botones.
   const std::vector<int> rows = items();
   const int count = int(rows.size());
-  const int current = textures.running ? int(std::find(rows.begin(), rows.end(), kMake) - rows.begin()) : std::min(row_, count - 1);
-  const bool dense = count > 7;
-  const float row = dense ? 40.f : 54.f, size = dense ? 25.f : 28.f;
-  // Las que no caben, desplazando la lista con la elegida en el centro.
-  constexpr int kVisible = 10;
-  const int shown = std::min(count, kVisible), first = std::clamp(current - shown / 2, 0, count - shown);
-  if (count > shown) {
-    const float track = float(shown) * row - 8, step = track / float(count);
-    fill(W - 21, 81, 5, track, kTab, 2.5f);
-    fill(W - 21, 81 + float(first) * step, 5, float(shown) * step, kValue, 2.5f);
-  }
-  for (int i = first; i < first + shown; ++i) {
-    const int item = rows[size_t(i)];
-    const float y = 77 + float(i - first) * row, mid = y + row / 2;
-    const bool off = locked(item) && item != kVersion;
-    const bool on = i == current;
-    if (on) {
-      fill(30, y, W - 60, row, kBar, 20);
-      const ImVec2 c = at(48, mid);  // el tornillo
-      list.AddCircleFilled(c, 21 * s, IM_COL32(16, 16, 10, 255));
-      list.AddCircleFilled(c, 18 * s, kValue);
-      for (const float d : {-8.f, 8.f})
-        list.AddLine({c.x - 8 * s, c.y - d * s}, {c.x + 8 * s, c.y + d * s}, IM_COL32(122, 106, 0, 255), 8 * s);
-    }
-    text(title, 76, mid, size, off ? kGray : on ? kChosen : kLabel, kNames[item], 0, true);
-    const bool arrows = on && !locked(item) && !confirms(item) && item != kMake && item != kCredits;
-    const float right = W - 46 - (arrows ? 22 : 0);
-    float used = 0;
-    if (is_volume(item)) {
-      constexpr float kBlock = 8, kGap = 4, kNumber = 58;
-      constexpr int kBlocks = GameOptions::kMaxVolume / kVolumeStep;
-      const int volume = game.volume[size_t(item - kMusic)];
-      used = kNumber + float(kBlocks) * (kBlock + kGap) - kGap;
-      for (int b = 0; b < kBlocks; ++b) {
-        const bool lit = b * kVolumeStep < volume;
-        const float h = lit ? 25.f : 5.f;
-        fill(right - used + float(b) * (kBlock + kGap), mid - h / 2, kBlock, h, lit ? IM_COL32(37, 224, 58, 255) : IM_COL32(31, 58, 37, 255));
+  const int current = mapping_ ? row_ : textures.running ? int(std::find(rows.begin(), rows.end(), kMake) - rows.begin()) : std::min(row_, count - 1);
+  const auto screw = [&](float y) {
+    const ImVec2 c = at(48, y);
+    list.AddCircleFilled(c, 21 * s, IM_COL32(16, 16, 10, 255));
+    list.AddCircleFilled(c, 18 * s, kValue);
+    for (const float d : {-8.f, 8.f})
+      list.AddLine({c.x - 8 * s, c.y - d * s}, {c.x + 8 * s, c.y + d * s}, IM_COL32(122, 106, 0, 255), 8 * s);
+  };
+  if (mapping_) {
+    constexpr const char* kDevices[] = {"Controller", "Keyboard and mouse"};
+    text(title, 76, 95, 22, device_ == 0 ? kValue : kGray, kDevices[0]);
+    text(title, 76 + width(title, 22, kDevices[0]) + 28, 95, 22, device_ == 1 ? kValue : kGray, kDevices[1]);
+    constexpr float kRow = 40, kCell = 158, kCellGap = 8;
+    for (int i = 0; i <= kPadActions; ++i) {
+      const float y = 116 + float(i) * kRow, mid = y + kRow / 2;
+      const bool on = i == current;
+      if (on) {
+        fill(30, y, W - 60, kRow, kBar, 20);
+        screw(mid);
       }
-      text(title, right, mid, size, kValue, std::to_string(volume), 1, true);
-    } else {
-      const std::string value = value_text(item, values, auto_text);
-      used = width(title, size, value);
-      text(title, right, mid, size, off ? kGray : kValue, value, 1, true);
+      text(title, 76, mid, 24, on ? kChosen : kLabel, i < kPadActions ? kActionNames[i] : "Reset these buttons", 0, true);
+      if (i == kPadActions) {
+        if (on && confirm_)
+          text(title, W - 46, mid, 24, kValue, "Are you sure?", 1, true);
+        break;
+      }
+      for (int c = 0; c < ButtonMap::kSlots; ++c) {
+        const float x = W - 42 - kCell * float(ButtonMap::kSlots - c) - kCellGap * float(ButtonMap::kSlots - 1 - c);
+        const bool chosen = on && c == slot_, waiting = chosen && listening_;
+        fill(x, y + 4, kCell, kRow - 8, chosen ? kValue : IM_COL32(10, 11, 13, 160), 9);
+        const std::string name = waiting ? "Press..." : device_ == 0 && !buttons.controller ? "-" : buttons.names[size_t(device_)][size_t(i)][size_t(c)];
+        const float fit = std::min(21.f, 21.f * (kCell - 14) / std::max(1.f, width(title, 21, name)));
+        text(title, x + kCell / 2, mid, fit, chosen ? IM_COL32(27, 21, 0, 255) : kValue, name, .5f);
+      }
     }
-    if (arrows) {
-      const float a = right + 10, b = right - used - 10;
-      list.AddTriangleFilled(at(a, mid - 6), at(a + 11, mid), at(a, mid + 6), kValue);
-      list.AddTriangleFilled(at(b, mid - 6), at(b, mid + 6), at(b - 11, mid), kValue);
+  } else {
+    const bool dense = count > 7;
+    const float row = dense ? 40.f : 54.f, size = dense ? 25.f : 28.f;
+    // Las que no caben, desplazando la lista con la elegida en el centro.
+    constexpr int kVisible = 10;
+    const int shown = std::min(count, kVisible), first = std::clamp(current - shown / 2, 0, count - shown);
+    if (count > shown) {
+      const float track = float(shown) * row - 8, step = track / float(count);
+      fill(W - 21, 81, 5, track, kTab, 2.5f);
+      fill(W - 21, 81 + float(first) * step, 5, float(shown) * step, kValue, 2.5f);
     }
-    if (item == kMake && textures.running && textures.total) {
-      fill(76, y + row - 6, W - 122, 4, kGlass);
-      fill(76, y + row - 6, (W - 122) * float(textures.done) / float(textures.total), 4, kValue);
+    for (int i = first; i < first + shown; ++i) {
+      const int item = rows[size_t(i)];
+      const float y = 77 + float(i - first) * row, mid = y + row / 2;
+      const bool off = locked(item) && item != kVersion;
+      const bool on = i == current;
+      if (on) {
+        fill(30, y, W - 60, row, kBar, 20);
+        screw(mid);
+      }
+      text(title, 76, mid, size, off ? kGray : on ? kChosen : kLabel, kNames[item], 0, true);
+      const bool arrows = on && !locked(item) && !confirms(item) && item != kMake && item != kCredits && item != kMapping;
+      const float right = W - 46 - (arrows ? 22 : 0);
+      float used = 0;
+      if (is_volume(item)) {
+        constexpr float kBlock = 8, kGap = 4, kNumber = 58;
+        constexpr int kBlocks = GameOptions::kMaxVolume / kVolumeStep;
+        const int volume = game.volume[size_t(item - kMusic)];
+        used = kNumber + float(kBlocks) * (kBlock + kGap) - kGap;
+        for (int b = 0; b < kBlocks; ++b) {
+          const bool lit = b * kVolumeStep < volume;
+          const float h = lit ? 25.f : 5.f;
+          fill(right - used + float(b) * (kBlock + kGap), mid - h / 2, kBlock, h, lit ? IM_COL32(37, 224, 58, 255) : IM_COL32(31, 58, 37, 255));
+        }
+        text(title, right, mid, size, kValue, std::to_string(volume), 1, true);
+      } else {
+        const std::string value = value_text(item, values, auto_text);
+        used = width(title, size, value);
+        text(title, right, mid, size, off ? kGray : kValue, value, 1, true);
+      }
+      if (arrows) {
+        const float a = right + 10, b = right - used - 10;
+        list.AddTriangleFilled(at(a, mid - 6), at(a + 11, mid), at(a, mid + 6), kValue);
+        list.AddTriangleFilled(at(b, mid - 6), at(b, mid + 6), at(b - 11, mid), kValue);
+      }
+      if (item == kMake && textures.running && textures.total) {
+        fill(76, y + row - 6, W - 122, 4, kGlass);
+        fill(76, y + row - 6, (W - 122) * float(textures.done) / float(textures.total), 4, kValue);
+      }
     }
   }
 
@@ -543,7 +655,20 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   const float tag = width(title, 17, page) + 18;
   fill(30, H - 131, tag, 22, kHelp);
   text(title, 39, H - 120, 17, IM_COL32(0, 0, 0, 255), page);
-  const std::string help = help_text(rows[size_t(current)], values);
+  const int item = mapping_ ? int(kMapping) : rows[size_t(current)];
+  std::string help = help_text(item, values);
+  if (mapping_) {
+    if (listening_)
+      help = device_ == 0 ? "Press the new button on your controller." : "Press the new key or mouse button.";
+    else if (!message_.empty())
+      help = message_;
+    else if (device_ == 0 && !buttons.controller)
+      help = "No controller connected.";
+    else if (current == kPadActions)
+      help = confirm_ ? "Press A again to reset." : std::string("Puts the buttons of ") + (device_ == 0 ? "this controller" : "the keyboard and mouse") + " back as they came.";
+    else
+      help = "Two buttons for each action. In menus you always move with the stick, the D-pad or the arrows, and this menu never changes.";
+  }
   float x = 30 + tag + 10, y = H - 120;
   for (size_t p = 0; p < help.size();) {
     const size_t e = std::min(help.find(' ', p), help.size());
@@ -561,20 +686,27 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   // Pie: los botones.
   fill(0, H - 56, W, 56, IM_COL32(22, 24, 29, 255));
   struct Button { const char *key, *what; ImU32 color; };
-  const bool act_only = confirms(rows[size_t(current)]) || rows[size_t(current)] == kMake || rows[size_t(current)] == kCredits;
-  std::vector<Button> buttons;
+  const bool act_only = confirms(item) || item == kMake || item == kCredits || item == kMapping;
+  std::vector<Button> keys;
   if (textures.running)
-    buttons = {{"B", "Cancel", IM_COL32(190, 48, 48, 255)}};
+    keys = {{"B", "Cancel", IM_COL32(190, 48, 48, 255)}};
+  else if (listening_)
+    keys = {{device_ == 0 ? "View" : "Esc", "Leave as it was", IM_COL32(59, 62, 72, 255)}};
+  else if (mapping_)
+    keys = {{"A", current == kPadActions ? "Select" : "Change", IM_COL32(29, 146, 60, 255)}, {"Y", "Clear", IM_COL32(59, 62, 72, 255)},
+            {"L1 R1", device_ == 0 ? "Keyboard" : "Controller", IM_COL32(59, 62, 72, 255)}, {"B", "Back", IM_COL32(190, 48, 48, 255)}};
   else
-    buttons = {{"A", act_only ? "Select" : "Change", IM_COL32(29, 146, 60, 255)}, {"L1 R1", "Channel", IM_COL32(59, 62, 72, 255)}, {"B", "Back", IM_COL32(190, 48, 48, 255)}};
-  if (!textures.running && locked(rows[size_t(current)]))
-    buttons.erase(buttons.begin());
+    keys = {{"A", act_only ? "Select" : "Change", IM_COL32(29, 146, 60, 255)}, {"L1 R1", "Channel", IM_COL32(59, 62, 72, 255)}, {"B", "Back", IM_COL32(190, 48, 48, 255)}};
+  if (!textures.running && !mapping_ && locked(item))
+    keys.erase(keys.begin());
+  if (mapping_ && !listening_ && current == kPadActions)  // en restaurar no hay nada que quitar
+    keys.erase(keys.begin() + 1);
   const auto cap = [&](const Button& b) { return std::max(36.f, width(title, 17, b.key) + 18); };
-  float total = 28 * float(buttons.size() - 1);
-  for (const Button& b : buttons)
+  float total = 28 * float(keys.size() - 1);
+  for (const Button& b : keys)
     total += cap(b) + 8 + width(title, 19, b.what);
   x = (W - total) / 2;
-  for (const Button& b : buttons) {
+  for (const Button& b : keys) {
     const float w = cap(b);
     fill(x, H - 44, w, 32, IM_COL32(10, 11, 13, 255), 9);
     fill(x, H - 44, w, 28, b.color, 9);

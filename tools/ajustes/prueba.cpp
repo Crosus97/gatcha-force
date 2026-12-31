@@ -103,6 +103,54 @@ static void test_menu_input() {
   CHECK(gate.buttons == 0xFFFF && gate.stick);
 }
 
+// Asignar botones: ninguno hace dos cosas y ninguna acción se queda sin botón.
+static void test_button_map() {
+  using R = ButtonMap::Result;
+  ButtonMap start;
+  for (int a = 0; a < kPadActions; ++a)
+    start.slot[size_t(a)][0] = ButtonCode(100 + a);
+  start.slot[kActionA][1] = 200;
+  int other = -1;
+  ButtonMap m = start;
+  CHECK(m.assign(kActionB, 1, 300, other) == R::Done && m.slot[kActionB] == (std::array<ButtonCode, 2>{101, 300}));
+  CHECK(m.assign(kActionX, 0, 101, other) == R::Swapped && other == kActionB);
+  CHECK(m.slot[kActionX][0] == 101 && m.slot[kActionB] == (std::array<ButtonCode, 2>{102, 300}));
+  m = start;
+  CHECK(m.assign(kActionX, 1, 101, other) == R::Taken && other == kActionB && m == start);
+  CHECK(m.assign(kActionX, 1, 100, other) == R::Done && m.slot[kActionA] == (std::array<ButtonCode, 2>{200, 0}) && m.slot[kActionX][1] == 100);
+  m = start;
+  CHECK(m.assign(kActionA, 0, 100, other) == R::Done && m == start);
+  CHECK(m.assign(kActionA, 0, 200, other) == R::Done && m.slot[kActionA] == (std::array<ButtonCode, 2>{200, 100}));
+  CHECK(m.assign(kActionB, 1, 101, other) == R::Done && m.slot[kActionB] == (std::array<ButtonCode, 2>{101, 0}));
+  CHECK(!m.clear(kActionB, 0) && m.clear(kActionB, 1) && m.clear(kActionA, 0) && m.slot[kActionA] == (std::array<ButtonCode, 2>{100, 0}));
+  // Al azar: siempre se cumplen las dos cosas.
+  uint32_t seed = 1;
+  const auto next = [&](uint32_t n) { return (seed = seed * 1664525u + 1013904223u) / 65536u % n; };
+  m = start;
+  bool good = true;
+  for (int i = 0; i < 20000; ++i) {
+    if (next(4) == 0)
+      m.clear(int(next(kPadActions)), int(next(2)));
+    else
+      m.assign(int(next(kPadActions)), int(next(2)), 100 + next(14), other);
+    for (int a = 0; a < kPadActions; ++a) {
+      good = good && m.slot[size_t(a)][0] != 0;
+      for (int b = 0; b < kPadActions * 2; ++b)
+        for (int c = 0; c < b; ++c)
+          good = good && (m.slot[size_t(b / 2)][size_t(b % 2)] == 0 || m.slot[size_t(b / 2)][size_t(b % 2)] != m.slot[size_t(c / 2)][size_t(c % 2)]);
+    }
+  }
+  CHECK(good);
+  // Lo pulsado al asignar no cuenta para el menú hasta soltarlo.
+  MenuInput in;
+  MenuInput::Clock::time_point t{std::chrono::seconds(1)};
+  const auto step = [&](MenuInput::Pad p) { return in.update(p, true, t += std::chrono::milliseconds(16)); };
+  in.swallow();
+  CHECK(!step({.button = 0x0100}).accept && !step({.button = 0x0100}).accept && !step({}).accept && step({.button = 0x0100}).accept);
+  in.swallow();
+  CHECK(!step({.select = true}).toggle && !step({}).toggle && step({.button = 0x0800}).clear);
+}
+
 int main(int argc, char** argv) {
   if (argc < 2)
     return 2;
@@ -224,6 +272,7 @@ int main(int argc, char** argv) {
   CHECK(!fs::exists(dir / "config" / "ajustes.ini.tmp"));
 
   test_menu_input();
+  test_button_map();
 
   std::printf(failures ? "%d fallos\n" : "ajustes: todo bien\n", failures);
   return failures != 0;

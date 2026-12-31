@@ -112,8 +112,18 @@ Guest::Pads Guest::next_pads() {
       std::printf("[pad] guion: botones %04X en la lectura %llu\n", p.button, static_cast<unsigned long long>(n));
       std::fflush(stdout);
     }
-    if (n >= p.first && n <= p.last)
-      pads[0].button |= p.button;
+    if (n >= p.first && n <= p.last) {
+      Pad& pad = pads[0];
+      pad.button |= p.button;
+      if (p.button & 0x0040)  // con el gatillo hasta el fondo, como en el mando
+        pad.trigger_l = 255;
+      if (p.button & 0x0020)
+        pad.trigger_r = 255;
+      if (p.stick_x | p.stick_y)
+        pad.stick_x = p.stick_x, pad.stick_y = p.stick_y;
+      if (p.substick_x | p.substick_y)
+        pad.substick_x = p.substick_x, pad.substick_y = p.substick_y;
+    }
   }
   return pads;
 }
@@ -126,6 +136,13 @@ bool Guest::set_pad_script(const std::string& text, std::string& error) {
   } kButtons[] = {{"LEFT", 0x0001}, {"RIGHT", 0x0002}, {"DOWN", 0x0004}, {"UP", 0x0008},
                   {"Z", 0x0010},    {"R", 0x0020},     {"L", 0x0040},    {"A", 0x0100},
                   {"B", 0x0200},    {"X", 0x0400},     {"Y", 0x0800},    {"START", 0x1000}};
+  // Palancas al tope: S, la principal, y C, la amarilla.
+  static constexpr struct {
+    std::string_view name;
+    int8_t x, y;
+    bool c;
+  } kSticks[] = {{"SU", 0, 72, false}, {"SD", 0, -72, false}, {"SL", -72, 0, false}, {"SR", 72, 0, false},
+                 {"CU", 0, 59, true},  {"CD", 0, -59, true},  {"CL", -59, 0, true},  {"CR", 59, 0, true}};
   pad_script_.clear();
   size_t pos = 0;
   while (pos < text.size()) {
@@ -148,18 +165,24 @@ bool Guest::set_pad_script(const std::string& text, std::string& error) {
       if (length == 0 || *p != '\0')
         return bad();
     }
-    uint16_t button = 0;
+    PadPress press{first, first + length - 1, 0};
     for (size_t b = names; b <= colon;) {
       const size_t e = std::min(item.find('+', b), colon);
       const std::string_view name = std::string_view(item).substr(b, e - b);
       const auto* found = std::find_if(std::begin(kButtons), std::end(kButtons),
                                        [&](const auto& k) { return k.name == name; });
-      if (found == std::end(kButtons))
+      const auto* stick = std::find_if(std::begin(kSticks), std::end(kSticks), [&](const auto& k) { return k.name == name; });
+      if (found != std::end(kButtons)) {
+        press.button |= found->bit;
+      } else if (stick != std::end(kSticks)) {
+        (stick->c ? press.substick_x : press.stick_x) = int8_t((stick->c ? press.substick_x : press.stick_x) + stick->x);
+        (stick->c ? press.substick_y : press.stick_y) = int8_t((stick->c ? press.substick_y : press.stick_y) + stick->y);
+      } else {
         return bad();
-      button |= found->bit;
+      }
       b = e + 1;
     }
-    pad_script_.push_back({first, first + length - 1, button});
+    pad_script_.push_back(press);
   }
   return true;
 }

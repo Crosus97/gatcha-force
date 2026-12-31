@@ -5,7 +5,7 @@
 namespace gatcha {
 namespace {
 constexpr uint16_t kLeft = 0x0001, kRight = 0x0002, kDown = 0x0004, kUp = 0x0008, kZ = 0x0010, kR = 0x0020,
-                   kL = 0x0040, kA = 0x0100, kB = 0x0200,
+                   kL = 0x0040, kA = 0x0100, kB = 0x0200, kY = 0x0800,
                    kStart = 0x1000;
 constexpr auto kFirstRepeat = std::chrono::milliseconds(400), kNextRepeat = std::chrono::milliseconds(120);
 constexpr auto kStall = std::chrono::milliseconds(100);
@@ -47,6 +47,11 @@ MenuInput::Actions MenuInput::update(const Pad& pad, bool open, Clock::time_poin
   else if (now - seen_ > kStall)  // la ventana se ha quedado parada: ese tiempo no cuenta como botón mantenido
     repeat_ += now - seen_;
   seen_ = now;
+  if (quiet_) {
+    quiet_ = pad.button != 0 || pad.select || dx != 0 || dy != 0;
+    select_alone_ = false;
+    return {};
+  }
   if (!open)
     return out;
   if (moved || now >= repeat_) {
@@ -57,6 +62,7 @@ MenuInput::Actions MenuInput::update(const Pad& pad, bool open, Clock::time_poin
   }
   out.accept = (pressed & (kA | kStart)) != 0;
   out.back = (pressed & kB) != 0;
+  out.clear = (pressed & kY) != 0;
   if (!pad.select)  // Select + R1 es el contador
     out.channel = int((pressed & (kR | kZ)) != 0) - int((pressed & kL) != 0);
   return out;

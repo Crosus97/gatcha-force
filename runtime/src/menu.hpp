@@ -1,6 +1,7 @@
 // Menú de ajustes (docs/MENU-AJUSTES.md, «El menú dentro de la tele»). Todo desde el hilo principal.
 #pragma once
 
+#include "button_map.hpp"
 #include "option_ui.hpp"
 #include "settings.hpp"
 
@@ -8,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,11 +30,14 @@ public:
   struct Actions {
     bool toggle = false;  // Select, al soltarlo y sin haber pulsado otro botón mientras tanto
     bool accept = false, back = false;
+    bool clear = false;  // Y: quitar un botón asignado
     int dx = 0, dy = 0;  // un paso; se repite si se mantiene
     int channel = 0;     // L, anterior; R o Z (R1), siguiente
   };
   // Una lectura del mando. Las acciones, salvo `toggle`, solo salen con el menú abierto.
   Actions update(const Pad& pad, bool open, Clock::time_point now);
+  // Nada de lo que esté pulsado cuenta hasta soltarlo todo: es el botón que se está asignando.
+  void swallow() { quiet_ = true; }
   // Tras cada update, con el estado final del menú: lo que puede ver el juego. Con el menú abierto, nada; al
   // cerrarlo, lo que siga pulsado se calla hasta que se suelta.
   struct Gate {
@@ -46,7 +51,7 @@ private:
   bool select_ = false, select_alone_ = false;
   int dx_ = 0, dy_ = 0;
   Clock::time_point repeat_{}, seen_{};
-  bool was_open_ = false, stick_held_ = false;
+  bool was_open_ = false, stick_held_ = false, quiet_ = false;
   uint16_t held_ = 0;
 };
 
@@ -79,6 +84,17 @@ public:
     Problem problem = Problem::None;
   } textures;
   std::function<void()> make_textures, cancel_textures;
+  // Botones del jugador 1. Lo rellena el programa mientras wants_buttons(): en [0], el mando; en [1], teclado y ratón.
+  struct Buttons {
+    bool controller = false;
+    std::array<std::array<std::array<std::string, ButtonMap::kSlots>, kPadActions>, 2> names;
+  } buttons;
+  std::function<std::string(int device, int action, int slot)> clear_button;  // devuelve qué decir
+  std::function<void(int device)> reset_buttons;
+  struct Slot { int device, action, slot; };
+  bool wants_buttons() const { return open() && mapping_; }
+  const std::optional<Slot>& listening() const { return listening_; }  // a la espera del botón nuevo
+  void heard(std::string message);                                     // ya está, o se ha dejado: qué decir
   // Salir del juego, ya confirmado. El programa se cierra con el juego parado, para no cortar un guardado.
   std::function<void()> quit;
   // Se llama con cada cambio: la sección, la clave y el valor de ajustes.ini.
@@ -110,6 +126,7 @@ private:
   bool locked(int item) const;     // en gris: se lee, pero no se cambia
   std::string value_text(int item, const Values& values, uint32_t auto_text) const;
   std::string help_text(int item, const Values& values) const;
+  void act_buttons(const MenuInput::Actions& actions);
   void restore_picture(Values& values);
   void play(OptionUi::Sound s) const {
     if (in_tv_ && sound)
@@ -121,6 +138,11 @@ private:
   bool in_tv_ = false;
   Clock::time_point since_{}, snow_until_{};
   int channel_ = 0, row_ = 0;
+  bool mapping_ = false;  // en la página de los botones
+  int device_ = 0, slot_ = 0;
+  std::optional<Slot> listening_;
+  Clock::time_point listen_until_{};
+  std::string message_;
   bool confirm_ = false, quitting_ = false, to_credits_ = false, from_credits_ = false;
   ImFont *font_ = nullptr, *title_ = nullptr;
 };

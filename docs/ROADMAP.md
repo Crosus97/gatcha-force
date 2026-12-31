@@ -66,7 +66,7 @@ falta recompilar. Esperaba el menú de la tele, que no iba en ella.
 
 Para el catálogo de RecompLauncher (decidido el 30-12-2026: con la 0.2.0, no antes):
 - [x] capturas del juego en marcha (nunca en el repo);
-- [ ] icono propio: dibujado, a falta del visto bueno del usuario para añadirlo al repo;
+- [x] icono propio, en `packaging/icono/` (SVG, PNG e ICO): en el README, en la ventana y, en Windows, en el ejecutable. Va en la versión siguiente a la 0.3.0;
 - [ ] VirusTotal del mismo fichero publicado;
 - [ ] envío de la ficha (`docs/FICHA-RECOMPLAUNCHER.md`), desde la cuenta del usuario.
 
@@ -86,14 +86,17 @@ preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU
   - [ ] con un mando de verdad en el PC. En la Deck, probado por el usuario (`~/gatcha-force-dev/menu-tv/6-menu-tele.sh`).
 - [x] Fase 3, sonido de 0 a 100 (31-12-2026), y Sound y Controls también en combate. Medida en Windows. Falta oírla.
 - [x] Fase 4, imagen (31-12-2026): sincronía vertical, contador de FPS y efectos nuevos (esperar o no). También, en gris y con «Coming soon», lo que está en
-      «Mejoras» y todavía no existe. Probada en Windows; falta la Deck.
+      «Mejoras» y todavía no existe. Probada en Windows y, por el usuario, en la Deck.
 - [x] Versión y commit a la vista (31-12-2026): en Extras, abajo a la derecha de ese canal, en el registro al arrancar, en los informes de fallo y en `--version`.
-- [ ] **Preparada la 0.3.0 (beta)** con todo lo anterior, a falta del permiso del usuario. Actualizar recompila el juego: hay cuatro ganchos nuevos.
+- [ ] **0.3.0 (beta), en pre-release** desde el 31-12-2026 (tag `v0.3.0`; el fichero descargado coincide). Falta el escaneo del usuario y su prueba en la Deck; si salen
+      bien, ya hay permiso para integrarla en `main` y pasarla a release normal. Actualizar recompila el juego: hay cuatro ganchos nuevos.
       Pasos, en `docs/PUBLICAR.md`. No lleva reasignar botones, que sale con «Coming soon».
       `dist/GatchaForce-0.3.0-Linux-x64.tar.xz`, hecho del commit `0e94a82`, que es donde va el tag `v0.3.0`. SHA-256:
       `d1614b4bfb31ba0ec51c29a30cb0063414c107c4d853509144ba00554b3da008`. Probado desde el fichero en Linux (WSL): `check-system.sh`, `comprueba-release` (nada
       del juego), `--prepare` entero, y el menú de la tele con una copia de partida. **Sin probar en la Deck**: ese paquete y la actualización.
-- [ ] **Lo siguiente: controles** (#23), para la versión de después.
+- [x] Fase 5, reasignar botones (#23, 31-12-2026), para la versión de después de la 0.3.0. Probada en Windows con mando virtual y teclado.
+- [ ] Sin probar de la fase 5: un mando de verdad en el PC, la Deck, los gatillos como botón nuevo y el ratón. La #23 se cierra con eso.
+- [ ] **Lo siguiente:** iconos de botones según el mando (#8) y fase 6, extras.
 
 Para compilar en Windows, el clon `C:\dev\gatcha-force` ya está en `feat/menu-tv`; los commits se le llevan desde el clon de WSL. En el
 portátil se prueba a 1280x800. No se borra `dist/`.

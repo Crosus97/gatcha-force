@@ -18,6 +18,8 @@
 //                     varios, en orden creciente, para medio segundo en cada uno y del todo en el último
 //   --guion TEXTO     pulsaciones para las pruebas: N:BOTONES[:DURACIÓN],... (N y duración en
 //                     llamadas a PADRead, una por fotograma; por ejemplo 600:A,900:START:10)
+//                     Botones: A B X Y Z L R START, UP DOWN LEFT RIGHT, y las palancas a fondo,
+//                     SU SD SL SR la principal y CU CD CL CR la C.
 //                     Sin guion, teclado en el puerto 1: WASD palanca, flechas cruceta, TFGH palanca C,
 //                     K o espacio A, J B, L X, I Y, U L, O R, P Z, Intro START
 //   --semilla N       fija el azar del juego, para repetir la misma demo
@@ -78,6 +80,7 @@
 #include "guest.hpp"
 #include "module_loader.hpp"
 #include "osd.hpp"
+#include "pad_bindings.hpp"
 #include "menu.hpp"
 #include "settings.hpp"
 #include "test_pad.hpp"
@@ -192,23 +195,23 @@ uint32_t texture_upscale_for(uint32_t height) {
 
 // Mandos de aurora (SDL3) → menú de ajustes y copia que lee PADRead nativa. Solo desde el hilo principal.
 void update_pads(gatcha::Guest& guest, gatcha::Osd& osd, gatcha::MenuInput& input, gatcha::Menu& menu,
-                 gatcha::Menu::Values& values, bool l1) {
+                 gatcha::Menu::Values& values) {
   PADStatus status[PAD_CHANMAX];
   PADRead(status);
-  // Select + R1 (Z) enseña u oculta los datos de rendimiento; el juego no ve esa Z.
+  // Select + R1 enseña u oculta los datos de rendimiento; mientras tanto el juego no ve los botones.
   static bool held = false;
-  const bool select = (status[0].extButton & PAD_BUTTON_BACK) != 0;
-  const bool combo = select && (status[0].button & PAD_TRIGGER_Z) != 0;
+  const gatcha::MenuInput::Pad raw = gatcha::pad_bindings::raw_pad();
+  const bool combo = raw.select && (raw.button & PAD_TRIGGER_Z) != 0;
   if (combo && !held)
     values.osd = osd.visible = !osd.visible;
   held = combo;
-  // L1 no es ningún botón del juego (L y R son L2 y R2): solo lo ve el menú.
-  const gatcha::MenuInput::Pad pad{
-      .button = uint16_t(status[0].button | (l1 && menu.open() ? PAD_TRIGGER_L : 0)), .select = select, .x = status[0].stickX, .y = status[0].stickY};
-  menu.act(input.update(pad, menu.open(), std::chrono::steady_clock::now()), values);
-  const auto gate = input.gate(pad, menu.open());
+  // El menú, con el mando tal cual; el juego, con los botones que haya elegido el jugador.
+  if (menu.listening())
+    input.swallow();
+  menu.act(input.update(raw, menu.open(), std::chrono::steady_clock::now()), values);
+  auto gate = input.gate({.button = status[0].button, .x = status[0].stickX, .y = status[0].stickY}, menu.open());
   if (combo)
-    status[0].button &= uint16_t(~PAD_TRIGGER_Z);
+    gate.buttons = 0;
   status[0].button &= gate.buttons;
   if (!(gate.buttons & PAD_BUTTON_A))
     status[0].analogA = 0;
@@ -583,6 +586,12 @@ int main(int argc, char* argv[]) {
 #endif
   config.emulateXfb = true;  // el juego presenta con su copia a la XFB (GXCopyDisp)
   const AuroraInfo info = aurora_initialize(argc, argv, &config);
+  if (const char* base = SDL_GetBasePath())
+    if (SDL_Surface* icon = SDL_LoadPNG((std::string(base) + "gatcha-force.png").c_str())) {
+      if (!SDL_SetWindowIcon(info.window, icon))
+        std::fprintf(stderr, "[ventana] sin icono: %s\n", SDL_GetError());
+      SDL_DestroySurface(icon);
+    }
   // Imagen 4:3 con bandas en pantallas de otra proporción. Hay que pedirlo: aurora declara FIT por
   // defecto, pero el ajuste que lo aplica arranca apagado y la imagen se estira.
   AuroraSetViewportPolicy(AURORA_VIEWPORT_FIT);
@@ -673,6 +682,8 @@ int main(int argc, char* argv[]) {
     guest.option_ui.change(o);
     save_game(changes);
   };
+  menu.clear_button = [](int d, int a, int s) { return gatcha::pad_bindings::clear(d, a, s); };
+  menu.reset_buttons = [](int d) { gatcha::pad_bindings::reset(d); };
   menu.game_reset = [save_game] {
     guest.option_ui.reset();
     save_game(gatcha::GameChoices::all({}));
@@ -708,7 +719,7 @@ int main(int argc, char* argv[]) {
   bool have_frame = false;
   uint32_t pipelines_seen = 0;
   double waited_seen = 0;
-  bool menu_was_open = false, menu_paused = false, l1 = false;
+  bool menu_was_open = false, menu_paused = false;
   std::optional<std::chrono::steady_clock::time_point> pause_until;  // --prueba-pausas
 #endif
   while (!exiting) {
@@ -716,10 +727,18 @@ int main(int argc, char* argv[]) {
     while (event != nullptr && event->type != AURORA_NONE) {
       if (event->type == AURORA_EXIT) exiting = true;
 #if GATCHA_HAVE_MODULE
-      if (event->type == AURORA_SDL_EVENT &&
-          (event->sdl.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || event->sdl.type == SDL_EVENT_GAMEPAD_BUTTON_UP) &&
-          event->sdl.gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER)
-        l1 = event->sdl.gbutton.down;
+      if (event->type == AURORA_SDL_EVENT) {
+        const auto slot = menu.listening();
+        const auto heard = gatcha::pad_bindings::heard(slot ? slot->device : 0, event->sdl);
+        if (slot && heard) {
+          menu_input.swallow();
+          menu.heard(heard->cancel     ? "Nothing changed."
+                     : heard->reserved ? "That one is for moving or for the menus. Choose another."
+                                       : gatcha::pad_bindings::assign(slot->device, slot->action, slot->slot, heard->code));
+          ++event;
+          continue;
+        }
+      }
       // Lo que cambie el sistema. No se pregunta en cada vuelta: en el modo juego de la Deck, la ventana nunca dice que está completa.
       if (event->type == AURORA_SDL_EVENT && !menu.always_fullscreen &&
           (event->sdl.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || event->sdl.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN))
@@ -743,7 +762,17 @@ int main(int argc, char* argv[]) {
     if (guest.option_ui.active() && !menu.open())
       menu.show(true);
     menu.game = guest.option_ui.options();
-    update_pads(guest, osd, menu_input, menu, values, l1);
+    if (menu.open()) {
+      menu.buttons.controller = gatcha::pad_bindings::connected(gatcha::pad_bindings::kController);
+      if (menu.wants_buttons())
+        for (int d : {0, 1}) {
+          const gatcha::ButtonMap map = gatcha::pad_bindings::read(d);
+          for (size_t a = 0; a < map.slot.size(); ++a)
+            for (size_t i = 0; i < map.slot[a].size(); ++i)
+              menu.buttons.names[size_t(d)][a][i] = gatcha::pad_bindings::name(map.slot[a][i]);
+        }
+    }
+    update_pads(guest, osd, menu_input, menu, values);
     if (quit && guest.paused())
       exiting = true;
     update_motors(guest, exiting || guest.paused());

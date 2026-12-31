@@ -326,6 +326,7 @@ release:
 	strip -o $(REL)/bin/dolrecomp $(RELB)/dolrecomp-build/dolrecomp
 	cp $(RELB)/font_ansi.bin $(RELB)/DroidSans.ttf $(RELB)/font_ansi-LICENSE.txt \
 		$(RELB)/LilitaOne-Regular.ttf $(RELB)/LilitaOne-OFL.txt $(REL)/bin/
+	cp packaging/icono/gatcha-force-512.png $(REL)/bin/gatcha-force.png
 	cp runtime/module/module_glue.c runtime/module/gg4e08_module.h runtime/sdk/GG4E08-hooks.txt $(REL)/module/
 	cp runtime/third_party/GXRuntime/include/core/*.h $(REL)/module/GXRuntime/include/core/
 	cp runtime/third_party/GXRuntime/src/core/cpu*.[ch] $(REL)/module/GXRuntime/src/core/

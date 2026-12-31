@@ -787,10 +787,19 @@ comentario del #5 con capturas de un vídeo del juego. Lo demás queda pendiente
 | A | Confirma: VERSUS → LOAD BOX DATA; START GAME → empieza la partida. "CONFIRM" en la barra inferior. | A, B |
 | A | "press the A Button" para leer la tarjeta (LOAD BOX DATA). | A (captura), B |
 | B | "BACK" en la barra inferior de LOAD BOX DATA. | A (captura), B |
-| B | En combate, icono rojo junto a "NO AMMO!" y "CHARGE B". Qué hace: pendiente. | D |
-| X | En menús de selección, icono con forma de riñón junto a "CPU". En combate, icono gris. Qué hace: pendiente. | D, B (atlas) |
-| Stick principal | "CHOOSE" en menús de selección. En combate, pendiente. | D |
-| Y, Z, L, R, stick C | Tienen icono en el atlas de botones (abajo). Qué hacen: pendiente. | B |
+| B | En combate, dispara: gasta munición y, mantenido, carga. | E |
+| X | En menús de selección, icono con forma de riñón junto a "CPU". En combate, ataque especial (G Red: puñetazo con impulso). | D, B (atlas), E |
+| Stick principal | "CHOOSE" en menús de selección. En combate, mueve; «quickly to side step». | D, E, F |
+| A | En combate, salta. | E |
+| START | En combate, pausa: «1 P PAUSE», RESUME y QUIT. | E |
+| R | En combate, cambia de objetivo: «Push the R Button to change targets!». | F |
+| Z | En combate, mantenido, apunta al aliado: «Hold down the Z Button to lock onto your ally». | F |
+| Y | En combate, con el indicador lleno, activa un modo más potente. Sin comprobar en el juego. | G |
+| L, stick C | Tienen icono en el atlas de botones (abajo). Con un solo enemigo y sin aliado no se ve que hagan nada. | B, E |
+
+**E**: runtime nativo, 31-12-2026, `--semilla 0x1234` y `--guion` hasta un combate de STORY con G Red contra un enemigo, y una pulsación de cada botón
+con capturas. **F**: textos del propio juego (entradas 2852 y 2855 de `afs_data`). **G**: [Giant Bomb](https://www.giantbomb.com/games/3030-17690/).
+En esa misma prueba, Y, Z, R y la cruceta tampoco hacían nada visible: no había aliado, ni segundo enemigo, ni indicador lleno.
 
 Etiquetas de la barra inferior que trae el juego (textura `tex1_320x160_…_8`): JOIN, CHOOSE,
 CONFIRM, BACK, SELECT, CPU, RULES, NEXT, EDIT, VIEW DATA, CHANGE, HIT, NAME LIST, ERASE. Con qué

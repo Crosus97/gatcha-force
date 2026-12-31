@@ -231,7 +231,7 @@ recompilar el módulo. El juego sigue llevando la cámara a la tele, y cargando 
 |---|---|
 | Picture | Pantalla, resolución interna, sincronía vertical, contador de FPS, efectos nuevos, texturas HD, modelo, generar, nitidez de los textos, *panorámico, fuente moderna, bordes suaves, más de 60 FPS*, restaurar |
 | Sound | Estéreo o mono; música, efectos y voces de 0 a 100; restaurar |
-| Controls | Vibración de cada jugador, *reasignar botones, iconos de botones, giroscopio*, restaurar |
+| Controls | Vibración de cada jugador, reasignar botones (fase 5), *iconos de botones, giroscopio*, restaurar |
 | Extras | Créditos del juego, *idioma, logros, saltar la introducción*, restaurar todo, salir |
 
 **Probado en Windows a 1280x800** (30-12-2026), con un mando virtual de SDL y copias de una partida:
@@ -316,3 +316,18 @@ salen los dos cambios del punto 5, que solo están probados en Windows.
 
 **Sin probar:** los avisos de TRADE y de la ranura B. El formateo (14 y 15) conserva su espera de 4 segundos al terminar, pero no
 debería salir: la tarjeta siempre está formateada.
+
+### Fase 5, reasignar botones (31-12-2026, #23)
+
+Controls, «Button mapping»: ocho acciones con dos botones cada una, para el mando y para teclado y ratón (L1 y R1 cambian de uno a otro). A, y luego
+el botón nuevo; Y quita el marcado; «Reset these buttons» restaura los de ese aparato y «Reset this tab», los de los dos.
+- **Dónde se guarda:** en `config/input.json`, con los perfiles de aurora. Cada mando recuerda los suyos. Solo jugador 1.
+- **No se puede quedar uno atascado:** el menú de ajustes lee el mando y el teclado en crudo (`pad_bindings::raw_pad`), así que se maneja siempre igual. Un
+  botón que ya usa otra acción se intercambia; si eso dejara a la otra sin ninguno, no se cambia. Ninguna acción se queda vacía. No se pueden asignar la
+  cruceta, las teclas de mover, F1, F2 ni el botón Guide; View y Esc dejan lo que había, y a los 6 segundos se deja solo.
+- **L y R:** el gatillo analógico va con su botón. Si R pasa a L1, R2 deja de contar.
+- Código: `button_map.*` (las reglas, sin SDL; pruebas en `tools/ajustes/prueba.cpp`), `pad_bindings.*` (aurora) y la página en `menu.cpp`.
+
+Probado en Windows a 1280×800 con mando virtual y teclas enviadas a la ventana: asignar, intercambiar, borrar, dejarlo, esperar, botón no permitido,
+restaurar, y que al reabrir el juego obedece (con A y X cambiados, STORY se abre con X y no con A). Sin probar: un mando de verdad, los gatillos como
+botón nuevo (el mando virtual no los pulsa), el ratón y la Deck.

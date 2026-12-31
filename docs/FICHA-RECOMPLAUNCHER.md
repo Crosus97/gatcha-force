@@ -26,7 +26,7 @@ de VirusTotal los hace el usuario desde su cuenta. Versión: **0.2.0 (beta)**.
 - **Créditos:** DolRecomp (ExpansionPak), aurora (encounter), Real-CUGAN y PBRify.
 - **Características:** solo «60 FPS» y «Controller support».
 - **IA:** «Yes», «Code» y «Writing». El formulario lo pregunta y avisa de que miran el GitHub; los commits llevan la coautoría de Claude.
-- **Icono:** obligatorio. Un diseño propio, no arte de Capcom.
+- **Icono:** `packaging/icono/gatcha-force-512.png`, aprobado por el usuario el 31-12-2026. Dibujo propio, con un robot parecido a Red.
 
 ## Capturas (de 1 a 4, del juego en marcha y no de menús)
 

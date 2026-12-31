@@ -401,6 +401,7 @@ private:
   struct PadPress {
     uint64_t first, last;
     uint16_t button;
+    int8_t stick_x = 0, stick_y = 0, substick_x = 0, substick_y = 0;
   };
   std::mutex pad_mutex_;
   Pads pads_{};

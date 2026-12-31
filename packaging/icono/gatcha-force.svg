@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- Icono de Gatcha Force. Dibujo propio: un robot que sale de una cápsula. Juguete de plástico, tornillos y engranajes; no lleva arte del juego. -->
+  <defs>
+    <linearGradient id="plastico" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8cc8f4"/><stop offset=".5" stop-color="#4a8fdc"/><stop offset="1" stop-color="#2659ad"/></linearGradient>
+    <radialGradient id="fondo" cx=".5" cy=".55" r=".7"><stop offset="0" stop-color="#ffe27a"/><stop offset=".5" stop-color="#ff9a2e"/><stop offset="1" stop-color="#e2491b"/></radialGradient>
+    <linearGradient id="oro" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff07a"/><stop offset=".55" stop-color="#f4cf2c"/><stop offset="1" stop-color="#d19a10"/></linearGradient>
+    <linearGradient id="rojo" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5a45"/><stop offset=".5" stop-color="#dc2b26"/><stop offset="1" stop-color="#8f1220"/></linearGradient>
+    <linearGradient id="verde" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fe05a"/><stop offset="1" stop-color="#1f8f3c"/></linearGradient>
+    <linearGradient id="blanco" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".6" stop-color="#e4eaf4"/><stop offset="1" stop-color="#a9b5cc"/></linearGradient>
+    <linearGradient id="cristal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#effbff"/><stop offset="1" stop-color="#7cc6ee"/></linearGradient>
+    <linearGradient id="negro" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a5270"/><stop offset="1" stop-color="#20263c"/></linearGradient>
+    <linearGradient id="gris" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d3daea"/><stop offset="1" stop-color="#8693b0"/></linearGradient>
+    <clipPath id="ventana"><rect x="104" y="104" width="816" height="816" rx="130"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="1008" height="1008" rx="216" fill="#14224f"/>
+  <rect x="32" y="32" width="960" height="960" rx="194" fill="url(#plastico)"/>
+  <path d="M70 250V226A156 156 0 0 1 226 70H800" fill="none" stroke="#fff" stroke-width="16" stroke-linecap="round" opacity=".75"/>
+  <rect x="86" y="86" width="852" height="852" rx="146" fill="#14224f"/>
+  <g clip-path="url(#ventana)">
+    <rect width="1024" height="1024" fill="url(#fondo)"/>
+    <g fill="#fff3a8" opacity=".5" transform="translate(512 560)"><path d="M-60-900L0 0 60-900z" transform="rotate(15)"/><path d="M-60-900L0 0 60-900z" transform="rotate(45)"/><path d="M-60-900L0 0 60-900z" transform="rotate(75)"/><path d="M-60-900L0 0 60-900z" transform="rotate(105)"/><path d="M-60-900L0 0 60-900z" transform="rotate(135)"/><path d="M-60-900L0 0 60-900z" transform="rotate(165)"/><path d="M-60-900L0 0 60-900z" transform="rotate(195)"/><path d="M-60-900L0 0 60-900z" transform="rotate(225)"/><path d="M-60-900L0 0 60-900z" transform="rotate(255)"/><path d="M-60-900L0 0 60-900z" transform="rotate(285)"/><path d="M-60-900L0 0 60-900z" transform="rotate(315)"/><path d="M-60-900L0 0 60-900z" transform="rotate(345)"/></g>
+    <path d="M231.0 273.0L233.6 226.0L290.4 226.0L293.0 273.0L329.2 284.8L359.0 248.2L404.9 281.6L379.3 321.2L401.7 352.0L447.3 340.0L464.8 393.9L420.9 410.9L420.9 449.1L464.8 466.1L447.3 520.0L401.7 508.0L379.3 538.8L404.9 578.4L359.0 611.8L329.2 575.2L293.0 587.0L290.4 634.0L233.6 634.0L231.0 587.0L194.8 575.2L165.0 611.8L119.1 578.4L144.7 538.8L122.3 508.0L76.7 520.0L59.2 466.1L103.1 449.1L103.1 410.9L59.2 393.9L76.7 340.0L122.3 352.0L144.7 321.2L119.1 281.6L165.0 248.2L194.8 284.8z" fill="url(#verde)" stroke="#14224f" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/><circle cx="262" cy="430" r="70" fill="#ffb640" stroke="#14224f" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <!-- Tapa -->
+  <g transform="translate(86 -52) rotate(24 512 400)">
+    <path d="M232 440a280 280 0 0 1 560 0z" fill="url(#cristal)" fill-opacity=".88" stroke="#14224f" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M300 372a212 212 0 0 1 108-120" fill="none" stroke="#fff" stroke-width="32" stroke-linecap="round"/>
+    <rect x="204" y="418" width="616" height="52" rx="26" fill="url(#oro)" stroke="#14224f" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/>
+  </g>
+  <!-- Robot: casco negro con franja roja, cara gris, ojos verdes, pecho rojo y hombros blancos -->
+  <g stroke="#14224f" stroke-width="26" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="292" y="300" width="92" height="270" rx="26" fill="url(#negro)" transform="rotate(-7 338 430)"/>
+    <rect x="640" y="300" width="92" height="270" rx="26" fill="url(#negro)" transform="rotate(7 686 430)"/>
+    <path d="M196 672v-32a96 96 0 0 1 192 0v32z" fill="url(#blanco)"/>
+    <path d="M636 672v-32a96 96 0 0 1 192 0v32z" fill="url(#blanco)"/>
+    <path d="M344 720V604l84-52h168l84 52v116z" fill="url(#rojo)"/>
+    <path d="M430 560h164l-34 90h-96z" fill="url(#gris)" stroke-width="20"/>
+    <path d="M372 470V350q0-126 140-126t140 126v120l-40 60H412z" fill="url(#negro)"/>
+    <path d="M412 420h200v92q0 34-30 54l-34 24h-72l-34-24q-30-20-30-54z" fill="url(#gris)" stroke-width="20"/>
+    <path d="M356 410h44v96l-18 22h-26q-18 0-18-18v-82q0-18 18-18zM668 410h-44v96l18 22h26q18 0 18-18v-82q0-18-18-18z" fill="url(#blanco)" stroke-width="20"/>
+    <path d="M466 216q46-20 92 0l-14 128h-64z" fill="url(#rojo)" stroke-width="20"/>
+    <path d="M392 366l120 34 120-34v56l-120 34-120-34z" fill="url(#negro)" stroke-width="16"/>
+  </g>
+  <path d="M424 440l72 22v26h-42q-18 0-22-16zM600 440l-72 22v26h42q18 0 22-16z" fill="#3dffa0" stroke="#14224f" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M480 548h64" stroke="#14224f" stroke-width="15" stroke-linecap="round"/>
+  <path d="M404 340q8-52 44-70" fill="none" stroke="#8fa0c8" stroke-width="16" stroke-linecap="round"/>
+  <g stroke="#14224f" stroke-width="13" stroke-linecap="round"><circle cx="276" cy="596" r="25" fill="#9aa6be"/><path d="M264 608l24-24"/><circle cx="748" cy="596" r="25" fill="#9aa6be"/><path d="M736 584l24 24"/></g>
+  <!-- Cápsula -->
+  <path d="M210 660a302 246 0 0 0 604 0z" fill="url(#plastico)" stroke="#14224f" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M272 730a236 186 0 0 0 116 108" fill="none" stroke="#e6f5ff" stroke-width="28" stroke-linecap="round" opacity=".9"/>
+  <rect x="176" y="630" width="672" height="66" rx="33" fill="url(#oro)" stroke="#14224f" stroke-width="26" stroke-linejoin="round" stroke-linecap="round"/>
+  <path d="M212 650h330" stroke="#fffbd0" stroke-width="12" stroke-linecap="round"/>
+  <path d="M492.2 712.4L493.4 685.6L530.6 685.6L531.8 712.4L554.3 721.7L574.1 703.6L600.4 729.9L582.3 749.7L591.6 772.2L618.4 773.4L618.4 810.6L591.6 811.8L582.3 834.3L600.4 854.1L574.1 880.4L554.3 862.3L531.8 871.6L530.6 898.4L493.4 898.4L492.2 871.6L469.7 862.3L449.9 880.4L423.6 854.1L441.7 834.3L432.4 811.8L405.6 810.6L405.6 773.4L432.4 772.2L441.7 749.7L423.6 729.9L449.9 703.6L469.7 721.7z" fill="url(#rojo)" stroke="#14224f" stroke-width="18" stroke-linejoin="round"/><circle cx="512" cy="792" r="36" fill="url(#oro)" stroke="#14224f" stroke-width="20"/>
+  <g transform="translate(128 128) rotate(20)"><circle r="50" fill="#14224f"/><circle r="38" fill="url(#oro)"/><path d="M-22 0h44M0-22v44" stroke="#8a6200" stroke-width="15" stroke-linecap="round"/></g><g transform="translate(896 128) rotate(-25)"><circle r="50" fill="#14224f"/><circle r="38" fill="url(#oro)"/><path d="M-22 0h44M0-22v44" stroke="#8a6200" stroke-width="15" stroke-linecap="round"/></g><g transform="translate(128 896) rotate(40)"><circle r="50" fill="#14224f"/><circle r="38" fill="url(#oro)"/><path d="M-22 0h44M0-22v44" stroke="#8a6200" stroke-width="15" stroke-linecap="round"/></g><g transform="translate(896 896) rotate(10)"><circle r="50" fill="#14224f"/><circle r="38" fill="url(#oro)"/><path d="M-22 0h44M0-22v44" stroke="#8a6200" stroke-width="15" stroke-linecap="round"/></g>
+</svg>
