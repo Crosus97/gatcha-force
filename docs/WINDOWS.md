@@ -1,0 +1,223 @@
+# Versión para Windows (#19): plan para la 0.4.0
+
+**Estado: propuesta del 31-12-2026, pendiente de aprobar. No hay nada programado.** Rama: `feat/windows`, sacada de `feat/menu-tv` (`ca334df`).
+
+Lo marcado como **medido** o **probado** se hizo el 31-12-2026 en el portátil (i7-12800H, 16 GB, NVIDIA T600, Windows 11 compilación 26300), en una
+carpeta temporal y sin cambiar el repo. El runtime de esas pruebas es el de `3c2e3cb` compilado con clang-cl. «Guía» es la documentación oficial de
+RecompLauncher: [DEVELOPERS.md](https://github.com/elripalda/RecompLauncher/blob/d2c9f9d65a3acfac4fd6412dd8961c21e029bffe/docs/DEVELOPERS.md), commit `d2c9f9d6`.
+
+## Resumen
+
+- **Es viable.** Con llvm-mingw, el C generado compila sin cambios. El juego funciona con esa DLL, con D3D12 y con Vulkan.
+- **Compilador:** llvm-mingw recortado, 54 MB dentro del `.zip`. El `.zip` entero rondará los 77 MB; el `.tar.xz` de Linux ocupa 110.
+- **Tiempo de `prepare`:** unos 3 min y 20 s en el portátil; 4 min y 28 s limitado a 4 núcleos.
+- **Tres problemas que no estaban previstos:**
+  1. Nuestros programas y las DLL de Dawn, SDL3 y nod necesitan el runtime de Visual C++, que no es software libre. `dxil.dll` tampoco lo es.
+  2. Smart App Control, de Windows 11, puede impedir el juego aunque firmemos: el módulo se compila en cada PC y nunca estará firmado.
+  3. Una ISO en una carpeta con eñe o tilde no se abre. El arreglo está probado.
+
+**Lo que tienes que decidir** está al final.
+
+## 1. Compilador para `prepare`
+
+**Propuesta: [llvm-mingw 20261006](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261006), variante UCRT x86_64.** Lleva LLVM 23.1.3, la misma versión
+que la release de Linux. Hay versiones más nuevas (20261215, con LLVM 23.1.8), pero conviene subir las dos plataformas a la vez.
+
+| Qué | Dato |
+|---|---|
+| Paquete original | 190.836.485 bytes, SHA-256 `317492c456aa27ee607a5919f1d2d38dcdc1112516a24d0bf4b00d078f52d17a`; 737 MB extraído |
+| Recortado, con ninja 1.13.2 | 138 MB en disco, **53,7 MB en `.zip`** |
+| Qué se queda | `clang-23.exe`, `ld.lld.exe`, 5 DLL suyas, `ninja.exe`, las 151 cabeceras que abre la compilación y 13 ficheros para enlazar |
+
+**Licencias** (textos dentro del propio paquete):
+
+| Parte | Licencia |
+|---|---|
+| clang, lld, libc++, libunwind, compiler-rt | Apache-2.0 con excepción de LLVM |
+| Cabeceras y bibliotecas de mingw-w64 | ZPL 2.1, con partes de dominio público, BSD o LGPL; el texto dice que es compatible con la GPL |
+| `libwinpthread-1.dll` | MIT, con partes de tipo BSD (`COPYING.winpthreads.txt`) |
+| ninja | Apache-2.0 |
+
+**Qué se ha probado:**
+- Los 351 ficheros (172 trozos, sus 172 copias de reserva y los 7 de `module/`) compilan y enlazan **sin cambiar ni el código generado ni los
+  submódulos**. Se usan las mismas opciones que en `runtime/launcher/main.cpp`, menos `-fPIC`, y con `-target x86_64-w64-mingw32`.
+- Al revés que en Linux, la DLL no puede dejar símbolos pendientes: se enlaza con UCRT. Solo pide UCRT y `KERNEL32.dll`, que vienen con Windows 10 y 11.
+- La DLL ocupa 112,6 MB. Al cargarla, el tamaño y la huella del DOL son los esperados.
+- **En el juego:** el runtime de siempre, reenlazado contra ella, llega al combate de la demo (5.380 fotogramas, D3D12). El trabajo por fotograma es de
+  5,28 ms, frente a 5,33 ms con el módulo de clang-cl: una pasada de cada uno.
+
+**Qué no está probado:** que el resultado sea igual bit a bit. El sonido de las dos pasadas no coincide, pero la demo sigue el reloj real y no se comprobó si
+dos pasadas del mismo ejecutable coinciden. Lo dirá `tools/verifica` (tarea 4).
+
+**Aurora y Dawn no se compilan en el PC del jugador:** van ya compilados en la release. Compilan en Windows con MSVC y clang-cl, también en CI
+(`.github/workflows/runtime.yml`). Con llvm-mingw no se ha probado y no hace falta: el módulo y el runtime solo se hablan por funciones de C.
+
+**Descartados:** el LLVM oficial para Windows (901 MB en `.tar.xz`) usa el destino MSVC, que necesita las cabeceras y bibliotecas de Visual Studio y del SDK.
+El CLANG64 de MSYS2, que propone la #19, no se ha probado: llvm-mingw ya cumple y viene en un solo fichero con huella fija.
+
+## 2. Lo que no es libre: runtime de Visual C++ y `dxil.dll`
+
+`CLAUDE.md` solo admite en la release herramientas propias o con licencia libre. Hoy el build de Windows no lo cumple:
+
+- **Runtime de Visual C++.** `gatcha-runtime.exe` pide `MSVCP140.dll`, `MSVCP140_ATOMIC_WAIT.dll` y `VCRUNTIME140*.dll`. `webgpu_dawn.dll`, `dxcompiler.dll`, `SDL3.dll`
+  y `nod.dll`, que aurora descarga ya compiladas, también piden parte de ellas (`llvm-readobj --coff-imports`). Windows no las garantiza, y repartirlas tiene
+  [condiciones de Microsoft](https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files).
+- **`dxil.dll`** va firmada por Microsoft, y el paquete de DXC trae para sus binarios `LICENSE-MS.txt`: exige indemnizar a Microsoft y prohíbe pasarla a una
+  licencia que obligue a dar el código. Es difícil de casar con la GPL.
+
+**`dxil.dll` se puede quitar.** Desde la 1.8.2502, DXC [firma los shaders sin ella](https://github.com/microsoft/DirectXShaderCompiler/releases/tag/v1.8.2502), pero Dawn se
+niega a arrancar D3D12 si no encuentra un fichero con ese nombre. Probado:
+
+| `dxil.dll` | Resultado |
+|---|---|
+| Quitada | D3D12 falla (`DynamicLib.Open: dxil.dll`), aurora pasa sola a Vulkan y el juego funciona |
+| Una DLL propia y vacía, de 7,7 KB | D3D12 funciona igual, con los shaders compilados desde cero |
+
+**Runtime de Visual C++, opciones:**
+
+| Opción | A favor | En contra |
+|---|---|---|
+| **A. Compilar Dawn, DXC, SDL3 y nod desde sus fuentes, con el runtime enlazado dentro** (recomendada) | El jugador no instala nada, y no va ninguna DLL de Microsoft. Permite quitar en Dawn la exigencia de `dxil.dll` | Primera compilación larga. aurora lo contempla (`AURORA_DAWN_PROVIDER=vendor`), pero no está probado. Dentro queda código del runtime de Microsoft, como en cualquier programa hecho con Visual Studio |
+| B. Pedir al jugador el paquete de Visual C++ | Nada que compilar. Muchos PC ya lo tienen | Es un instalador, y la guía pide «No admin rights, no installer» |
+| C. Meter sus DLL en el `.zip` | Lo más fácil | Rompe la regla del proyecto y cierra la firma gratuita (apartado 7) |
+
+## 3. Tiempo de `prepare`
+
+Proceso completo: sacar el DOL, traducir, compilar y enlazar, con Defender activo y enchufado.
+
+| Equipo | Hilos | Tiempo |
+|---|---|---|
+| i7-12800H, primera pasada (toolchain entero, 2,5 GB de RAM libres) | 20 | 203,6 s |
+| i7-12800H, segunda pasada (toolchain recortado) | 20 | 192,0 s |
+| i7-12800H limitado a 4 núcleos P | 8 | 267,7 s |
+| i7-12800H limitado a 4 núcleos E, los de bajo consumo | 4 | **unos 9 min y medio, estimado** |
+| Steam Deck, como referencia (0.3.0, Linux) | 8 | 458 s |
+
+- Casi todo es compilar: sacar el DOL y traducir suman menos de 1 s.
+- **La estimación:** 44 de los 351 ficheros tardan 34,0 s en los 4 núcleos P y 71,3 s en los 4 E; se aplica esa proporción a los 267,7 s.
+- **PC más modestos:** los núcleos limitados siguen siendo de 2022 y comparten la memoria del portátil. Un PC antiguo de verdad no se ha medido y puede tardar más.
+  RecompLauncher no pone límite de tiempo; solo corta si no se escribe nada en una hora (guía, «prepare»).
+- **Memoria:** cada compilador llegó a 281 MB en las muestras, y los 20 juntos, a 2,6 GB. En un PC con 8 GB y muchos hilos conviene limitar los trabajos según
+  la RAM libre.
+- **Disco:** al terminar de compilar, antes de borrar nada, ocupa 625 MB. RecompLauncher no empieza si queda menos de 1 GB libre, así que cabe; las texturas HD van aparte.
+
+## 4. Gráficos
+
+- **D3D12, principal.** aurora prueba D3D12, Vulkan y D3D11, en ese orden, y pasa al siguiente si uno no arranca (`lib/aurora/lib/aurora.cpp`). El paso a Vulkan está probado.
+- **Falta poder elegir:** el runtime no tiene opción para forzar Vulkan. Propuesta: `--graficos auto|d3d12|vulkan`, un ajuste en `ajustes.ini` y otro en la ficha, solo en Windows.
+- **D3D11 no se ofrece:** [Dawn lo da por no preparado](https://github.com/encounter/dawn/blob/1155e0ed531126f33a1279afa029349651ca1c93/docs/support.md). Si el juego acaba en él, debe avisar.
+
+**Requisitos propuestos.** Los de gráficos salen de ese mismo documento de Dawn:
+
+| | Mínimo |
+|---|---|
+| Windows | 10 versión 1903 (18362) o posterior, y 11; x64. Lo fija el manifiesto UTF-8 (apartado 6) |
+| D3D12 | Nivel 11_1, u 11_0 con Resource Binding Tier 2 |
+| Vulkan, alternativa | 1.1 |
+
+**Probado solo en una NVIDIA T600.** Faltan Intel (el portátil lleva una UHD) y AMD. Windows 10 tampoco está probado. Hasta entonces, la ficha no debe prometer GPU concretas.
+
+## 5. Mando, vibración, sonido y botones
+
+El código es el mismo que en Linux: SDL3 3.4.20 para mando, vibración y sonido, y la reasignación guarda en `config/input.json`.
+
+| Qué | Estado en Windows |
+|---|---|
+| Teclado y mando virtual | Probado |
+| Reasignar botones | Probado con mando virtual y teclado (`docs/MENU-AJUSTES.md`, fase 5) |
+| Sonido | WASAPI, probado; confirmado de oído por el usuario |
+| Mando de Xbox u otro de verdad, y su vibración | **Sin probar.** Necesita tus manos |
+| Gatillos como botón nuevo, ratón | Sin probar |
+
+La guía pide no leer el mando con la ventana en segundo plano: ya es así, porque aurora solo lo activa si se le pide y no se le pide.
+
+## 6. Partidas, rutas y registros
+
+Todo va en `{data}`, igual que en la Deck: `user/GC` (partidas `.gci`), `config`, `cache`, `texturas-hd`, `logs`, `registros`, `fallos` y `build`. La guía prohíbe
+escribir en `%APPDATA%`; sin `--data`, el runtime sí lo usa, pero eso solo pasa en desarrollo. Los `.gci` valen entre Windows y la Deck sin convertirlos.
+
+**Caracteres en las rutas (probado):**
+
+| Programa | `Ñandú` | `Łódź 日本` |
+|---|---|---|
+| `gatcha-dol`, hoy | **Falla** (`invalid UTF-8 in path`) | **Falla** |
+| `dolrecomp`, hoy | Bien | **Falla** |
+| Los dos con un manifiesto `activeCodePage=UTF-8` | Bien | Bien |
+| clang y ninja | Bien | Bien |
+
+El manifiesto se añade al compilar, sin parches. Hay que ponerlo en todos nuestros programas. También se revisará el límite de 260 caracteres.
+
+**Informes de fallo:** en Windows solo dicen «Windows», sin versión, y no llevan la pila (`runtime/src/crash.cpp`). Hay que completarlos y guardar los `.pdb` de cada versión.
+
+## 7. SmartScreen, Smart App Control y antivirus
+
+**SmartScreen.** Sin firma, avisa («Windows protected your PC») y hay que pulsar «Run anyway». La reputación empieza de cero en cada versión. Con certificado de pago
+también avisa al principio, y los EV ya no se libran ([Microsoft](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)). No se ha
+comprobado si el aviso sale al instalar con RecompLauncher.
+
+**Smart App Control (Windows 11). El riesgo más serio.** Según esa misma página, bloquea cualquier ejecutable sin firmar y sin buena reputación, venga o no de
+Internet. Nuestro módulo es una DLL distinta en cada PC: **firmar la release no lo arregla**, y
+[no hay excepciones por programa](https://learn.microsoft.com/en-us/answers/questions/6086325/smart-app-control-blocks-locally-compiled-net-dlls) (foro de Microsoft, fuente
+secundaria). En el portátil está apagado, así que no se ha podido reproducir. Propuesta: que `prepare` cargue la DLL al terminar y, si Windows la bloquea, lo
+explique; y decirlo en el README y en la ficha.
+
+**Antivirus.**
+- RecompLauncher pasa cada release por VirusTotal, y lo que marcan varios motores se queda retenido hasta que lo revisan a mano
+  ([SECURITY.md](https://github.com/elripalda/RecompLauncher/blob/d2c9f9d65a3acfac4fd6412dd8961c21e029bffe/SECURITY.md)). El límite de 3 no sale en su documentación pública: es el que consta en `docs/PUBLICAR.md`.
+- Hay precedentes: Defender marcó [un programa de llvm-mingw](https://github.com/mstorsjo/llvm-mingw/issues) (#406, `llvm-size.exe`) y ESET puso en cuarentena
+  [el `clang-18.exe` de Windhawk](https://forum.eset.com/topic/41856-false-positive-windhawk-file-clang-18exe).
+- En las pruebas, el Defender del portátil no bloqueó nada. Un paquete de prueba completo (77 MB en `.zip`, con el compilador) da «found no threats» en su análisis a mano. Es un motor de más de 70: **no sabemos qué dirá VirusTotal**.
+
+| Opción | Qué aporta |
+|---|---|
+| **Escanear pronto** (recomendada) | Un `.zip` de prueba a VirusTotal, desde tu cuenta, en cuanto exista: antes de pulir nada. Subirlo lo hace accesible a terceros |
+| **Binarios de LLVM y ninja sin tocar** (recomendada) | Ni quitar símbolos ni comprimir: conservan la huella de los oficiales |
+| **Compilar la release en CI** (recomendada) | La guía lo pide, y se puede comprobar de dónde sale cada fichero |
+| Reclamar a cada antivirus | Lo que [indica VirusTotal](https://docs.virustotal.com/docs/false-positive). Lleva tiempo y hay que repetirlo |
+| Firma gratuita de [SignPath Foundation](https://signpath.org/terms.html) | Para proyectos libres ya publicados y sin componentes propietarios. Para más adelante |
+| Firma de pago | Entre 150 y 300 $ al año. La de Azure, para particulares, [solo en EE. UU. y Canadá](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options) |
+| Descargar el compilador durante `prepare` | Descartada: la guía pide que todo vaya en el fichero de la release |
+
+## 8. Qué pide RecompLauncher
+
+| Requisito (guía) | Qué haremos |
+|---|---|
+| Un fichero por sistema, con sistema y procesador en el nombre, en `.zip` o `.7z` | `GatchaForce-0.4.0-Windows-x64.zip`, en la misma release que el de Linux |
+| `recomplauncher.json` arriba del `.zip` | El mismo fichero para los dos sistemas |
+| `program`: el primero hecho para el sistema del jugador | `["gatcha-force.exe", "gatcha-force"]` en `start` y en `prepare` |
+| `prepare` sin ventana, con `progress` y errores en UTF-8, y el motivo al final | Ya es así en Linux. Los argumentos y `done` no cambian |
+| Escribir solo en `{install}` y `{data}`; sin instalador ni permisos de administrador | Apartados 2 y 6 |
+| `system.windows` | `{"version": "10.0.18362", "graphics": {"d3d12": "11_1"}}`. El nivel de D3D12 se enseña, pero no se comprueba |
+| No distribuir la carpeta `recompdata` | Se comprueba al montar el paquete |
+
+## 9. Qué hay y qué falta
+
+**Hecho:** el runtime, `gatcha-dol`, `gatcha-texturas` y `dolrecomp` compilan y funcionan en Windows. `tools/win/build.ps1` compila con MSVC o clang-cl. El icono va dentro del
+ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mingw.
+
+**Tareas, en orden.** Cada commit compila también en Linux. Las cuatro primeras quitan los riesgos grandes; si alguna falla, se para y se replantea.
+
+- [ ] 1. **Dependencias sin runtime de Visual C++ ni `dxil.dll`** (opción A del apartado 2), con parches en `patches/aurora/` si hacen falta. Criterio: ningún fichero del paquete pide `MSVCP140` ni `VCRUNTIME140`.
+- [ ] 2. **Módulo como DLL:** `GATCHA_RELEASE` en Windows, `module_loader.cpp` con `LoadLibraryW` y exportaciones en `gg4e08_module.h`.
+- [ ] 3. **Toolchain:** entrada de Windows en `tools/deps.json`, `fetch-toolchain.py` y su lista de ficheros.
+- [ ] 4. **`gatcha-force.exe`:**
+  - [ ] lanzar procesos, buscar su carpeta, idioma y altura de la pantalla sin Linux, y `build.ninja` sin `sh`;
+  - [ ] manifiesto UTF-8 en todos los programas;
+  - [ ] trabajos según la RAM, y aviso si Windows bloquea la DLL;
+  - [ ] comparar con `tools/verifica` el módulo de llvm-mingw y el de Linux.
+- [ ] 5. **Paquete:** `tools/win/release.ps1`, `THIRD-PARTY.md` y licencias. Comprobar que no lleva nada del juego. **Primer escaneo en VirusTotal**, con tu permiso.
+- [ ] 6. **Jugar:** sin ventana de consola, opción de gráficos, informes de fallo completos y `.pdb` guardados.
+- [ ] 7. **`recomplauncher.json`, README y ficha**, y prueba con «Add a build» de RecompLauncher.
+- [ ] 8. **CI** que monta el `.zip`, sin la ISO.
+- [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras, texturas HD, actualizar de una versión a otra, y la Deck.
+- [ ] 10. **Publicar la 0.4.0** (`docs/PUBLICAR.md`), con tu permiso.
+
+`runtime/launcher/main.cpp` no entra en la huella que decide si hay que recompilar, pero `gatcha-dol` y `dolrecomp` sí. Si cambian en Linux, la Deck recompilará al actualizar: se
+comprobará y se dirá en las notas.
+
+## 10. Decisiones pendientes
+
+1. **Runtime de Visual C++:** ¿opción A, compilar las dependencias con él dentro? Es la recomendada. Si la tarea 1 no sale, la alternativa es la B.
+2. **Smart App Control:** ¿aceptamos que quien lo tenga activado quizá no pueda jugar, y lo avisamos? No hemos encontrado una solución gratuita.
+3. **Mínimo:** ¿Windows 10 versión 1903 y 11, solo x64?
+4. **VirusTotal:** ¿subes tú el primer `.zip` de prueba al llegar a la tarea 5?
