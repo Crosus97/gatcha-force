@@ -4,10 +4,11 @@
 Solo para el desarrollador que monta la release: el jugador nunca ejecuta esto,
 la release ya lleva el toolchain recortado.
 
-  tools/fetch-toolchain.py [--deps build/deps]
+  tools/fetch-toolchain.py [--deps build/deps] [--plataforma linux|windows]
 
 Cada fichero se comprueba por tamaño y sha256 (y sha1 si deps.json lo da).
-Resultado en <deps>/toolchain/{bin,lib/clang,sysroot/usr/include}.
+Resultado en <deps>/toolchain/{bin,lib/clang,sysroot/usr/include}. El de Windows, ya recortado, en
+<deps>/toolchain-windows, y se puede montar desde los dos sistemas.
 """
 import argparse
 import hashlib
@@ -87,12 +88,43 @@ def deb_data(path: Path):
     sys.exit(f"{path}: sin data.tar")
 
 
+def license_text(lic) -> bytes:
+    blob = subprocess.run(["curl", "-fsSL", lic["url"]], check=True, capture_output=True).stdout
+    if hashlib.sha256(blob).hexdigest() != lic["sha256"]:
+        sys.exit(f"licencia: sha256 no coincide: {lic['url']}")
+    return blob
+
+
+def fetch_windows(deps, base: Path):
+    downloads, out = base / "downloads", base / "toolchain-windows"
+    tmp = base / "toolchain-windows.tmp"  # se cambia de nombre al final: a medias no vale
+    shutil.rmtree(tmp, ignore_errors=True)
+    entry = deps["windows"]["llvm_mingw"]
+    files = {name: name for name in (ROOT / "tools/toolchain-windows.txt").read_text().split()}
+    files.update({name: "licenses/" + to for name, to in entry["licenses"].items()})
+    with zipfile.ZipFile(download(entry, downloads)) as z:
+        for name, to in files.items():
+            (tmp / to).parent.mkdir(parents=True, exist_ok=True)
+            (tmp / to).write_bytes(z.read(entry["strip_prefix"] + name))  # KeyError si falta alguno
+    ninja = deps["windows"]["ninja"]
+    with zipfile.ZipFile(download(ninja, downloads)) as z:
+        for m in ninja["members"]:
+            (tmp / "bin" / m).write_bytes(z.read(m))
+    (tmp / "licenses/ninja.txt").write_bytes(license_text(deps["ninja"]["license"]))
+    shutil.rmtree(out, ignore_errors=True)
+    tmp.rename(out)
+    print(f"toolchain en {out}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--deps", default=str(ROOT / "build/deps"))
+    ap.add_argument("--plataforma", choices=("linux", "windows"), default="linux")
     args = ap.parse_args()
-    deps = json.loads((ROOT / "tools/deps.json").read_text())
+    deps = json.loads((ROOT / "tools/deps.json").read_text(encoding="utf-8"))
     base = Path(args.deps)
+    if args.plataforma == "windows":
+        return fetch_windows(deps, base)
     downloads = base / "downloads"
     out = base / "toolchain"
 
@@ -107,10 +139,7 @@ def main():
     (out / "licenses").mkdir(parents=True, exist_ok=True)
     for name in ("llvm", "ninja"):
         lic = deps[name]["license"]
-        blob = subprocess.run(["curl", "-fsSL", lic["url"]], check=True, capture_output=True).stdout
-        if hashlib.sha256(blob).hexdigest() != lic["sha256"]:
-            sys.exit(f"licencia de {name}: sha256 no coincide")
-        (out / "licenses" / f"{name}.txt").write_bytes(blob)
+        (out / "licenses" / f"{name}.txt").write_bytes(license_text(lic))
 
     ninja = deps["ninja"]
     with zipfile.ZipFile(download(ninja, downloads)) as z:

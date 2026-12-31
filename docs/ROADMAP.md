@@ -63,6 +63,7 @@ oscurecer el mapa; y el menú de la tele, que conserva los ajustes. En el menú 
 falta recompilar. Esperaba el menú de la tele, que no iba en ella.
 
 **Pruebas pendientes del usuario:**
+- [ ] en la Deck, las cuatro funciones del SDK sin reescribir (`docs/RUNTIME-NATIVO.md`, 17.40): arranque, combate, y que el sonido mono se conserva al reiniciar;
 - [ ] comparar la imagen de Windows con la de la Deck, con su GPU real (`docs/WINDOWS.md`, tarea 9); hasta ahora, solo con dibujado por software;
 - [ ] vibración con un mando real en el PC: OPTION, Controls, Vibration player 1 en On, y un combate;
 - [x] la fase 4 en la Deck, «GF prueba 6 - Menu en la tele»: el usuario confirma el 31-12-2026 que va bien.

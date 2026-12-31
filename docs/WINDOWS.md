@@ -204,7 +204,7 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
 - [x] 1. **Dependencias sin runtime de Visual C++ ni `dxil.dll`**, con llvm-mingw y parches en `patches/`. Ningún fichero pide `MSVCP140` ni `VCRUNTIME140` (apartado 11).
       Incluye el manifiesto UTF-8 y la comparación de imágenes.
 - [x] 2. **Módulo como DLL:** `GATCHA_RELEASE` en Windows, `module_loader.cpp` con `LoadLibraryExW` y exportaciones en `gg4e08_module.h` (apartado 12).
-- [ ] 3. **Toolchain:** entrada de Windows en `tools/deps.json`, `fetch-toolchain.py` y su lista de ficheros.
+- [x] 3. **Toolchain:** entrada de Windows en `tools/deps.json`, `fetch-toolchain.py --plataforma windows` y su lista, `tools/toolchain-windows.txt` (apartado 13).
 - [ ] 4. **`gatcha-force.exe`:**
   - [ ] lanzar procesos, buscar su carpeta, idioma y altura de la pantalla sin Linux, y `build.ninja` sin `sh`;
   - [ ] el manifiesto UTF-8 también en `gatcha-force.exe` (los demás ya lo llevan);
@@ -310,3 +310,15 @@ Con `-DGATCHA_RELEASE=ON`, `gatcha-runtime.exe` se compila sin nada del juego y 
 - **Rutas:** se carga desde `Módulo Łódź 日本`. Las DLL que pida se buscan en su carpeta y en la de Windows, nunca en la carpeta actual.
 - **Si no carga, lo explica:** probado con un fichero que no existe, uno cortado y una DLL que no es el módulo. El bloqueo de Smart App Control tiene su mensaje
   (error `ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION`), pero **no se ha podido probar**: en el portátil está apagado.
+
+## 13. Resultados de la tarea 3 (31-12-2026)
+
+`python tools/fetch-toolchain.py --plataforma windows` descarga llvm-mingw y ninja con tamaño y SHA-256 fijos y deja en `build/deps/toolchain-windows` solo lo que hace
+falta: **143 MB, 53,4 MB comprimido en `.zip`**. Son 172 ficheros de llvm-mingw, `ninja.exe` y las licencias. Montado desde Windows y desde Linux sale idéntico.
+
+- **La lista** sale de `ninja -t deps` (las 151 cabeceras que abre la compilación) y del enlace (13 ficheros). Lleva también los dos `.cfg` de clang: sin ellos busca las bibliotecas
+  de GCC y el enlace falla.
+- **Aislado:** desde `Ñandú año`, sin nada más que `System32` en el PATH, compila los 351 ficheros y enlaza la DLL en 204 s, con 12 trabajos a la vez en el i7-12800H. El juego
+  arranca con ella y presenta 900 fotogramas.
+- **Si cambia el módulo o la versión de clang**, hay que rehacer la lista: una cabecera que falte se nota al compilar.
+- **Para `gatcha-force.exe` (tarea 4):** `clang-23.exe --target=x86_64-w64-mingw32`, sin `-fPIC`, y al enlazar, `-shared -static -fuse-ld=lld`.
