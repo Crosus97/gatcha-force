@@ -1,0 +1,67 @@
+diff --git a/src/dawn/native/CMakeLists.txt b/src/dawn/native/CMakeLists.txt
+index f45b4fa..22a6005 100644
+--- a/src/dawn/native/CMakeLists.txt
++++ b/src/dawn/native/CMakeLists.txt
+@@ -984,7 +984,9 @@ if (DAWN_ENABLE_D3D12)
+     if (DAWN_USE_BUILT_DXC)
+         target_compile_definitions(dawn_native PRIVATE "DAWN_USE_BUILT_DXC")
+         target_compile_definitions(dawn_native_objects PRIVATE "DAWN_USE_BUILT_DXC")
+-        add_dependencies(dawn_native copy_dxil_dll)
++        if (TARGET copy_dxil_dll)
++            add_dependencies(dawn_native copy_dxil_dll)
++        endif()
+     endif()
+     if (DAWN_USE_AGILITY_SDK)
+         target_compile_definitions(dawn_native PRIVATE "DAWN_USE_AGILITY_SDK")
+diff --git a/src/dawn/native/d3d12/PlatformFunctionsD3D12.cpp b/src/dawn/native/d3d12/PlatformFunctionsD3D12.cpp
+index b5821f5..4cdedf3 100644
+--- a/src/dawn/native/d3d12/PlatformFunctionsD3D12.cpp
++++ b/src/dawn/native/d3d12/PlatformFunctionsD3D12.cpp
+@@ -199,18 +199,16 @@ MaybeError PlatformFunctions::EnsureDXCLibraries(std::span<const std::string> se
+     // LoadDXIL and LoadDXCompiler will fail in UWP, but Initialize() can still be
+     // successfully executed.
+ 
+-    if (mDXILLib.Valid()) {
++    if (mDXCompilerLib.Valid()) {
+         // The libraries are already loaded, no need to load them again.
+-        DAWN_CHECK(mDXCompilerLib.Valid());
+         return {};
+     }
+ 
+     DynamicLib dxilLib;
+     std::string error;
+-    // DXIL must be loaded before DXC, otherwise shader signing is unavailable
+-    if (!dxilLib.Open("dxil.dll", searchPaths, &error)) {
+-        return DAWN_INTERNAL_ERROR(std::move(error));
+-    }
++    // dxil.dll is optional: since 1.8.2502 DXC validates and signs shaders by itself. If present, it
++    // must be loaded before DXC.
++    dxilLib.Open("dxil.dll", searchPaths, nullptr);
+ 
+     DynamicLib dxCompilerLib;
+     if (!dxCompilerLib.Open("dxcompiler.dll", searchPaths, &error)) {
+diff --git a/third_party/CMakeLists.txt b/third_party/CMakeLists.txt
+index 514c71a..083297c 100644
+--- a/third_party/CMakeLists.txt
++++ b/third_party/CMakeLists.txt
+@@ -303,7 +303,10 @@ function(AddSubdirectoryDXC)
+     set(LLVM_ENABLE_RTTI ON)
+     set(LLVM_ENABLE_EH ON)
+     set(CLANG_CL OFF)
+-
++    if (MINGW)
++        # Its operator new would also serve libc++ (linked in statically) before DXC is initialized.
++        set(DXC_DISABLE_ALLOCATOR_OVERRIDES ON)
++    endif()
+     if (DAWN_ENABLE_ASAN AND DAWN_ENABLE_UBSAN)
+         set(LLVM_USE_SANITIZER "Address;Undefined")
+     elseif(DAWN_ENABLE_ASAN)
+@@ -389,7 +392,7 @@ function(AddSubdirectoryDXC)
+     endif()
+ 
+     # Create a target that copies dxil.dll from the platform SDK
+-    if (WIN32)
++    if (MSVC)
+         AddCopyWindowsSDKDLLTarget("copy_dxil_dll" "dxil.dll")
+         # Make dxc target depend on copy_dxil_dll
+         add_dependencies(dxc copy_dxil_dll)

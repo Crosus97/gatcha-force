@@ -9,6 +9,14 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 set(GATCHA_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
+# llvm-mingw (la release de Windows; docs/WINDOWS.md): Windows 10 1903 como mínimo y libc++, libunwind y
+# winpthread dentro de cada programa. libc++ y abseil esperan con WaitOnAddress (synchronization).
+if (MINGW)
+  add_compile_definitions(_WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A000007)
+  add_link_options(-static)
+  link_libraries(synchronization)
+endif ()
+
 # --- aurora (lib/aurora, MIT) ----------------------------------------------------------
 # GX sobre WebGPU (Dawn), ventana y SDL3, y DVD sobre nod (lo usará el paso 2). Al configurar
 # descarga sus dependencias: packaging/THIRD-PARTY.md, sección del runtime nativo.
@@ -58,6 +66,7 @@ file(CONFIGURE OUTPUT "${CMAKE_BINARY_DIR}/generated/sdk_hooks.inc" CONTENT "${_
 
 # --- Disco con nod -------------------------------------------------------------------------
 # nod llega con aurora (paquete precompilado); aurora::dvd lo enlaza en su interfaz.
+include(cmake/Manifiesto.cmake)
 add_library(gatcha_disc STATIC src/disc.cpp)
 target_include_directories(gatcha_disc PUBLIC src)
 target_link_libraries(gatcha_disc PUBLIC aurora::dvd)
@@ -65,6 +74,7 @@ target_link_libraries(gatcha_disc PUBLIC aurora::dvd)
 # gatcha-dol: saca main.dol del disco para generar el módulo.
 add_executable(gatcha-dol tools/gatcha_dol.cpp)
 target_link_libraries(gatcha-dol PRIVATE gatcha_disc)
+gatcha_manifiesto(gatcha-dol)
 
 # --- Texturas HD (docs/TEXTURAS-HD.md) ------------------------------------------------------
 # gatcha-texturas: las saca del disco del jugador. Programa aparte: un fallo suyo no cierra el juego.
@@ -76,6 +86,7 @@ add_library(gatcha_hd STATIC src/texturas/extract.cpp src/texturas/generate.cpp)
 target_link_libraries(gatcha_hd PUBLIC gatcha_disc PRIVATE ncnn bc7enc xxHash::xxhash Threads::Threads)
 add_executable(gatcha-texturas tools/gatcha_texturas.cpp)
 target_link_libraries(gatcha-texturas PRIVATE gatcha_hd)
+gatcha_manifiesto(gatcha-texturas)
 add_custom_command(TARGET gatcha-texturas POST_BUILD  # los modelos, junto al programa
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/modelos" "$<TARGET_FILE_DIR:gatcha-texturas>/modelos" VERBATIM)
 foreach (_t gatcha_hd gatcha-texturas)
@@ -200,6 +211,7 @@ add_custom_target(gatcha_font ALL DEPENDS "${CMAKE_BINARY_DIR}/font_ansi.bin")
 add_executable(gatcha-runtime src/main.cpp)
 target_link_libraries(gatcha-runtime PRIVATE aurora::core aurora::gx aurora::main aurora::pad aurora::vi gxruntime_headers)
 add_dependencies(gatcha-runtime gatcha_font)
+gatcha_manifiesto(gatcha-runtime)
 # Icono: el de la ventana lo carga el runtime de su carpeta; en Windows va además dentro del ejecutable.
 add_custom_command(TARGET gatcha-runtime POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different
   "${GATCHA_ROOT}/packaging/icono/gatcha-force-512.png" "$<TARGET_FILE_DIR:gatcha-runtime>/gatcha-force.png")

@@ -25,7 +25,8 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
 - [x] M4: release para Linux y la Deck, desde la 0.1.0 (27-12-2026).
 - [ ] Versión para Windows ([#19](https://github.com/Crosus97/gatcha-force/issues/19)). El runtime compila y funciona; falta la
       release, con el módulo como DLL y el toolchain para Windows.
-      Plan para la 0.4.0, en la rama `feat/windows` y pendiente de aprobar: `docs/WINDOWS.md`.
+      Plan para la 0.4.0, aprobado y en la rama `feat/windows`: `docs/WINDOWS.md`. Hecha la tarea 1: compila todo con llvm-mingw, sin
+      código de Microsoft, y las rutas admiten cualquier alfabeto.
 
 ## Estado para retomar (31-12-2026)
 

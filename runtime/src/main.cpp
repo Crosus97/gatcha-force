@@ -54,6 +54,7 @@
 //                     en la carpeta de datos del usuario; con guion o semilla no se escribe)
 //   --perfil FICHERO  cada milisegundo, qué hilo del juego corre y dónde (CSV)
 //   --video-original  deja el vídeo del opening con las líneas del entrelazado (para comparar)
+//   --graficos auto|d3d12|vulkan  API gráfica; si la pedida no arranca, se prueban las demás (por defecto, auto)
 //   --sin-sonido      no abre la tarjeta de sonido
 //   --volcado-audio FICHERO  guarda lo que se envía a la tarjeta (s16 estéreo, 32 kHz)
 //   --prueba-parada N MS  para el hilo principal MS milisegundos en el fotograma N del juego (como
@@ -272,6 +273,7 @@ int main(int argc, char* argv[]) {
   std::string card_dir, data_dir, import_from, module_path;
   bool fullscreen_auto = false;
   unsigned window_width = 0, window_height = 0;
+  AuroraBackend backend = BACKEND_AUTO;
   std::string settings_file;
   std::optional<uint32_t> text_upscale_arg, resolution_arg;
   std::optional<bool> fullscreen_arg, osd_arg;
@@ -339,6 +341,13 @@ int main(int argc, char* argv[]) {
       import_from = argv[++i];
     } else if (std::strcmp(argv[i], "--modulo") == 0 && i + 1 < argc) {
       module_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--graficos") == 0 && i + 1 < argc) {
+      const std::string_view name = argv[++i];
+      if (name != "auto" && name != "d3d12" && name != "vulkan") {
+        std::fprintf(stderr, "gatcha-runtime: --graficos espera auto, d3d12 o vulkan: %s\n", argv[i]);
+        return 2;
+      }
+      backend = name == "d3d12" ? BACKEND_D3D12 : name == "vulkan" ? BACKEND_VULKAN : BACKEND_AUTO;
     } else if (std::strcmp(argv[i], "--pantalla-completa") == 0) {
       fullscreen_arg = true;
     } else if (std::strcmp(argv[i], "--pantalla-completa-auto") == 0) {
@@ -561,6 +570,7 @@ int main(int argc, char* argv[]) {
   config.startFullscreen = fullscreen;
   config.windowWidth = window_width;
   config.windowHeight = window_height;
+  config.desiredBackend = backend;
   std::string user_path, cache_path;  // aurora se queda con una copia
   if (!data_dir.empty()) {
     std::error_code ec;

@@ -1,0 +1,125 @@
+diff --git a/src/dawn/native/d3d/D3DError.h b/src/dawn/native/d3d/D3DError.h
+index 95d5b59..8665aee 100644
+--- a/src/dawn/native/d3d/D3DError.h
++++ b/src/dawn/native/d3d/D3DError.h
+@@ -28,6 +28,8 @@
+ #ifndef SRC_DAWN_NATIVE_D3D_D3DERROR_H_
+ #define SRC_DAWN_NATIVE_D3D_D3DERROR_H_
+ 
++#include "src/utils/windows_with_undefs.h"
++// Must be after windows_with_undefs: mingw-w64 only defines HRESULT there.
+ #include <winerror.h>
+ 
+ #include "src/dawn/native/Error.h"
+diff --git a/src/dawn/native/d3d/d3d_platform.h b/src/dawn/native/d3d/d3d_platform.h
+index e52b2a2..9fef3fd 100644
+--- a/src/dawn/native/d3d/d3d_platform.h
++++ b/src/dawn/native/d3d/d3d_platform.h
+@@ -41,7 +41,10 @@
+ 
+ // DXProgrammableCapture.h takes a dependency on other platform header
+ // files, so it must be defined after them.
++// mingw-w64 does not ship it; it is only used to trigger PIX captures.
++#if __has_include(<DXProgrammableCapture.h>)
+ #include <DXProgrammableCapture.h>
++#endif
+ #include <dxgidebug.h>
+ 
+ #include <functional>
+diff --git a/src/dawn/native/d3d11/QueueD3D11.cpp b/src/dawn/native/d3d11/QueueD3D11.cpp
+index 37d8221..6fa9c6f 100644
+--- a/src/dawn/native/d3d11/QueueD3D11.cpp
++++ b/src/dawn/native/d3d11/QueueD3D11.cpp
+@@ -193,13 +193,14 @@ MaybeError Queue::InitializeD3DFence(bool useNonMonitoredFence) {
+     D3D11_FENCE_FLAG flags = D3D11_FENCE_FLAG_SHARED;
+     if (useNonMonitoredFence) {
+         if (deviceInfo.supportsNonMonitoredFence) {
+-            flags |= D3D11_FENCE_FLAG_NON_MONITORED;
++            flags = static_cast<D3D11_FENCE_FLAG>(flags | D3D11_FENCE_FLAG_NON_MONITORED);
+             // For adapters that support both monitored and non-monitored fences, non-monitored
+             // fences are only supported when created with the D3D12_FENCE_FLAG_SHARED and
+             // D3D12_FENCE_FLAG_SHARED_CROSS_ADAPTER flags
+             // https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_6/ne-dxgi1_6-dxgi_adapter_flag3
+             if (deviceInfo.supportsMonitoredFence) {
+-                flags |= D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER;
++                flags = static_cast<D3D11_FENCE_FLAG>(flags |
++                                                      D3D11_FENCE_FLAG_SHARED_CROSS_ADAPTER);
+             }
+         } else {
+             WarningLog()
+diff --git a/src/dawn/native/d3d12/BackendD3D12.cpp b/src/dawn/native/d3d12/BackendD3D12.cpp
+index ba681c8..5466e87 100644
+--- a/src/dawn/native/d3d12/BackendD3D12.cpp
++++ b/src/dawn/native/d3d12/BackendD3D12.cpp
+@@ -65,6 +65,7 @@ MaybeError Backend::Initialize() {
+         }
+     }
+ 
++#if __has_include(<DXProgrammableCapture.h>)
+     if (instance->IsBeginCaptureOnStartupEnabled()) {
+         ComPtr<IDXGraphicsAnalysis> graphicsAnalysis;
+         if (GetFunctions()->dxgiGetDebugInterface1 != nullptr &&
+@@ -72,6 +73,7 @@ MaybeError Backend::Initialize() {
+             graphicsAnalysis->BeginCapture();
+         }
+     }
++#endif
+ 
+     return {};
+ }
+diff --git a/src/dawn/native/d3d12/D3D12Info.cpp b/src/dawn/native/d3d12/D3D12Info.cpp
+index 885e2a3..683367f 100644
+--- a/src/dawn/native/d3d12/D3D12Info.cpp
++++ b/src/dawn/native/d3d12/D3D12Info.cpp
+@@ -217,7 +217,10 @@ ResultOrError<D3D12DeviceInfo> GatherDeviceInfo(const PhysicalDevice& physicalDe
+ #ifdef DAWN_USE_AGILITY_SDK
+         {D3D_SHADER_MODEL_6_10},
+ #endif
+-        {D3D_SHADER_MODEL_6_9},  {D3D_SHADER_MODEL_6_8}, {D3D_SHADER_MODEL_6_7},
++        // 6.9 and 6.8 by value: the mingw-w64 headers do not name them yet.
++        {static_cast<D3D_SHADER_MODEL>(0x69)},
++        {static_cast<D3D_SHADER_MODEL>(0x68)},
++        {D3D_SHADER_MODEL_6_7},
+         {D3D_SHADER_MODEL_6_6},  {D3D_SHADER_MODEL_6_5}, {D3D_SHADER_MODEL_6_4},
+         {D3D_SHADER_MODEL_6_3},  {D3D_SHADER_MODEL_6_2}, {D3D_SHADER_MODEL_6_1},
+         {D3D_SHADER_MODEL_6_0},  {D3D_SHADER_MODEL_5_1}};
+diff --git a/src/dawn/native/d3d12/SharedBufferMemoryD3D12.cpp b/src/dawn/native/d3d12/SharedBufferMemoryD3D12.cpp
+index 36a9dec..358325f 100644
+--- a/src/dawn/native/d3d12/SharedBufferMemoryD3D12.cpp
++++ b/src/dawn/native/d3d12/SharedBufferMemoryD3D12.cpp
+@@ -178,7 +178,7 @@ ResultOrError<Ref<SharedBufferMemory>> SharedBufferMemory::Create(
+     ComPtr<ID3D12Resource> d3d12Resource = descriptor->resource;
+ 
+     ComPtr<ID3D12Device> resourceDevice;
+-    d3d12Resource->GetDevice(__uuidof(resourceDevice), &resourceDevice);
++    d3d12Resource->GetDevice(IID_PPV_ARGS(&resourceDevice));
+     DAWN_INVALID_IF(resourceDevice.Get() != device->GetD3D12Device(),
+                     "The D3D12 device of the resource and the D3D12 device of %s must be same.",
+                     device);
+diff --git a/src/tint/utils/system/env_windows.cc b/src/tint/utils/system/env_windows.cc
+index a9ab976..4d0a3ba 100644
+--- a/src/tint/utils/system/env_windows.cc
++++ b/src/tint/utils/system/env_windows.cc
+@@ -29,6 +29,8 @@
+ 
+ #include <stdlib.h>
+ 
++#include <cstdlib>
++
+ #include <string_view>
+ 
+ #include "src/tint/utils/system/env.h"
+diff --git a/third_party/abseil-cpp/absl/time/internal/cctz/src/time_zone_info.cc b/third_party/abseil-cpp/absl/time/internal/cctz/src/time_zone_info.cc
+index f7ed379..0562566 100644
+--- a/third_party/abseil-cpp/absl/time/internal/cctz/src/time_zone_info.cc
++++ b/third_party/abseil-cpp/absl/time/internal/cctz/src/time_zone_info.cc
+@@ -412,6 +412,9 @@ inline FilePtr FOpen(const char* path) {
+   // absolute path) would block indefinitely or read unbounded data.
+ #ifndef O_CLOEXEC
+ #define O_CLOEXEC 0
++#endif
++#ifndef O_NONBLOCK
++#define O_NONBLOCK 0
+ #endif
+   const int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+   if (fd >= 0) {

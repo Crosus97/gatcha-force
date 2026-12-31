@@ -1,0 +1,17 @@
+diff --git a/cmake/aurora_core.cmake b/cmake/aurora_core.cmake
+index bdc3d0e..c0e6822 100644
+--- a/cmake/aurora_core.cmake
++++ b/cmake/aurora_core.cmake
+@@ -47,7 +47,11 @@ endif ()
+ 
+ if (CMAKE_SYSTEM_NAME STREQUAL Windows)
+     # stuff for fetching system info.
+-    target_link_libraries(aurora_core PRIVATE wbemuuid.lib comsuppw.lib ntdll.lib DXGI.lib)
++    target_link_libraries(aurora_core PRIVATE wbemuuid.lib ntdll.lib DXGI.lib)
++    if (MSVC)
++        # _bstr_t: in mingw-w64 it is all in comutil.h
++        target_link_libraries(aurora_core PRIVATE comsuppw.lib)
++    endif ()
+ elseif (APPLE)
+     target_sources(aurora_core PRIVATE lib/system_info_mac.mm)
+     target_link_libraries(aurora_core PRIVATE "-framework Foundation")

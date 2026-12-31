@@ -7,7 +7,9 @@
 #
 # Opciones:
 #   -Check               solo carga el entorno y muestra las versiones de cl, clang-cl, cmake y ninja
-#   -Compiler msvc|clang-cl   compilador (msvc por defecto)
+#   -Compiler msvc|clang-cl|llvm-mingw   compilador (msvc por defecto). llvm-mingw es el de la release: no lleva
+#                        código de Microsoft; la primera vez compila sus dependencias (tools/win/dependencias.py)
+#   -Deps <carpeta>      dónde están o se dejan esas dependencias (build\win-deps por defecto)
 #   -Config <tipo>       CMAKE_BUILD_TYPE (RelWithDebInfo por defecto)
 #   -Clean               borra el directorio de compilación antes de configurar
 #   -CMakeArgs <args>    argumentos extra para la configuración de CMake
@@ -17,9 +19,10 @@
 [CmdletBinding()]
 param(
     [switch]$Check,
-    [ValidateSet('msvc', 'clang-cl')][string]$Compiler = 'msvc',
+    [ValidateSet('msvc', 'clang-cl', 'llvm-mingw')][string]$Compiler = 'msvc',
     [string]$Config = 'RelWithDebInfo',
     [switch]$Clean,
+    [string]$Deps = '',
     [string[]]$CMakeArgs = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -68,8 +71,23 @@ if (-not (Test-Path (Join-Path $source 'CMakeLists.txt'))) {
 }
 if ($Clean -and (Test-Path $build)) { Remove-Item -Recurse -Force $build }
 
-$cc = if ($Compiler -eq 'msvc') { 'cl' } else { 'clang-cl' }
-& cmake -S $source -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Config" "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cc" @CMakeArgs
+if ($Compiler -eq 'llvm-mingw') {
+    # De Visual Studio solo se usan cmake y ninja: ni su compilador ni el SDK de Windows.
+    if (-not $Deps) { $Deps = Join-Path $repo 'build\win-deps' }
+    $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'  # git y cargo cuentan su avance por stderr
+    & python (Join-Path $PSScriptRoot 'dependencias.py') --salida $Deps
+    $ErrorActionPreference = $prev
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $d = (Resolve-Path $Deps).Path -replace '\\', '/'
+    $env:PATH = "$d/llvm-mingw/bin;$env:PATH"
+    foreach ($v in 'INCLUDE', 'LIB', 'LIBPATH', 'CL') { Remove-Item "env:$v" -ErrorAction SilentlyContinue }
+    $cc = 'x86_64-w64-mingw32-clang.exe'; $cxx = 'x86_64-w64-mingw32-clang++.exe'
+    $CMakeArgs = @('-DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres.exe', "-DCMAKE_PREFIX_PATH=$d/inst/dawn;$d/inst/sdl;$d/inst/nod",
+        '-DAURORA_DAWN_PROVIDER=system', '-DAURORA_SDL3_PROVIDER=system', '-DAURORA_NOD_PROVIDER=system') + $CMakeArgs
+} else {
+    $cc = if ($Compiler -eq 'msvc') { 'cl' } else { 'clang-cl' }; $cxx = $cc
+}
+& cmake -S $source -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Config" "-DCMAKE_C_COMPILER=$cc" "-DCMAKE_CXX_COMPILER=$cxx" @CMakeArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & cmake --build $build
 exit $LASTEXITCODE

@@ -1,6 +1,8 @@
 # Versión para Windows (#19): plan para la 0.4.0
 
-**Estado: propuesta del 31-12-2026, pendiente de aprobar. No hay nada programado.** Rama: `feat/windows`, sacada de `feat/menu-tv` (`ca334df`).
+**Estado: aprobado el 31-12-2026, con las decisiones del apartado 10. Tarea 1 hecha.** Rama: `feat/windows`, sacada de `feat/menu-tv` (`ca334df`).
+
+Los apartados 1 a 9 son el plan; lo que ha salido al hacerlo está en el 11.
 
 Lo marcado como **medido** o **probado** se hizo el 31-12-2026 en el portátil (i7-12800H, 16 GB, NVIDIA T600, Windows 11 compilación 26300), en una
 carpeta temporal y sin cambiar el repo. El runtime de esas pruebas es el de `3c2e3cb` compilado con clang-cl. «Guía» es la documentación oficial de
@@ -16,7 +18,7 @@ RecompLauncher: [DEVELOPERS.md](https://github.com/elripalda/RecompLauncher/blob
   2. Smart App Control, de Windows 11, puede impedir el juego aunque firmemos: el módulo se compila en cada PC y nunca estará firmado.
   3. Una ISO en una carpeta con eñe o tilde no se abre. El arreglo está probado.
 
-**Lo que tienes que decidir** está al final.
+Las decisiones están en el apartado 10.
 
 ## 1. Compilador para `prepare`
 
@@ -56,6 +58,8 @@ dos pasadas del mismo ejecutable coinciden. Lo dirá `tools/verifica` (tarea 4).
 El CLANG64 de MSYS2, que propone la #19, no se ha probado: llvm-mingw ya cumple y viene en un solo fichero con huella fija.
 
 ## 2. Lo que no es libre: runtime de Visual C++ y `dxil.dll`
+
+**Resuelto en la tarea 1:** todo compila con llvm-mingw y no se usa ninguna de estas opciones (apartado 11). Se deja el estudio original.
 
 `CLAUDE.md` solo admite en la release herramientas propias o con licencia libre. Hoy el build de Windows no lo cumple:
 
@@ -197,17 +201,18 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
 
 **Tareas, en orden.** Cada commit compila también en Linux. Las cuatro primeras quitan los riesgos grandes; si alguna falla, se para y se replantea.
 
-- [ ] 1. **Dependencias sin runtime de Visual C++ ni `dxil.dll`** (opción A del apartado 2), con parches en `patches/aurora/` si hacen falta. Criterio: ningún fichero del paquete pide `MSVCP140` ni `VCRUNTIME140`.
+- [x] 1. **Dependencias sin runtime de Visual C++ ni `dxil.dll`**, con llvm-mingw y parches en `patches/`. Ningún fichero pide `MSVCP140` ni `VCRUNTIME140` (apartado 11).
+      Incluye el manifiesto UTF-8 y la comparación de imágenes.
 - [ ] 2. **Módulo como DLL:** `GATCHA_RELEASE` en Windows, `module_loader.cpp` con `LoadLibraryW` y exportaciones en `gg4e08_module.h`.
 - [ ] 3. **Toolchain:** entrada de Windows en `tools/deps.json`, `fetch-toolchain.py` y su lista de ficheros.
 - [ ] 4. **`gatcha-force.exe`:**
   - [ ] lanzar procesos, buscar su carpeta, idioma y altura de la pantalla sin Linux, y `build.ninja` sin `sh`;
-  - [ ] manifiesto UTF-8 en todos los programas;
-  - [ ] trabajos según la RAM, y aviso si Windows bloquea la DLL;
+  - [ ] el manifiesto UTF-8 también en `gatcha-force.exe` (los demás ya lo llevan);
+  - [ ] trabajos según la RAM, y aviso de Smart App Control (texto y fuentes, en el apartado 11);
   - [ ] comparar con `tools/verifica` el módulo de llvm-mingw y el de Linux.
 - [ ] 5. **Paquete:** `tools/win/release.ps1`, `THIRD-PARTY.md` y licencias. Comprobar que no lleva nada del juego. **Primer escaneo en VirusTotal**, con tu permiso.
 - [ ] 6. **Jugar:** sin ventana de consola, opción de gráficos, informes de fallo completos y `.pdb` guardados.
-- [ ] 7. **`recomplauncher.json`, README y ficha**, y prueba con «Add a build» de RecompLauncher.
+- [ ] 7. **`recomplauncher.json`, README y ficha**, con el aviso de Smart App Control, y prueba con «Add a build» de RecompLauncher.
 - [ ] 8. **CI** que monta el `.zip`, sin la ISO.
 - [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras, texturas HD, actualizar de una versión a otra, y la Deck.
 - [ ] 10. **Publicar la 0.4.0** (`docs/PUBLICAR.md`), con tu permiso.
@@ -215,9 +220,79 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
 `runtime/launcher/main.cpp` no entra en la huella que decide si hay que recompilar, pero `gatcha-dol` y `dolrecomp` sí. Si cambian en Linux, la Deck recompilará al actualizar: se
 comprobará y se dirá en las notas.
 
-## 10. Decisiones pendientes
+## 10. Decisiones (31-12-2026)
 
-1. **Runtime de Visual C++:** ¿opción A, compilar las dependencias con él dentro? Es la recomendada. Si la tarea 1 no sale, la alternativa es la B.
-2. **Smart App Control:** ¿aceptamos que quien lo tenga activado quizá no pueda jugar, y lo avisamos? No hemos encontrado una solución gratuita.
-3. **Mínimo:** ¿Windows 10 versión 1903 y 11, solo x64?
-4. **VirusTotal:** ¿subes tú el primer `.zip` de prueba al llegar a la tarea 5?
+1. **Sin código de Microsoft en la release:** se prueba primero a compilar Dawn, SDL3 y nod con llvm-mingw. Ha funcionado.
+2. **Smart App Control:** se acepta que con él activado quizá no se pueda jugar, pero el bloqueo no puede ser silencioso: `prepare` o el juego lo detectan y lo explican, y va en el README.
+3. **Mínimo:** Windows 10 versión 1903 y Windows 11, solo x64.
+4. **VirusTotal:** lo sube el usuario en la tarea 5, con el fichero y su SHA-256.
+
+## 11. Resultados de la tarea 1
+
+### Dependencias con llvm-mingw
+
+`tools\win\build.ps1 -Compiler llvm-mingw` lo hace todo. La primera vez llama a `tools/win/dependencias.py`, que descarga las fuentes con huella fija, aplica los
+parches, compila y comprueba que ninguna DLL pide `MSVCP`, `VCRUNTIME`, libc++ ni `dxil.dll`. Probado desde cero.
+
+| Pieza | Cambios |
+|---|---|
+| nod | Ninguno. Se compila con Rust 1.101.0 para `x86_64-pc-windows-gnullvm` |
+| SDL3 3.4.20, con libusb 1.0.29 | Ninguno |
+| Dawn | `patches/dawn/0001`: unas 20 líneas en 8 ficheros |
+| DXC, que compila los shaders de D3D12 | `patches/dawn/0002`: 11 ficheros y una cabecera nueva. `0003`: Dawn deja de exigir `dxil.dll` |
+| aurora | `patches/aurora/0004`: `comsuppw.lib`, solo con MSVC |
+
+libc++, libunwind y winpthread van dentro de cada programa. De Visual Studio solo se usan `cmake` y `ninja`, para compilar la release.
+
+**Rendimiento**, con el mismo guion y semilla hasta el combate (5400 fotogramas, una pasada de cada uno, T600):
+
+| Build | Trabajo por fotograma | Espera total por 207 shaders, sin caché | La más larga |
+|---|---|---|---|
+| clang-cl, D3D12 (el de antes) | 5,25 ms | 3,5 s | 0,9 s |
+| llvm-mingw, D3D12 con DXC | 4,96 ms | 4,2 s | 1,2 s |
+| llvm-mingw, D3D12 con el FXC de Windows | 4,78 ms | 8,3 s | 2,0 s |
+| llvm-mingw, Vulkan | 4,82 ms | 0,7 s | 0,2 s |
+
+DXC se queda: sin él, D3D12 espera el doble. La cifra de Vulkan puede estar ayudada por la caché del driver.
+
+### Imagen
+
+Diez fotogramas de la demo a 1280x960 (4700 a 4704 y 5100 a 5104), con `tools/win/captura.ps1`. La demo sigue el reloj real, así que cada pasada puede ir desplazada algún
+fotograma: se compara cada captura con la más parecida, y las que no tienen pareja en la otra ráfaga no cuentan.
+
+| Comparación | Resultado |
+|---|---|
+| D3D12: llvm-mingw y el build de antes (clang-cl), T600 | 9 de 10 idénticas. La otra solo cambia en el rótulo «Preparando gráficos», que depende de los shaders pendientes |
+| D3D12 y Vulkan, T600 | Diferencia máxima de 1 sobre 255, en 59 píxeles como mucho |
+| Linux (WSL, Vulkan por software) y Windows (T600), D3D12 o Vulkan | **La misma imagen a la vista**, pero no idéntica: media de 0,13 sobre 255. En las tres revisadas píxel a píxel, el 99,6 % de los píxeles difiere en 1 o nada, y entre 8 y 22 píxeles de 1,2 millones difieren en más de 8 |
+
+Las diferencias con Linux son puntos sueltos en bordes y texturas lejanas, lo esperable entre una GPU y un dibujado por software (llvmpipe). No se han comparado con la GPU de la Deck.
+Para usar llvmpipe hubo que quitar, solo en la copia de pruebas, el filtro de aurora que descarta los dibujados por software.
+
+### Rutas con eñes, tildes y otros alfabetos
+
+El manifiesto `packaging/gatcha-force.manifest` va en `gatcha-runtime`, `gatcha-dol`, `gatcha-texturas` y `dolrecomp` (`runtime/cmake/Manifiesto.cmake`). Probado
+con los programas, la ISO, los datos y el registro dentro de `Ñandú año` y de `Łódź 日本`, y la ISO con el nombre `Gotcha ñ.iso`: los tres programas de `prepare` terminan bien, y el juego
+arranca, presenta 900 fotogramas y escribe caché, ajustes y registros. Rutas de más de 260 caracteres: el manifiesto las admite, pero Windows también exige tenerlas activadas; sin probar.
+
+### Smart App Control: qué se puede decir
+
+Fuentes oficiales, consultadas el 31-12-2026:
+
+| Punto | Qué dice Microsoft |
+|---|---|
+| Volver a activarlo sin reinstalar | **Sí**, según las [preguntas frecuentes](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003): «Recent Windows updates allow Smart App Control to be re‑enabled without requiring a clean installation». Quedan excepciones que piden restablecer el PC: el modo S y los diagnósticos opcionales apagados |
+| Lo contradice | La [guía para desarrolladores](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/test-your-app-with-smart-app-control) (21-9-2026): pasar a Off u On es «a one-way operation» |
+| Solo se activa en instalaciones nuevas | **Ya no lo dice.** Las preguntas frecuentes dicen que las actualizaciones recientes permiten activarlo «without requiring a clean installation» |
+| Casi nadie lo tiene encendido | **No hay ninguna cifra** en esas páginas. Dicen que «in most cases Smart App Control will automatically turn on», y que se apaga solo si ve que va a molestar mucho |
+| Excepción para un programa | No existe |
+| Dónde se mira | Seguridad de Windows → Control de aplicaciones y navegador ([resumen](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview)) |
+
+**Cómo detectarlo:** `VerifiedAndReputablePolicyState`, en `HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy`: 0 apagado, 1 activado, 2 en evaluación (valores de la guía para
+desarrolladores). En el portátil se lee sin ser administrador y da 0, igual que `(Get-MpComputerStatus).SmartAppControlState`, que da `Off`. No se ha probado con él activado.
+
+**Texto propuesto para el aviso y el README**, solo con lo que está respaldado:
+
+> Windows ha bloqueado Gatcha Force con Smart App Control, una función de Windows 11 que impide abrir programas sin firma que no conoce. Gatcha Force compila parte del juego en tu PC, y esa
+> parte no puede llevar firma. Para comprobarlo, abre Seguridad de Windows → Control de aplicaciones y navegador → Smart App Control. No admite excepciones para un solo programa: para jugar
+> habría que apagarlo. Es decisión tuya, porque protege todo el PC. Según Microsoft, con las actualizaciones recientes se puede volver a activar sin reinstalar Windows.
