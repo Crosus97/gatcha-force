@@ -13,6 +13,7 @@
 // - el modo de coma flotante del procesador (MXCSR, sin las marcas de excepción).
 // Lo único que no se compara es `pc` al llegar a un gancho: ahí no lo lee nadie, y el módulo nuevo no lo guarda.
 // Los módulos tienen que estar compilados con el diario de escrituras (sin DOLRECOMP_NO_MEM_WRITE_JOURNAL).
+// Un módulo que acabe en .dll es el de Windows: lo carga pe.hpp.
 // Con la primera diferencia, lo cuenta y termina con 9. Los totales quedan en $VERIFICA_SALIDA.
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -25,9 +26,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 #include "gg4e08_module.h"
+#include "pe.hpp"
 
 namespace {
 
@@ -55,6 +58,7 @@ struct Module {
   decltype(&gatcha_module_dol_fnv1a64) dol_fnv1a64;
   decltype(&gatcha_module_reserve_total) reserve_total;
   decltype(&gatcha_module_reserve_entry) reserve_entry;
+  bool windows;
 };
 Module g_module[2];
 
@@ -149,10 +153,18 @@ void copy_state(CPUState& to, const CPUState& from) {
   to = t;
 }
 
+// La misma función, con la convención de llamada de Windows.
+template <auto F> struct Ms;
+template <class R, class... A, R (*F)(A...)> struct Ms<F> {
+  static MS_ABI R call(A... a) { return F(a...); }
+};
+
 void hook_up(Side& s, const CPUState& real) {
   s.ctx = real;
   s.ctx.external_user_data = &s;
-#define HOOK(f, mine) s.ctx.f = real.f ? mine : nullptr
+  const bool windows = g_module[s.which].windows;
+#define HOOK(f, mine) \
+  s.ctx.f = !real.f ? nullptr : windows ? reinterpret_cast<decltype(s.ctx.f)>(&Ms<&mine>::call) : mine
   HOOK(external_read, ext_read), HOOK(external_write, ext_write), HOOK(external_read32, ext_read32);
   HOOK(external_write32, ext_write32), HOOK(instruction_fallback, fallback), HOOK(host_call, host_call);
   HOOK(external_pointer, ext_pointer), HOOK(spr_read, spr_read), HOOK(spr_write, spr_write), HOOK(cache_control, cache);
@@ -271,9 +283,39 @@ template <class F> void find(void* lib, F& f, const char* name) {
   }
 }
 
+// Las funciones del módulo de Windows, llamadas desde aquí.
+template <int I> struct Pe {
+  static inline MS_ABI int (*call_)(CPUState*, u32);
+  typedef u32(MS_ABI* Get)();
+  static inline Get get_[4];
+  static inline MS_ABI u64 (*fnv_)();
+  static int call(CPUState* c, u32 a) { return call_(c, a); }
+  template <int N> static u32 get() { return get_[N](); }
+  static u64 fnv() { return fnv_(); }
+  static void load(const char* path, Module& m) {
+    const PeModule dll(path);
+    const auto set = [&](auto& f, const char* name) { f = reinterpret_cast<std::decay_t<decltype(f)>>(dll.find(name)); };
+    set(call_, "gatcha_module_call"), set(fnv_, "gatcha_module_dol_fnv1a64");
+    set(get_[0], "gatcha_module_entry_point"), set(get_[1], "gatcha_module_dol_size");
+    set(get_[2], "gatcha_module_reserve_total"), set(get_[3], "gatcha_module_cpu_state_size");
+    MS_ABI void (*set_journal)(void*);
+    set(set_journal, "verifica_set_journal");
+    set_journal(reinterpret_cast<void*>(&Ms<&on_store>::call));
+    if (get<3>() != sizeof(CPUState)) {
+      std::fprintf(stderr, "[verifica] CPUState mide distinto en %s\n", path);
+      std::_Exit(2);
+    }
+    m = {path, &call, &get<0>, &get<1>, &fnv, &get<2>, nullptr, true};
+  }
+};
+
 __attribute__((constructor)) void start() {
   const char* path[2] = {std::getenv("VERIFICA_A"), std::getenv("VERIFICA_B")};
   for (int i = 0; i < 2; ++i) {
+    if (path[i] && std::string_view(path[i]).ends_with(".dll")) {
+      i ? Pe<1>::load(path[i], g_module[i]) : Pe<0>::load(path[i], g_module[i]);
+      continue;
+    }
     void* lib = path[i] ? dlopen(path[i], RTLD_NOW | RTLD_LOCAL) : nullptr;
     if (!lib) {
       std::fprintf(stderr, "[verifica] VERIFICA_%c: %s\n", 'A' + i, path[i] ? dlerror() : "falta");
