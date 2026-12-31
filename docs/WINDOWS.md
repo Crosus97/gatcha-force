@@ -205,17 +205,19 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
       Incluye el manifiesto UTF-8 y la comparación de imágenes.
 - [x] 2. **Módulo como DLL:** `GATCHA_RELEASE` en Windows, `module_loader.cpp` con `LoadLibraryExW` y exportaciones en `gg4e08_module.h` (apartado 12).
 - [x] 3. **Toolchain:** entrada de Windows en `tools/deps.json`, `fetch-toolchain.py --plataforma windows` y su lista, `tools/toolchain-windows.txt` (apartado 13).
-- [ ] 4. **`gatcha-force.exe`:**
-  - [ ] lanzar procesos, buscar su carpeta, idioma y altura de la pantalla sin Linux, y `build.ninja` sin `sh`;
-  - [ ] el manifiesto UTF-8 también en `gatcha-force.exe` (los demás ya lo llevan);
-  - [ ] trabajos según la RAM, y aviso de Smart App Control (texto y fuentes, en el apartado 11);
-  - [ ] comparar con `tools/verifica` el módulo de llvm-mingw y el de Linux.
+- [x] 4. **`gatcha-force.exe`** (apartado 14):
+  - [x] lanzar procesos, buscar su carpeta, idioma y altura de la pantalla sin Linux, y `build.ninja` sin `sh`;
+  - [x] el manifiesto UTF-8 también en `gatcha-force.exe` (los demás ya lo llevan);
+  - [x] trabajos según la RAM, y aviso de Smart App Control (texto y fuentes, en el apartado 11);
+  - [x] comparar con `tools/verifica` el módulo de llvm-mingw y el de Linux.
 - [ ] 5. **Paquete:** `tools/win/release.ps1`, `THIRD-PARTY.md` y licencias. Comprobar que no lleva nada del juego. **Primer escaneo en VirusTotal**, con tu permiso.
 - [ ] 6. **Jugar:** sin ventana de consola, opción de gráficos, informes de fallo completos y `.pdb` guardados.
+  - [ ] **Borde inferior en D3D12:** con algunas alturas de ventana (768 y 800; no 720, 900, 960 ni 1080) la última fila sale negra y la anterior, oscurecida. Con Vulkan no pasa.
+        Ya ocurría con el build de siempre (apartado 14). Afecta a pantallas 16:10 como 1280x800.
 - [ ] 7. **`recomplauncher.json`, README y ficha**, con el aviso de Smart App Control, y prueba con «Add a build» de RecompLauncher.
 - [ ] 8. **CI** que monta el `.zip`, sin la ISO.
 - [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras (también de más de 260 caracteres), texturas HD, actualizar de una versión a otra, y la Deck.
-  - [ ] **Imagen de Windows contra la de la Deck con su GPU real** (Vulkan, RADV), con los mismos fotogramas, D3D12 y Vulkan. Lo del apartado 11 es con dibujado por software. Usa la Deck: con permiso.
+  - [x] **Imagen de Windows contra la de la Deck con su GPU real** (Vulkan, RADV), con los mismos fotogramas (apartado 14).
 - [ ] 10. **Publicar la 0.4.0** (`docs/PUBLICAR.md`), con tu permiso.
 
 `runtime/launcher/main.cpp` no entra en la huella que decide si hay que recompilar, pero `gatcha-dol` y `dolrecomp` sí. Si cambian en Linux, la Deck recompilará al actualizar: se
@@ -322,3 +324,33 @@ falta: **143 MB, 53,4 MB comprimido en `.zip`**. Son 172 ficheros de llvm-mingw,
   arranca con ella y presenta 900 fotogramas.
 - **Si cambia el módulo o la versión de clang**, hay que rehacer la lista: una cabecera que falte se nota al compilar.
 - **Para `gatcha-force.exe` (tarea 4):** `clang-23.exe --target=x86_64-w64-mingw32`, sin `-fPIC`, y al enlazar, `-shared -static -fuse-ld=lld`.
+
+## 14. Resultados de la tarea 4 (31-12-2026)
+
+`gatcha-force.exe` hace en Windows lo mismo que en Linux: `--prepare`, jugar y `--texturas-hd`. Lo que depende del sistema está en `runtime/launcher/platform_windows.cpp` y
+`platform_linux.cpp`; lo demás es común.
+
+- **`prepare` de verdad:** release montada a mano en `Ñandú año`, ISO `Gotcha ñ.iso`, datos en `datós` y solo `System32` en el PATH: 276 s, con 13 trabajos porque quedaba poca RAM
+  libre, y con más cosas compilando a la vez. No es una medida de velocidad. Repetido, dice que ya está preparado y no recompila.
+- **Trabajos:** uno por cada 150 MB de RAM libre tras apartar 256 MB, con un mínimo de 2 y sin pasar de los hilos del procesador (20 compiladores usaban 2,6 GB, apartado 3). Solo en Windows.
+- **Cancelar:** si se cierra `gatcha-force.exe`, Windows cierra también lo que haya lanzado. Probado a media compilación: de 9 `clang` y un `ninja` a ninguno.
+- **Texturas HD:** arrancan y avanzan desde el lanzador (439 de 1484); no se ha esperado al final.
+
+**Aviso de Smart App Control.** Sale si Windows impide abrir uno de nuestros programas o cargar el módulo, que se comprueba al acabar `prepare` y antes de jugar. Al jugar sale además en
+una ventana. Si el bloqueo es de otra directiva (`VerifiedAndReputablePolicyState` no es 1), lo dice y no culpa a Smart App Control. Si algo falla de otra forma con él activado,
+se añade que puede ser la causa. **Probado solo con el bloqueo simulado** en una copia del código. Si Windows bloquea el propio `gatcha-force.exe`, no llega a ejecutarse nada nuestro y solo
+se ve el aviso de Windows: por eso va también en el README (tarea 7).
+
+**Módulo de llvm-mingw contra el de Linux.** `tools/verifica` carga ahora la DLL en Linux (`pe.hpp`) y ejecuta cada tramo con los dos módulos, en el mismo proceso. Demo entera del guion, hasta la lectura 5606 del mando: **167 millones de tramos, 1.224 millones de escrituras y ninguna diferencia**.
+Los dos llevan el diario de escrituras, así que no son byte a byte los de la release. `ceil`, `floor`, `trunc`, `fmod` y `fma` las pone Linux en esa prueba; aparte, las del UCRT dan
+el resultado exacto en 150.000 casos al azar.
+
+**Imagen contra la GPU de la Deck** (Vulkan, RADV, 1280x800, los diez fotogramas del apartado 11; dos pasadas en la Deck en modo juego):
+
+| Comparación | Resultado |
+|---|---|
+| Deck contra Deck | 9 de 10 idénticas |
+| Deck contra Windows con Vulkan (T600) | Entre el 7 y el 13 % de los píxeles cambia, casi todos en 1 sobre 255. De 2 o más, entre 49 y 977 píxeles en los tres fotogramas mirados (0,1 % como mucho) |
+| D3D12 contra Vulkan, en Windows | Iguales salvo 2 píxeles que cambian en 1 y las dos últimas filas (tarea 6) |
+
+En una pasada de la Deck, la captura del fotograma 4700 cambia en 4086 píxeles; la 5100 repite el 4704, porque se tomó antes de que se viera el nuevo.
