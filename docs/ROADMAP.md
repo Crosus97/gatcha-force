@@ -36,7 +36,11 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 `packaging/notas/0.1.2.md`): menú de ajustes dentro del juego y en RecompLauncher (#2) y textos nítidos (#3). El usuario ha
 jugado y guardado en la Deck con la versión de prueba.
 
-**Última release publicada: 0.2.0 (beta), publicada el 31-12-2026** (tag `v0.2.0`, commit `0dff505`; notas en `packaging/notas/0.2.0.md`): vibración, salir
+**Última release publicada: 0.3.0 (beta), publicada el 31-12-2026** (tag `v0.3.0`, commit `0e94a82`, que es también `main`; notas en `packaging/notas/0.3.0.md`):
+el menú de la tele, la tarjeta sin ventanas, el volumen de 0 a 100 y las opciones de imagen. Escaneo de RecompLauncher: 0 de 74 motores. El fichero descargado
+tiene el SHA-256 `d1614b4bfb31ba0ec51c29a30cb0063414c107c4d853509144ba00554b3da008`.
+
+Antes, el mismo día, la 0.2.0 (beta) (tag `v0.2.0`, commit `0dff505`; notas en `packaging/notas/0.2.0.md`): vibración, salir
 desde el menú, el vídeo del opening sin líneas, RVZ y GCZ, mensajes de `--prepare` en inglés o español (`docs/RUNTIME-NATIVO.md`, 17.39). El fichero
 publicado, descargado de la página, tiene el SHA-256 apuntado: `7d73f496b90fad98d3b6a97b4ef32f80393aaf3d4873830840422f359e5eed3f`. #16, #22 y #5, cerradas;
 reasignar botones sigue en el #23.
@@ -67,7 +71,7 @@ falta recompilar. Esperaba el menú de la tele, que no iba en ella.
 Para el catálogo de RecompLauncher (decidido el 30-12-2026: con la 0.2.0, no antes):
 - [x] capturas del juego en marcha (nunca en el repo);
 - [x] icono propio, en `packaging/icono/` (SVG, PNG e ICO): en el README, en la ventana y, en Windows, en el ejecutable. Va en la versión siguiente a la 0.3.0;
-- [ ] VirusTotal del mismo fichero publicado;
+- [x] escaneo del mismo fichero publicado: la 0.2.0 y la 0.3.0, limpias (0 de 74);
 - [ ] envío de la ficha (`docs/FICHA-RECOMPLAUNCHER.md`), desde la cuenta del usuario.
 
 Más adelante, de sus Recomp Standards: AppImage compilada en un sistema más antiguo y release montada en CI.
@@ -88,12 +92,9 @@ preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU
 - [x] Fase 4, imagen (31-12-2026): sincronía vertical, contador de FPS y efectos nuevos (esperar o no). También, en gris y con «Coming soon», lo que está en
       «Mejoras» y todavía no existe. Probada en Windows y, por el usuario, en la Deck.
 - [x] Versión y commit a la vista (31-12-2026): en Extras, abajo a la derecha de ese canal, en el registro al arrancar, en los informes de fallo y en `--version`.
-- [ ] **0.3.0 (beta), en pre-release** desde el 31-12-2026 (tag `v0.3.0`; el fichero descargado coincide). Falta el escaneo del usuario y su prueba en la Deck; si salen
-      bien, ya hay permiso para integrarla en `main` y pasarla a release normal. Actualizar recompila el juego: hay cuatro ganchos nuevos.
-      Pasos, en `docs/PUBLICAR.md`. No lleva reasignar botones, que sale con «Coming soon».
-      `dist/GatchaForce-0.3.0-Linux-x64.tar.xz`, hecho del commit `0e94a82`, que es donde va el tag `v0.3.0`. SHA-256:
-      `d1614b4bfb31ba0ec51c29a30cb0063414c107c4d853509144ba00554b3da008`. Probado desde el fichero en Linux (WSL): `check-system.sh`, `comprueba-release` (nada
-      del juego), `--prepare` entero, y el menú de la tele con una copia de partida. **Sin probar en la Deck**: ese paquete y la actualización.
+- [x] **0.3.0 (beta), publicada** el 31-12-2026. Probada en la Deck sobre una copia de una instalación 0.2.0 (`~/gatcha-force-dev/prueba-030`): recompila en 458 s,
+      conserva la partida y las texturas HD, y el usuario la da por buena. Fue una sesión corta, de un minuto; cargó, cambió la vibración y guardó, sin fallos.
+- [ ] La #4 sigue abierta por un criterio: poder volver desde los ajustes a las ventanas originales de la tarjeta. No está hecho.
 - [x] Fase 5, reasignar botones (#23, 31-12-2026), para la versión de después de la 0.3.0. Probada en Windows con mando virtual y teclado.
 - [ ] Sin probar de la fase 5: un mando de verdad en el PC, la Deck, los gatillos como botón nuevo y el ratón. La #23 se cierra con eso.
 - [ ] **Lo siguiente:** iconos de botones según el mando (#8) y fase 6, extras.
