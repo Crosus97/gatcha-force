@@ -90,6 +90,9 @@ preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU
 - [x] Versión y commit a la vista (31-12-2026): en Extras, abajo a la derecha de ese canal, en el registro al arrancar, en los informes de fallo y en `--version`.
 - [ ] **Preparada la 0.3.0 (beta)** con todo lo anterior, a falta del permiso del usuario. Actualizar recompila el juego: hay cuatro ganchos nuevos.
       Pasos, en `docs/PUBLICAR.md`. No lleva reasignar botones, que sale con «Coming soon».
+      `dist/GatchaForce-0.3.0-Linux-x64.tar.xz`, hecho del commit `0e94a82`, que es donde va el tag `v0.3.0`. SHA-256:
+      `d1614b4bfb31ba0ec51c29a30cb0063414c107c4d853509144ba00554b3da008`. Probado desde el fichero en Linux (WSL): `check-system.sh`, `comprueba-release` (nada
+      del juego), `--prepare` entero, y el menú de la tele con una copia de partida. **Sin probar en la Deck**: ese paquete y la actualización.
 - [ ] **Lo siguiente: controles** (#23), para la versión de después.
 
 Para compilar en Windows, el clon `C:\dev\gatcha-force` ya está en `feat/menu-tv`; los commits se le llevan desde el clon de WSL. En el
