@@ -1,3 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# checksum() está adaptada de Dolphin: Source/Core/Core/PowerPC/SignatureDB/SignatureDB.cpp, ComputeCodeChecksum.
+# Copyright 2008 Dolphin Emulator Project
+#
 # Firmas de Dolphin: busca las funciones del DOL en la base de firmas de Dolphin (totaldb.dsy),
 # como hace su "Apply signature file" (docs/RUNTIME-NATIVO.md, sección 17.3, prueba 4).
 #

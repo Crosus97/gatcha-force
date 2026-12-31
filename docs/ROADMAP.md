@@ -79,6 +79,10 @@ Para el catálogo de RecompLauncher (decidido el 30-12-2026: con la 0.2.0, no an
 
 Más adelante, de sus Recomp Standards: AppImage compilada en un sistema más antiguo y release montada en CI.
 
+**Ramas archivadas (31-12-2026):** son de la etapa de ModernGekko y no están integradas. Se borraron del remoto y quedan en etiquetas:
+- `archive/fix-videos-sofdec`: el estudio de los vídeos Sofdec y sus herramientas (`tools/sofdec/`, `tools/sdkmap/cri.py`).
+- `archive/perf-paired-single`: el camino rápido de `psq_l`/`psq_st` y sus pruebas (`tools/fpcheck/`).
+
 **En curso, para después de la 0.2.0: rediseño del menú de ajustes (#2), en la rama `feat/menu-tv`** (sale de `runtime/m0`; commits y push ahí, sin
 preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU-AJUSTES.md`, «Rediseño: el menú dentro de la tele».
 - [x] Viabilidad (capa sobre la pantalla, no textura) y maqueta, aprobadas por el usuario el 30-12-2026. Maqueta: `build/maqueta-menu/`, fuera de git.

@@ -73,4 +73,5 @@ Con «Solo PBRify», Real-CUGAN no se usa.
 | Componente | Uso | Licencia |
 |---|---|---|
 | stb_truetype (nothings/stb `21866938`) | Rasteriza Droid Sans en `gatcha-fontgen` | MIT o dominio público |
+| Suma de firmas de Dolphin (`SignatureDB.cpp`), adaptada a Python en `tools/sdkmap/sigdb.py` | Localizar funciones del SDK en el DOL, al desarrollar | GPL-2.0-or-later, compatible con la GPL-3.0-or-later del proyecto |
 | ModernGekko y Dolphin (`lib/ModernGekko`) | Referencia para las pruebas; iban en las releases 0.0.x | GPL-3.0 y GPL-2.0-or-later |
