@@ -96,16 +96,21 @@ set(GATCHA_ISO "" CACHE FILEPATH "Imagen del disco de Gotcha Force (GG4E08) del 
 # Release: el runtime compilado sin nada del juego, que carga el módulo de un fichero aparte. El módulo
 # lo genera gatcha-force --prepare en la máquina del jugador (make release).
 option(GATCHA_RELEASE "Runtime de la release, con el módulo en una biblioteca aparte (solo Linux)" OFF)
-set(GATCHA_VERSION "desarrollo" CACHE STRING "Versión que aparece en los informes de fallo")
+# Versión y commit: en el menú, en el registro y en los informes de fallo.
+set(GATCHA_RELEASE_VERSION "" CACHE STRING "Versión de la release, como «0.2.0 (beta)»; vacía en desarrollo")
+add_custom_target(gatcha_version BYPRODUCTS "${CMAKE_BINARY_DIR}/generated/gatcha_version.hpp"
+  COMMAND ${CMAKE_COMMAND} "-DVERSION=${GATCHA_RELEASE_VERSION}" "-DROOT=${GATCHA_ROOT}"
+    "-DOUT=${CMAKE_BINARY_DIR}/generated/gatcha_version.hpp" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Version.cmake"
+  VERBATIM)
 if (GATCHA_RELEASE)
   if (GATCHA_ISO OR NOT CMAKE_SYSTEM_NAME STREQUAL Linux)
     message(FATAL_ERROR "GATCHA_RELEASE es solo para Linux y no se usa con GATCHA_ISO")
   endif ()
   include(cmake/DolRecompPatched.cmake)
   add_executable(gatcha-force launcher/main.cpp src/settings.cpp)
-  target_include_directories(gatcha-force PRIVATE src)
+  target_include_directories(gatcha-force PRIVATE src "${CMAKE_BINARY_DIR}/generated")
+  add_dependencies(gatcha-force gatcha_version)
   target_compile_options(gatcha-force PRIVATE -Wall -Wextra)
-  target_compile_definitions(gatcha-force PRIVATE "GATCHA_VERSION=\"${GATCHA_VERSION}\"")
   target_link_options(gatcha-force PRIVATE -static-libstdc++ -static-libgcc)
 endif ()
 if (GATCHA_ISO)
@@ -200,8 +205,8 @@ if (GATCHA_ISO OR GATCHA_RELEASE)
     src/sdk/audio.cpp src/ax/mixer.cpp src/sdk/pad.cpp src/sdk/card.cpp src/sdk/cardui.cpp src/sdk/option.cpp src/memory_card.cpp src/sdk/table.cpp)
   target_include_directories(gatcha-runtime PRIVATE module "${CMAKE_BINARY_DIR}/generated")
   target_link_libraries(gatcha-runtime PRIVATE gatcha_disc)
-  target_compile_definitions(gatcha-runtime PRIVATE GATCHA_HAVE_MODULE=1 "GATCHA_DEFAULT_ISO=\"${GATCHA_ISO}\""
-    "GATCHA_VERSION=\"${GATCHA_VERSION}\"")
+  target_compile_definitions(gatcha-runtime PRIVATE GATCHA_HAVE_MODULE=1 "GATCHA_DEFAULT_ISO=\"${GATCHA_ISO}\"")
+  add_dependencies(gatcha-runtime gatcha_version)
   if (GATCHA_RELEASE)
     target_sources(gatcha-runtime PRIVATE src/module_loader.cpp)
     target_link_libraries(gatcha-runtime PRIVATE gxruntime_check ${CMAKE_DL_LIBS})

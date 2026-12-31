@@ -5,7 +5,7 @@
 Unofficial native PC port of *Gotcha Force* (Capcom, GameCube, 2003) for Linux and Steam Deck. It is not an emulator: your
 own machine translates the game's code from your disc image and compiles it.
 
-**Status: beta (0.2.0).** The game is playable. Expect some bugs.
+**Status: beta (0.3.0).** The game is playable. Expect some bugs.
 
 > **No game data, not affiliated.** This project includes nothing from the game: no disc image, code, textures, audio or
 > video. It is a fan project, not affiliated with, endorsed or sponsored by Capcom or Nintendo. *Gotcha Force* and GameCube
@@ -18,7 +18,7 @@ own machine translates the game's code from your disc image and compiles it.
    builds the game from it: about 7 and a half minutes on a Steam Deck.
 3. Press Play. Keep the disc image: the game reads it while you play.
 
-On a Steam Deck it works in Game Mode with the built-in controls. **View** opens the settings menu, where you can also quit.
+On a Steam Deck it works in Game Mode with the built-in controls. **View** opens the settings menu, where you can also quit; it is the same one as in OPTION.
 
 You need Linux x86_64 with glibc 2.39 or newer (SteamOS and Ubuntu 24.04 have it) and a graphics card with Vulkan.
 
@@ -39,8 +39,10 @@ folder where you want the compiled game and your saves:
 
 **Works:**
 - Battles at 60 FPS on a Steam Deck, sound, videos and saves.
-- Controller, with rumble, and keyboard. The game starts with rumble off: turn it on in OPTION → RUMBLE.
-- Settings menu inside the game, in English or Spanish.
+- Controller, with rumble, and keyboard. Vibration starts off: turn it on in the menu, Controls.
+- Settings menu inside the game's own TV, in English: picture, volume from 0 to 100, vibration and more. Options marked
+  "Coming soon" do nothing yet.
+- Saving and loading without Memory Card windows.
 - Sharper text, menus and HUD than the original, and optional HD textures made on your machine from your own disc.
 
 **Missing:**

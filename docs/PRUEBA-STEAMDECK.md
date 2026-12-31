@@ -42,7 +42,7 @@ time ./gatcha-force --prepare "--game=<tu ISO>" --data ~/gatcha-data
 ./gatcha-force --data ~/gatcha-data
 ```
 
-Otra ejecución de `--prepare` responde `Already built`.
+Otra ejecución de `--prepare` responde que ya estaba preparado (hasta la 0.2.0, `Already built`).
 
 ## Qué mirar
 

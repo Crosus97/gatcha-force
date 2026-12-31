@@ -12,6 +12,7 @@
 // de la ISO del jugador, lo traduce a C con DolRecomp y lo compila con el clang recortado de la
 // release. El resto del disco se lee de la ISO al jugar. "progress <0-1> <texto>" y "wrong-input" son
 // las líneas que entiende RecompLauncher. Los textos salen en español si el sistema está en español y, si no, en inglés.
+#include "gatcha_version.hpp"
 #include "settings.hpp"
 
 #include <sys/wait.h>
@@ -341,7 +342,7 @@ int prepare(const Options& o) {
   fs::create_directories(build);
   if (fs::is_regular_file(module) && read_file(stamp).rfind(identity, 0) == 0) {
     std::ofstream(stamp) << stamp_text;  // la misma copia puede estar ahora en otra carpeta
-    return finish(o, iso, 0.0, "Already built");
+    return finish(o, iso, 0.0, "Gatcha Force " GATCHA_VERSION + tr(": el juego ya estaba preparado, no hay que recompilarlo", ": the game was already set up, nothing to rebuild"));
   }
   fs::remove(stamp);  // lo que quede de una compilación cortada no cuenta como terminado
 
@@ -489,7 +490,7 @@ int play(const Options& o) {
 int main(int argc, char** argv) try {
   g_home = fs::read_symlink("/proc/self/exe").parent_path();
   if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
-    std::printf("Gatcha Force %s\n", GATCHA_VERSION);
+    std::printf("Gatcha Force %s, commit %s\n", GATCHA_VERSION, GATCHA_COMMIT);
     return 0;
   }
   const Options o = parse(argc, argv);

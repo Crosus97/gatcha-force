@@ -300,7 +300,8 @@ dist: moderngekko launcher dolrecomp-patched
 #                licencias. No necesita la ISO ni ModernGekko.
 # make tarball   lo mismo y dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 # Los símbolos se quedan en build/release, para leer la pila de los informes de fallo.
-VERSION ?= 0.2.0
+VERSION ?= 0.3.0
+STAGE   ?= beta
 TARBALL := dist/GatchaForce-$(VERSION)-Linux-x64.tar.xz
 REL     := dist/nativo/gatcha-force
 RELB    := build/release
@@ -311,7 +312,7 @@ RELEASE_JOBS ?= 14
 release:
 	@test -x $(TOOLCHAIN_DIR)/bin/clang || { echo "Falta el toolchain: python3 tools/fetch-toolchain.py"; exit 1; }
 	cmake -S runtime -B $(RELB) -G Ninja -DCMAKE_BUILD_TYPE=Release -DGATCHA_RELEASE=ON \
-		-DGATCHA_VERSION=$(VERSION) -DCMAKE_C_FLAGS=-g1 -DCMAKE_CXX_FLAGS=-g1
+		"-DGATCHA_RELEASE_VERSION=$(VERSION) ($(STAGE))" -DCMAKE_C_FLAGS=-g1 -DCMAKE_CXX_FLAGS=-g1
 	CMAKE_BUILD_PARALLEL_LEVEL=$(RELEASE_JOBS) ninja -C $(RELB) -j$(RELEASE_JOBS) \
 		gatcha-runtime gatcha-force gatcha-dol gatcha-texturas gatcha_dolrecomp gatcha_font
 	rm -rf $(REL)

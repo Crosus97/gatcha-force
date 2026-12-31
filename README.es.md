@@ -5,7 +5,7 @@
 Port nativo no oficial de *Gotcha Force* (Capcom, GameCube, 2003) a PC, para Linux y Steam Deck. No es un emulador: tu propia
 máquina traduce el código del juego a partir de la imagen de tu disco y lo compila.
 
-**Estado: beta (0.2.0).** El juego es jugable. Puede tener fallos.
+**Estado: beta (0.3.0).** El juego es jugable. Puede tener fallos.
 
 > **Sin datos del juego y sin afiliación.** Este proyecto no incluye nada del juego: ni imagen de disco, ni código, ni
 > texturas, ni audio, ni vídeo. Es un proyecto de aficionados, sin afiliación, aprobación ni patrocinio de Capcom ni de
@@ -39,8 +39,10 @@ carpeta donde quieres el juego compilado y las partidas:
 
 **Funciona:**
 - Combates a 60 FPS en la Steam Deck, sonido, vídeos y guardado.
-- Mando, con vibración, y teclado. El juego empieza con la vibración apagada: se activa en OPTION → RUMBLE.
-- Menú de ajustes dentro del juego, en español o en inglés.
+- Mando, con vibración, y teclado. La vibración empieza apagada: se activa en el menú, en Controls.
+- Menú de ajustes dentro de la tele del juego, en inglés: imagen, volumen de 0 a 100, vibración y más. Lo que pone
+  «Coming soon» todavía no hace nada.
+- Guardar y cargar sin ventanas de la Memory Card.
 - Textos, menús y HUD más nítidos que los originales, y texturas HD opcionales, hechas en tu máquina a partir de tu disco.
 
 **Falta:**

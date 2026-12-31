@@ -43,7 +43,8 @@ reasignar botones sigue en el #23.
 
 Antes, la 0.1.3 (alfa), del 28-12-2026 (tag `v0.1.3`; notas en `packaging/notas/0.1.3.md`): texturas HD (menú, casilla y ajustes de RecompLauncher) y efectos de
 sonido que ya no cierran el juego. `disc.cpp` no se toca sin querer: va en `gatcha-dol`, y si su ejecutable cambia, actualizar recompila el
-juego. Para comprobarlo, el `--prepare` de la versión anterior sobre los datos de la nueva tiene que decir `Already built`.
+juego. Para comprobarlo, el `--prepare` de la versión anterior sobre los datos de la nueva tiene que decir `Already built` (desde la 0.3.0, «the game was
+already set up»).
 
 Antes, el mismo día, la 0.1.1 (`a6c35ae`): traductor más rápido (17.33; `tools/verifica` hay que pasarlo con cada cambio del
 traductor), shaders en paralelo (17.31) y `prepare` en 7 min 29 s en la Deck. La 0.1.0, del 27-12, fue la primera con el
@@ -51,6 +52,9 @@ runtime nativo (17.30).
 
 **Probado por el usuario en la Deck (31-12-2026):** la vibración en combate, al recibir daño, que es cuando la pide el juego; guardar desde STORY con un solo icono y sin
 oscurecer el mapa; y el menú de la tele, que conserva los ajustes. En el menú vio que «Screen» volvía siempre a «Window»: corregido en la fase 4.
+
+**La 0.2.0 en RecompLauncher (31-12-2026):** el usuario actualizó y creyó que seguía en la 0.1.3. No hubo fallo: los 255 ficheros eran los del paquete, y no hacía
+falta recompilar. Esperaba el menú de la tele, que no iba en ella.
 
 **Pruebas pendientes del usuario:**
 - [ ] vibración con un mando real en el PC: OPTION, Controls, Vibration player 1 en On, y un combate;
@@ -83,7 +87,10 @@ preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU
 - [x] Fase 3, sonido de 0 a 100 (31-12-2026), y Sound y Controls también en combate. Medida en Windows. Falta oírla.
 - [x] Fase 4, imagen (31-12-2026): sincronía vertical, contador de FPS y efectos nuevos (esperar o no). También, en gris y con «Coming soon», lo que está en
       «Mejoras» y todavía no existe. Probada en Windows; falta la Deck.
-- [ ] **Lo siguiente: controles** (#23). Después, extras y repaso del recuadro en combate.
+- [x] Versión y commit a la vista (31-12-2026): en Extras, abajo a la derecha de ese canal, en el registro al arrancar, en los informes de fallo y en `--version`.
+- [ ] **Preparada la 0.3.0 (beta)** con todo lo anterior, a falta del permiso del usuario. Actualizar recompila el juego: hay cuatro ganchos nuevos.
+      Pasos, en `docs/PUBLICAR.md`. No lleva reasignar botones, que sale con «Coming soon».
+- [ ] **Lo siguiente: controles** (#23), para la versión de después.
 
 Para compilar en Windows, el clon `C:\dev\gatcha-force` ya está en `feat/menu-tv`; los commits se le llevan desde el clon de WSL. En el
 portátil se prueba a 1280x800. No se borra `dist/`.

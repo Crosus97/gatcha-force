@@ -1,5 +1,7 @@
 #include "menu.hpp"
 
+#include "gatcha_version.hpp"
+
 #include <SDL3/SDL.h>
 #include <imgui.h>
 
@@ -18,7 +20,7 @@ enum Item {
   kWidescreen, kModernFont, kSmoothEdges, kHighFps, kResetPicture,
   kOutput, kMusic, kEffects, kVoices, kResetSound,
   kRumble1, kRumble2, kRumble3, kRumble4, kMapping, kIcons, kGyro, kResetControls,
-  kCredits, kLanguage, kAchievements, kSkipIntro, kResetAll, kQuit, kItems
+  kCredits, kLanguage, kAchievements, kSkipIntro, kResetAll, kQuit, kVersion, kItems
 };
 constexpr const char* kNames[] = {
     "Screen", "Internal resolution", "V-sync", "FPS counter", "New effects", "HD textures", "Texture model", "Make HD textures",
@@ -26,7 +28,7 @@ constexpr const char* kNames[] = {
     "Output", "Music", "Effects", "Voices", "Reset this tab",
     "Vibration, player 1", "Vibration, player 2", "Vibration, player 3", "Vibration, player 4",
     "Button mapping", "Button icons", "Gyro aiming", "Reset this tab",
-    "Game credits", "Language", "Achievements", "Skip intro", "Reset everything", "Quit Gatcha Force"};
+    "Game credits", "Language", "Achievements", "Skip intro", "Reset everything", "Quit Gatcha Force", "Version"};
 static_assert(std::size(kNames) == kItems);
 constexpr float kFontPixels = 48;
 constexpr int kVolumeStep = 5;
@@ -91,8 +93,8 @@ std::vector<int> Menu::items() const {
   }
   case kSound: return {kOutput, kMusic, kEffects, kVoices, kResetSound};
   case kControls: return {kRumble1, kRumble2, kRumble3, kRumble4, kMapping, kIcons, kGyro, kResetControls};
-  default: return in_tv_ ? std::vector<int>{kCredits, kLanguage, kAchievements, kSkipIntro, kResetAll, kQuit}
-                         : std::vector<int>{kLanguage, kAchievements, kSkipIntro, kQuit};
+  default: return in_tv_ ? std::vector<int>{kCredits, kLanguage, kAchievements, kSkipIntro, kResetAll, kQuit, kVersion}
+                         : std::vector<int>{kLanguage, kAchievements, kSkipIntro, kQuit, kVersion};
   }
 }
 
@@ -100,7 +102,7 @@ bool Menu::confirms(int item) const {
   return item == kResetPicture || item == kResetSound || item == kResetControls || item == kResetAll || item == kQuit;
 }
 
-bool Menu::locked(int item) const { return is_coming(item) || (item == kScreen && always_fullscreen); }
+bool Menu::locked(int item) const { return is_coming(item) || item == kVersion || (item == kScreen && always_fullscreen); }
 
 void Menu::restore_picture(Values& v) {
   v = defaults;
@@ -320,6 +322,7 @@ std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) cons
   case kNewEffects: return v.wait_effects ? "Wait" : "Don't wait";
   case kOutput: return game.mono ? "Mono" : "Stereo";
   case kCredits: return "View";
+  case kVersion: return GATCHA_VERSION;
   default: return "";
   }
 }
@@ -374,6 +377,7 @@ std::string Menu::help_text(int item, const Values& v) const {
   case kVoices: return "What the characters say." + later;
   case kCredits: return "The original Gotcha Force staff credits. Press B there to come back.";
   case kResetAll: return "Puts every tab back as it came. Your saves are not touched.";
+  case kVersion: return "Gatcha Force " GATCHA_VERSION ", commit " GATCHA_COMMIT ". Please include it when you report a problem.";
   case kQuit: return "Closes the game. Anything you have not saved is lost.";
   default: return "Puts this tab back as it came. The others stay as they are.";
   }
@@ -491,7 +495,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   for (int i = first; i < first + shown; ++i) {
     const int item = rows[size_t(i)];
     const float y = 77 + float(i - first) * row, mid = y + row / 2;
-    const bool off = locked(item);
+    const bool off = locked(item) && item != kVersion;
     const bool on = i == current;
     if (on) {
       fill(30, y, W - 60, row, kBar, 20);
@@ -502,7 +506,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
         list.AddLine({c.x - 8 * s, c.y - d * s}, {c.x + 8 * s, c.y + d * s}, IM_COL32(122, 106, 0, 255), 8 * s);
     }
     text(title, 76, mid, size, off ? kGray : on ? kChosen : kLabel, kNames[item], 0, true);
-    const bool arrows = on && !off && !confirms(item) && item != kMake && item != kCredits;
+    const bool arrows = on && !locked(item) && !confirms(item) && item != kMake && item != kCredits;
     const float right = W - 46 - (arrows ? 22 : 0);
     float used = 0;
     if (is_volume(item)) {
@@ -577,6 +581,10 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
     text(title, x + w / 2, H - 30, 17, kWhite, b.key, .5f);
     text(title, x + w + 8, H - 28, 19, IM_COL32(201, 206, 216, 255), b.what);
     x += w + 8 + width(title, 19, b.what) + 28;
+  }
+
+  if (channel_ == kExtras) {
+    text(plain, W - 30, H - 71, 17, IM_COL32(150, 160, 180, 255), "Gatcha Force " GATCHA_VERSION " - " GATCHA_COMMIT, 1);
   }
 
   lines();

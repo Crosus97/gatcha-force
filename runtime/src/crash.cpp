@@ -1,6 +1,7 @@
 #include "crash.hpp"
 
 #include "core/cpu.h"
+#include "gatcha_version.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -25,10 +26,6 @@
 #include <fcntl.h>
 #include <sys/utsname.h>
 #include <unistd.h>
-#endif
-
-#ifndef GATCHA_VERSION
-#define GATCHA_VERSION "desarrollo"
 #endif
 
 namespace gatcha::crash {
@@ -111,7 +108,7 @@ int begin(const char* reason) {
     return -1;
   char human[32];
   std::strftime(human, sizeof human, "%d-%m-%Y %H:%M:%S", &t);
-  line(fd, "Gatcha Force %s: informe de fallo\nFecha: %s\nSistema: %s\nCausa: ", GATCHA_VERSION, human, g_system);
+  line(fd, "Gatcha Force %s, commit %s: informe de fallo\nFecha: %s\nSistema: %s\nCausa: ", GATCHA_VERSION, GATCHA_COMMIT, human, g_system);
   put(fd, reason, std::strlen(reason));
   line(fd, "\n");
   if (g_cpu)

@@ -74,6 +74,7 @@
 #if GATCHA_HAVE_MODULE
 #include "crash.hpp"
 #include "disc.hpp"
+#include "gatcha_version.hpp"
 #include "guest.hpp"
 #include "module_loader.hpp"
 #include "osd.hpp"
@@ -452,6 +453,7 @@ int main(int argc, char* argv[]) {
     if (log_dir.empty())
       log_dir = as_text(as_path(data_dir) / "registros");
   }
+  std::printf("Gatcha Force %s, commit %s\n", GATCHA_VERSION, GATCHA_COMMIT);
   // Las pruebas con guion o semilla no dependen de los ajustes de quien las lanza.
   std::filesystem::path settings_path = as_path(settings_file);
   if (settings_path.empty() && pad_script.empty() && seed == 0) {
