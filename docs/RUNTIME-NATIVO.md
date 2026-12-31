@@ -1444,9 +1444,9 @@ captura (dentro del aviso de escritura) y de traducción. **Copias leídas por l
 Sin VI no se llega a un fotograma. La imagen la presenta aurora con la copia a la XFB; de VI solo
 hace falta lo que el juego ve en la RAM. `VIConfigure`, `VIFlush`, `VISetNextFrameBuffer` y
 `VISetBlack` no tocan el hardware (`hwregs.py`): se quedan traducidas.
-- `VIInit` nativa (`runtime/src/sdk/vi.cpp`): copia del original instrucción a instrucción sin el
-  hardware. Lo que leería de VI es el estado en que lo deja el IPL: control `0x0001` (activado,
-  entrelazado, NTSC), como `VideoInterfaceManager::Preset` de Dolphin. Se quitan los coeficientes
+- `VIInit` se queda traducida; `runtime/src/sdk/vi.cpp` solo contesta a los registros que lee (17.40). Lo que
+  leería de VI es el estado en que lo deja el IPL: control `0x0001` (activado,
+  entrelazado, NTSC), como `VideoInterfaceManager::Preset` de Dolphin. Se ignoran los coeficientes
   del filtro y el borrado de las interrupciones de pantalla.
 - Retrazado (`Guest::deliver_retrace`) a 59,94 Hz (675675 ticks) con el reloj del host, en el punto
   seguro, como `__VIRetraceHandler` en la RAM: cuenta, callback previo, cambios pendientes de
@@ -1472,8 +1472,7 @@ hace falta lo que el juego ve en la RAM. `VIConfigure`, `VIFlush`, `VISetNextFra
 El arranque pasa por `DSPInit`, `AIInit`, `ARInit`, `ARQInit` y el inicio de AX antes del primer
 fotograma con dibujos. El inicio de AX se ejecuta traducido; por debajo se sustituyen las
 funciones confirmadas de AI, DSP y ARAM (`runtime/src/sdk/audio.cpp`):
-- **AI:** `AIInit` copia del original sin los registros (los cinco tiempos que calcula con el reloj
-  del bus, los manejadores de DMA y de flujo); el estado que el original guarda en AICR y AIVR
+- **AI:** `AIInit` se queda traducida, con sus registros contestados por el runtime (17.40); el estado que el original guarda en AICR y AIVR
   (frecuencias, flujo, volúmenes) va en variables nativas. `AIStartDMA` pone en marcha la
   interrupción de fin de bloque: cada 5 ms (640 bytes a 32 kHz, estéreo de 16 bits) con el reloj del
   host, en rejilla fija como VI, el runtime hace lo de `__AIDHandler` (callback de
@@ -1515,8 +1514,8 @@ actualizada para permitir recursos libres que no derivan de ningún juego ni de 
 
 Lo que hizo falta, en el orden en que apareció:
 - **Funciones nativas nuevas, todas confirmadas:** `DCStoreRange` y `DCFlushRangeNoSync` (no hacen
-  nada, como las demás de caché); `OSGetResetButtonState` (botón siempre suelto, con la misma
-  lógica de 40 ms de rebote y de tiempo pulsado que el original); `VIGetDTVStatus` (devuelve 0:
+  nada, como las demás de caché); `OSGetResetButtonState` (botón siempre suelto; desde 17.40, la
+  traducida, y el runtime solo contesta al registro); `VIGetDTVStatus` (devuelve 0:
   sin cable de componentes). **Diferencia con ModernGekko:** Dolphin da 1 porque
   `SYSCONF_PROGRESSIVE_SCAN` vale `true` por defecto; aquí se queda en 0 hasta que haya barrido
   progresivo.
@@ -1852,7 +1851,7 @@ consulta `CARDGetResultCode` en cada fotograma.
 - **Reloj:** `timebase_now` multiplicaba nanosegundos por 40.500.000 y desbordaba 64 bits a los 455 s: el
   reloj del juego daba un salto atrás. Ahora multiplica por 81/2000. `--prueba-reloj 440` arranca cerca de ese punto.
 - **Sonido mono:** `OSSetSoundMode` escribe la SRAM por EXI y el runtime se paraba. `UnlockSram` (80205298, orden y
-  firma) es nativa y la SRAM se guarda en `sram.bin`, junto a la carpeta de la tarjeta. El modo de sonido no va
+  firma) es la traducida (17.40) y la SRAM se guarda en `sram.bin`, junto a la carpeta de la tarjeta. El modo de sonido no va
   en la partida.
 - **Fecha:** la base de tiempo arrancaba en 0 (partidas del 1-1-2000). Ahora, con la fecha, como en Dolphin. Con
   `--semilla` sigue en 0, para que las pruebas se repitan.
@@ -2239,6 +2238,26 @@ tal cual, o sus pares con las impares del anterior. Donde no encaja ninguno (cor
 | GCZ | 1,79 ms | 17,8 ms |
 
 **Mensajes de `--prepare`** en español o en inglés según `LC_ALL`, `LC_MESSAGES` o `LANG`.
+
+### 17.40 Funciones del SDK sin reescribir: solo los registros (31-12-2026)
+
+`VIInit`, `OSGetResetButtonState`, `UnlockSram` y `AIInit` eran versiones en C++ escritas siguiendo el desensamblado. Ya no
+están: se ejecuta la función del disco del jugador, traducida, y el runtime solo contesta a los registros de hardware que toca.
+
+- **Mecanismo:** `sdk::Registers` (`runtime/src/sdk/sdk.hpp`): tramo de código, tramo de registros y dos funciones, leer y
+  escribir. Fuera de esos tramos, un acceso al hardware sigue parando el runtime.
+- **VI:** contesta el control que deja el IPL e ignora lo demás. Los retrazados empiezan al desenmascarar su interrupción.
+- **Botón de reset:** siempre suelto.
+- **SRAM:** `UnlockSram` la corrige y la manda por EXI con funciones también traducidas; al otro lado está el chip de 64 bytes, que se
+  guarda en `sram.bin`.
+- **AI:** AICR y AIVR son el estado que ya leían las funciones nativas.
+
+La lista de ganchos no cambia, así que el módulo es el mismo y no hay que recompilarlo.
+
+**Comprobado** contra la versión anterior, con la misma semilla, volcando los 24 MB de RAM en `GXInit` y tras `AIInit`, y después de tres
+llamadas a `OSSetSoundMode`: lo que calculan las cuatro queda igual, y `sram.bin` es idéntico. Cambian la hora, restos de la pila, el
+estado del canal EXI (que antes no se tocaba) y dos registros volátiles guardados cuando un retrazado corta `GXInit` en otra vuelta
+de un bucle. Imagen de la demo, en Windows (D3D12 y Vulkan) y en Linux: idéntica en todos los fotogramas que coinciden. Falta la Deck.
 
 ### 17.6 Hitos rehechos
 

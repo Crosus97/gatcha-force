@@ -897,6 +897,8 @@ void Guest::deliver_dsp() {
 constexpr uint64_t kFieldTicks = 40500000ull * 1001ull / 60000ull;  // 675675
 
 void Guest::vi_start() {
+  if (vi_active_)
+    return;
   vi_active_ = true;
   vi_base_ = timebase_now();
   vi_field_ = 1;
@@ -1781,6 +1783,8 @@ bool Guest::on_host_call(CPUState* cpu, u32 address) {
 }
 
 u64 Guest::on_external_read(CPUState* cpu, u32 ea, u8 size) {
+  if (const sdk::Registers* r = sdk::find_registers(cpu->pc, ea))
+    return r->read(from(cpu), ea);
   char text[160];
   std::snprintf(text, sizeof text, "lectura de hardware sin sustituir: %08X (%s), %u bytes", ea, hw_block(ea),
                 unsigned(size));
@@ -1798,6 +1802,10 @@ void Guest::on_external_write(CPUState* cpu, u32 ea, u64 value, u8 size) {
   // contadores de rendimiento no hace nada (aprobado: docs/RUNTIME-NATIVO.md 17.13).
   if (ea == 0xCC000006u && cpu->pc == 0x80224798u)
     return;
+  if (const sdk::Registers* r = sdk::find_registers(cpu->pc, ea)) {
+    r->write(g, ea, u32(value));
+    return;
+  }
   char text[200];
   std::snprintf(text, sizeof text, "escritura de hardware sin sustituir: %08X (%s), %u bytes, valor %0*" PRIX64,
                 ea, hw_block(ea), unsigned(size), int(size) * 2, value);

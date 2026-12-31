@@ -3,7 +3,6 @@
 
 #include "../guest.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -46,10 +45,13 @@ void OSMaskInterrupts(Guest& g) {
   g.cpu().gpr[3] = old;
 }
 
-// u32 __OSUnmaskInterrupts(u32 mask) — 80203C04. Igual, con OS &= ~mask (80203C3C).
+// u32 __OSUnmaskInterrupts(u32 mask) — 80203C04. Igual, con OS &= ~mask (80203C3C). La de VI (la 24) la
+// desenmascara VIInit al terminar: desde ahí llegan los retrazados.
 void OSUnmaskInterrupts(Guest& g) {
   const uint32_t old = g.read32(kOsMask);
   g.write32(kOsMask, old & ~g.cpu().gpr[3]);
+  if (g.cpu().gpr[3] & (0x80000000u >> 24))
+    g.vi_start();
   g.cpu().gpr[3] = old;
 }
 
@@ -75,6 +77,14 @@ void OSInterruptInit(Guest& g) {
 // SRAM de la consola: 64 bytes en el bloque de control 803D6C60 (__OSInitSram, 802050C4), con
 // +64 posición de escritura, +68 nivel de interrupciones guardado, +72 bloqueada y +76 sincronizada.
 constexpr uint32_t kSram = 0x803D6C60u;
+
+// El chip que guarda la SRAM, al otro lado de EXI (exi_write).
+struct SramChip {
+  uint8_t data[64] = {};
+  uint32_t select = 0, word = 0;
+  int position = -1;  // siguiente byte; -1, falta la orden
+  bool written = false;
+} chip;
 
 // Valores por defecto propios (no se lee de ningún sitio): idioma 0 (inglés), sin desplazamiento de
 // imagen, flags 0x2C = bit 5 + configuración inicial hecha (bit 3) + estéreo (bit 2), sin tarjetas.
@@ -107,6 +117,7 @@ void OSInitSram(Guest& g) {
   // aquí, los valores por defecto. 802051B4: sincronizada = 1 si todo fue bien.
   fill_default_sram(g);
   load_sram(g);
+  std::memcpy(chip.data, g.ptr(kSram, sizeof chip.data), sizeof chip.data);
   g.write32(kSram + 76u, 1);
   // 802051B8-802051BC: posición de escritura al final.
   g.write32(kSram + 64u, 64);
@@ -191,50 +202,9 @@ void OSGetFontEncode(Guest& g) {
   g.cpu().gpr[3] = v;
 }
 
-// BOOL OSGetResetButtonState(void) — 80204C94. Con interrupciones desactivadas lee la hora
-// (__OSGetSystemTime) y el estado del botón de reset en PI (bit 16 de CC003000: 1 = suelto,
-// INT_CAUSE_RST_BUTTON en HW/ProcessorInterface.h:45-46 de Dolphin). Aquí el botón está siempre
-// suelto: se sigue la rama de 80204DA0 (la de pulsado, 80204CC8-80204D9C, no se da). Variables:
-// r13-20788 pulsación vista, r13-20784 último resultado, r13-20776/-20772 hora de la suelta y
-// r13-20904/-20900 hora base del tiempo de mantener (byte 0x800030E3).
-void OSGetResetButtonState(Guest& g) {
-  auto sda = [&](int32_t off) { return g.cpu().gpr[13] + uint32_t(off); };
-  auto rd64 = [&](int32_t hi) { return (uint64_t(g.read32(sda(hi))) << 32) | g.read32(sda(hi + 4)); };
-  auto wr64 = [&](int32_t hi, uint64_t v) {
-    g.write32(sda(hi), uint32_t(v >> 32));
-    g.write32(sda(hi + 4), uint32_t(v));
-  };
-  const uint32_t level = g.call(0x802037B4u);  // OSDisableInterrupts (80204CAC)
-  g.call(0x80207060u);                          // __OSGetSystemTime (80204CB4)
-  const uint64_t now = (uint64_t(g.cpu().gpr[3]) << 32) | g.cpu().gpr[4];
-  const uint32_t tb_hz = g.read32(0x800000F8u) >> 2;  // reloj del bus / 4 (80204DFC-80204E08)
-  uint32_t result;
-  if (g.read32(sda(-20788)) != 0) {  // 80204DA0-80204DD8: se acaba de soltar
-    result = g.read32(sda(-20784));
-    g.write32(sda(-20788), 0);
-    wr64(-20776, result ? now : 0);
-  } else if (const uint64_t t = rd64(-20776); t != 0 &&
-             int64_t(now - t) < int64_t(uint64_t(uint32_t(uint64_t(tb_hz) * 0x10624DD3u >> 32) >> 6) * 40)) {
-    result = 1;  // 80204DDC-80204E3C: menos de 40 ms desde la suelta
-  } else {
-    wr64(-20776, 0);  // 80204E44-80204E50
-    result = 0;
-  }
-  g.write32(sda(-20784), result);  // 80204E54-80204E58
-  // 80204E5C-80204F00: con tiempo de mantener (0x800030E3 & 0x3F, en segundos * 60 / 60), pasado
-  // ese tiempo desde la hora base, alterna cada 2 s (__div2i 80232BF8, dos veces).
-  if (const uint32_t hold = g.read8(0x800030E3u) & 0x3Fu) {
-    const uint64_t lim = rd64(-20904) + uint64_t(int64_t(int32_t(hold * 60))) * tb_hz;
-    if (int64_t(lim) < int64_t(now)) {
-      const uint64_t d = now - lim;
-      g.call(0x80232BF8u, {uint32_t(d >> 32), uint32_t(d), 0, tb_hz});
-      g.call(0x80232BF8u, {g.cpu().gpr[3], g.cpu().gpr[4], 0, 2});
-      result = (g.cpu().gpr[4] & 1) == 0 ? 1 : 0;  // 80204EDC-80204F00: solo el bit 0 de la parte baja
-    }
-  }
-  g.call(0x802037DCu, {level});  // OSRestoreInterrupts (80204F08)
-  g.cpu().gpr[3] = result;
-}
+// Registro de causas de interrupción de PI (CC003000), que OSGetResetButtonState (80204C94) lee para saber si el botón
+// de reset está pulsado: bit 16 a 1 = suelto (INT_CAUSE_RST_BUTTON, HW/ProcessorInterface.h de Dolphin). Siempre suelto.
+uint32_t pi_read(Guest&, uint32_t) { return 0x00010000u; }
 
 // SRAM guardada de otra ejecución. Solo vale si su suma cuadra (802052D8-80205468).
 uint32_t sram_sum(Guest& g) {
@@ -266,45 +236,65 @@ void save_sram(Guest& g) {
   if (g.sram_path.empty())
     return;
   std::ofstream f(g.sram_path, std::ios::binary | std::ios::trunc);
-  f.write(reinterpret_cast<const char*>(g.ptr(kSram, 64)), 64);
+  f.write(reinterpret_cast<const char*>(chip.data), sizeof chip.data);
   if (!f.flush())
     std::fprintf(stderr, "[sram] no se han podido guardar los ajustes de la consola\n");
 }
 
-// BOOL UnlockSram(BOOL commit, u32 offset) — 80205298. Lo llaman __OSUnlockSram, __OSUnlockSramEx y
-// OSSetSoundMode/OSSetProgressiveMode. Bloque de control: SRAM en 0, primer byte cambiado en 64,
-// interrupciones guardadas en 68, cerrojo en 72 y escritura terminada en 76.
-// Con commit, el original corrige los datos y los escribe en el chip por EXI (802054B8-80205590); aquí
-// van a sram_path y la escritura siempre termina bien.
-void UnlockSram(Guest& g) {
-  auto& c = g.cpu();
-  if (c.gpr[3] != 0) {
-    if (c.gpr[4] == 0) {
-      // 802052C0-802052D4: un modo de vídeo fuera de rango pasa a 0.
-      const uint8_t flags = g.read8(kSram + 19u);
-      if ((flags & 3) > 2)
-        g.write8(kSram + 19u, uint8_t(flags & ~3u));
-      // 802052D8-80205468: suma de 12 a 19 y suma de los complementos.
-      g.write32(kSram, sram_sum(g));
-    }
-    // 8020546C-802054B0: el campo de 60 fuera de rango se borra si se ha tocado esa parte.
-    if (std::min(c.gpr[4], g.read32(kSram + 64u)) <= 20) {
-      const uint16_t v = g.read16(kSram + 60u);
-      if ((v & 0x7C00) == 0x5000 || (v & 0xC0) == 0xC0)
-        g.write16(kSram + 60u, 0);
-    }
-    g.write32(kSram + 76u, 1);
-    g.write32(kSram + 64u, 64);
-    save_sram(g);
-  }
-  // 802055AC-802055BC
-  g.write32(kSram + 72u, 0);
-  g.call(0x802037DCu, {g.read32(kSram + 68u)});  // OSRestoreInterrupts
-  c.gpr[3] = g.read32(kSram + 76u);
+// UnlockSram (80205298), la traducida, corrige la SRAM y la escribe en su chip por EXI (canal 0, dispositivo 1) con
+// EXISelect, EXIImm, EXISync y EXIDeselect, también traducidas. Aquí está el chip: al soltarlo, lo escrito va a
+// sram_path. Registros del canal 0: CC006800 selección, CC00680C control y CC006810 datos (HW/EXI de Dolphin).
+constexpr uint32_t kExiSelect = 0xCC006800u, kExiControl = 0xCC00680Cu, kExiData = 0xCC006810u;
+
+uint32_t exi_read(Guest&, uint32_t address) {
+  // El control se lee para esperar el fin del envío, que es inmediato: bit 0 a 0.
+  return address == kExiSelect ? chip.select : address == kExiData ? chip.word : 0;
 }
 
+void exi_write(Guest& g, uint32_t address, uint32_t value) {
+  if (address == kExiSelect) {
+    const uint32_t device = value >> 7 & 7;  // un bit por dispositivo
+    if (device != 0 && device != 2)
+      g.stop("EXI: dispositivo sin sustituir en el canal 0");
+    if (device == 0 && chip.written)
+      save_sram(g);
+    chip.select = value;
+    chip.position = -1;
+    chip.written = false;
+  } else if (address == kExiData) {
+    chip.word = value;
+  } else if (address == kExiControl && (value & 1)) {
+    const uint32_t bytes = (value >> 4 & 3) + 1;
+    if ((value >> 2 & 3) != 1 || (value & 2))
+      g.stop("EXI: solo se escribe en la SRAM, sin DMA");
+    if (chip.position < 0) {  // la orden: 0xA0000100 + posición * 64
+      const uint32_t offset = (chip.word - 0xA0000100u) >> 6;
+      if (bytes != 4 || offset > sizeof chip.data)
+        g.stop("EXI: orden desconocida para la SRAM");
+      chip.position = int(offset);
+      return;
+    }
+    for (uint32_t i = 0; i < bytes && chip.position < int(sizeof chip.data); ++i)
+      chip.data[chip.position++] = uint8_t(chip.word >> (24 - 8 * i));
+    chip.written = true;
+  }
+}
+
+// Configuración de DI (CC006024), que EXISync consulta con __OSGetDIConfig (801FF59C). Solo distingue 0xFF; en una
+// consola normal vale 1 (DVDInterface.cpp de Dolphin).
+uint32_t di_read(Guest&, uint32_t) { return 1; }
+
+void no_write(Guest&, uint32_t, uint32_t) {}
+
+constexpr Registers kRegisters[] = {
+    {0x80204C94u, 0x80204F2Cu, 0xCC003000u, 0xCC003000u, &pi_read, &no_write},
+    {0x801FF59Cu, 0x801FF5ACu, 0xCC006024u, 0xCC006024u, &di_read, &no_write},
+    {0x802075ECu, 0x80207844u, kExiSelect, kExiData, &exi_read, &exi_write},  // EXIImm
+    {0x802079D4u, 0x80207C1Cu, kExiSelect, kExiData, &exi_read, &exi_write},  // EXISync
+    {0x80208154u, 0x8020838Cu, kExiSelect, kExiData, &exi_read, &exi_write},  // EXISelect y EXIDeselect
+};
+
 constexpr Native kNatives[] = {
-    {"OSGetResetButtonState", &OSGetResetButtonState},
     {"OSGetFontEncode", &OSGetFontEncode},
     {"OSGetResetCode", &OSGetResetCode},
     {"__OSInitMemoryProtection", &OSInitMemoryProtection},
@@ -319,7 +309,6 @@ constexpr Native kNatives[] = {
     {"LCDisable", &Nothing},
     {"__OSInitAudioSystem", &OSInitAudioSystem},
     {"__OSInitSram", &OSInitSram},
-    {"UnlockSram", &UnlockSram},
     {"OSReport", &OSReport},
     {"OSPanic", &OSPanic},
     {"__OSMaskInterrupts", &OSMaskInterrupts},
@@ -330,5 +319,6 @@ constexpr Native kNatives[] = {
 }  // namespace
 
 std::span<const Native> os_natives() { return kNatives; }
+std::span<const Registers> os_registers() { return kRegisters; }
 
 }  // namespace gatcha::sdk

@@ -149,7 +149,7 @@ public:
   void dsp_event(DspEvent event, uint32_t task);
 
   // ---- VI (docs/RUNTIME-NATIVO.md 17.14) ----
-  // VIInit nativa: desde aquí el runtime entrega el retrazado vertical a 59,94 Hz.
+  // Al desenmascarar VIInit su interrupción: desde aquí el runtime entrega el retrazado vertical a 59,94 Hz.
   void vi_start();
   void report_vi_drift();
 

@@ -29,4 +29,16 @@ std::span<const Native> natives() {
   return all;
 }
 
+std::span<const Registers> os_registers();
+std::span<const Registers> vi_registers();
+std::span<const Registers> audio_registers();
+
+const Registers* find_registers(uint32_t pc, uint32_t address) {
+  for (auto part : {os_registers(), vi_registers(), audio_registers()})
+    for (const Registers& r : part)
+      if (pc >= r.code_first && pc <= r.code_last && address >= r.first && address <= r.last)
+        return &r;
+  return nullptr;
+}
+
 }  // namespace gatcha::sdk

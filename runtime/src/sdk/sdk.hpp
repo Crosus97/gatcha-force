@@ -10,6 +10,7 @@
 // citan junto a la llamada.
 #pragma once
 
+#include <cstdint>
 #include <span>
 #include <string>
 
@@ -25,6 +26,19 @@ struct Native {
 };
 
 std::span<const Native> natives();
+
+// Registros de hardware que usan funciones del SDK que siguen siendo las traducidas: el cálculo lo hace el código del
+// juego y aquí solo está lo que contestaría el hardware. Vale solo para las instrucciones entre code_first y
+// code_last; cualquier otro acceso sigue parando el runtime.
+struct Registers {
+  uint32_t code_first, code_last;
+  uint32_t first, last;
+  uint32_t (*read)(Guest&, uint32_t address);
+  void (*write)(Guest&, uint32_t address, uint32_t value);
+};
+
+// nullptr si nadie contesta a ese acceso.
+const Registers* find_registers(uint32_t pc, uint32_t address);
 
 // Resumen del mezclador de AX al salir.
 void report_audio();

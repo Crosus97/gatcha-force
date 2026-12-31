@@ -59,43 +59,26 @@ struct AiState {
   uint32_t vol_left = 0, vol_right = 0;  // AIVR bits 0-7 y 8-15
 } ai;
 
-// void AIInit(u8* stack) — 802149EC.
-// - 80214A04-80214A0C: si ya está iniciado (r13-20328 == 1), vuelve;
-// - 80214A10-80214A14: OSRegisterVersion(r13-22664);
-// - 80214A18-80214A9C: con el reloj del bus (0x800000F8) calcula cinco tiempos y los guarda en
-//   r13-20316, -20308, -20300, -20292 y -20284 (copiados aquí operación por operación);
-// - 80214AB4-80214AC4: pone a 0 r13-20320, -20312, -20304, -20296 y -20288;
-// - 80214AA4-80214AF8: AICR, AIVR y AISCNT, y las frecuencias de flujo y DSP: solo hardware, aquí
-//   el estado nativo de arriba;
-// - 80214B00-80214B10: callbacks a 0 (r13-20344, -20340) y la pila (r13-20336) = r3;
-// - 80214B0C-80214B34: manejadores de AI DMA (5, 80214BD4) y de flujo de AI (8, 80214B58), y
-//   desenmascara sus interrupciones (0x04000000 y 0x00800000);
-// - 80214B38-80214B3C: marca de iniciado.
-void AIInit(Guest& g) {
-  const uint32_t stack = g.cpu().gpr[3];
-  if (g.read32(sda(g, -20328)) == 1)
-    return;
-  g.call(kOSRegisterVersion, {g.read32(sda(g, -22664))});
-  auto mulhwu = [](uint32_t a, uint32_t b) { return uint32_t((uint64_t(a) * b) >> 32); };
-  const uint32_t r9 = mulhwu(0x431BDE83u, g.read32(0x800000F8u) >> 2) >> 15;
-  auto t = [&](uint32_t k) { return mulhwu(0x10624DD3u, r9 * k) >> 9; };
-  g.write32(sda(g, -20316), t(31524));
-  g.write32(sda(g, -20308), t(42024));
-  g.write32(sda(g, -20300), t(42000));
-  g.write32(sda(g, -20292), t(63000));
-  g.write32(sda(g, -20284), t(3000));
-  for (int32_t off : {-20320, -20312, -20304, -20296, -20288})
-    g.write32(sda(g, off), 0);
-  ai = AiState{};
-  g.write32(sda(g, -20344), 0);
-  g.write32(sda(g, -20340), 0);
-  g.write32(sda(g, -20336), stack);
-  g.call(kOSSetInterruptHandler, {5, 0x80214BD4u});
-  g.call(kOSUnmaskInterrupts, {0x04000000u});
-  g.call(kOSSetInterruptHandler, {8, 0x80214B58u});
-  g.call(kOSUnmaskInterrupts, {0x00800000u});
-  g.write32(sda(g, -20328), 1);
+// AIInit (802149EC) es la traducida: aquí, los registros que lee y escribe. AICR y AIVR son el estado de arriba;
+// AIIT (CC006C0C), la interrupción del flujo de disco, no se usa.
+uint32_t ai_read(Guest&, uint32_t address) {
+  if (address == 0xCC006C00u)
+    return ai.play | ai.stream_rate << 1 | (ai.dsp_rate ^ 1) << 6;
+  return address == 0xCC006C04u ? ai.vol_left | ai.vol_right << 8 : 0;
 }
+
+void ai_write(Guest&, uint32_t address, uint32_t value) {
+  if (address == 0xCC006C00u) {
+    ai.play = value & 1;
+    ai.stream_rate = value >> 1 & 1;
+    ai.dsp_rate = (value >> 6 & 1) ^ 1;
+  } else if (address == 0xCC006C04u) {
+    ai.vol_left = value & 0xFF;
+    ai.vol_right = value >> 8 & 0xFF;
+  }
+}
+
+constexpr Registers kRegisters[] = {{0x802149ECu, 0x80214B54u, 0xCC006C00u, 0xCC006C0Cu, &ai_read, &ai_write}};
 
 // void AIInitDMA(u32 addr, u32 length) — 80214634: dirección y longitud del bloque de DMA en DSP
 // (CC005030-CC005036). El bloque se envía a la salida en la siguiente interrupción (deliver_ai).
@@ -347,7 +330,6 @@ constexpr Native kNatives[] = {
     {"ARInit", &ARInit},
     {"ARStartDMA", &ARStartDMA},
     {"DSPInit", &DSPInit},
-    {"AIInit", &AIInit},
     {"AIInitDMA", &AIInitDMA},
     {"AIStartDMA", &AIStartDMA},
     {"AISetStreamPlayState", &AISetStreamPlayState},
@@ -364,6 +346,7 @@ constexpr Native kNatives[] = {
 }  // namespace
 
 std::span<const Native> audio_natives() { return kNatives; }
+std::span<const Registers> audio_registers() { return kRegisters; }
 
 void report_audio() {
   std::printf("  AX: %" PRIu64 " ciclos mezclados, %" PRIu64 " con sonido\n", ax_stats.frames, ax_stats.loud);
