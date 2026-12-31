@@ -73,6 +73,8 @@
 #include <dolphin/pad.h>
 #include <dolphin/vi.h>
 
+#include <SDL3/SDL.h>
+
 #if GATCHA_HAVE_MODULE
 #include "crash.hpp"
 #include "disc.hpp"
@@ -88,9 +90,6 @@
 #include "texturas/generator.hpp"
 #include "texturas/pack.hpp"
 
-#include <SDL3/SDL_filesystem.h>
-#include <SDL3/SDL_power.h>
-#include <SDL3/SDL_stdinc.h>
 #include <imgui.h>
 
 #include <filesystem>

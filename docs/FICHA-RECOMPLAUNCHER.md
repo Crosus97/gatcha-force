@@ -1,7 +1,7 @@
 # Ficha de RecompLauncher
 
 Textos y datos para enviar Gatcha Force al catálogo público de [RecompLauncher](https://recomplauncher.com/submit). El envío y el informe
-de VirusTotal los hace el usuario desde su cuenta. Versión: **0.2.0 (beta)**.
+de VirusTotal los hace el usuario desde su cuenta. Versión: **0.3.0 (beta)**.
 
 ## Resumen (máximo 160 caracteres)
 
@@ -11,11 +11,11 @@ de VirusTotal los hace el usuario desde su cuenta. Versión: **0.2.0 (beta)**.
 
 > Gatcha Force is an unofficial native port of Gotcha Force to Linux and Steam Deck. It is not an emulator: your PC translates and compiles the game from your own disc image.
 >
-> **Works:** battles at 60 FPS on Steam Deck, sound, videos, controller with rumble, keyboard and saves. In-game settings menu, sharper text and HUD, and optional HD textures made on your PC from your disc.
+> **Works:** battles at 60 FPS on Steam Deck, sound, videos, controller with rumble, keyboard and saves. Settings menu inside the game's own TV, volume from 0 to 100, no Memory Card windows, sharper text and HUD, and optional HD textures made on your PC from your disc.
 >
 > **Not yet:** widescreen, button remapping and a Windows download. Short freezes can happen the first time some effects appear. A full story playthrough has not been tested.
 >
-> **Rumble** starts off: turn it on in OPTION > RUMBLE.
+> **Rumble** starts off: turn it on in OPTION > Controls.
 >
 > **You need:** your own Gotcha Force (USA) disc image, GG4E08, as .iso, .rvz or .gcz. Keep it: the game reads it while you play. The first setup takes about 7 and a half minutes on a Steam Deck.
 >
@@ -40,4 +40,4 @@ usuario (`gatcha-force-catalogo`). Nunca se suben al repo.
 
 ## VirusTotal
 
-Subir `GatchaForce-0.2.0-Linux-x64.tar.xz` tal como quede en Releases: comprueban que sea el mismo fichero.
+Subir `GatchaForce-0.3.0-Linux-x64.tar.xz` tal como quede en Releases: comprueban que sea el mismo fichero.
