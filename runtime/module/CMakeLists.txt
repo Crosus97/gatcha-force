@@ -30,7 +30,14 @@ elseif (NOT MSVC)
   set_source_files_properties(${_reserve} PROPERTIES COMPILE_OPTIONS "-O1")
 endif ()
 
-add_library(gg4e08_module STATIC
+# Como en la release: una biblioteca aparte que el runtime carga con --modulo (GATCHA_RELEASE).
+option(GATCHA_MODULE_SHARED "Módulo en una biblioteca aparte" OFF)
+if (GATCHA_MODULE_SHARED)
+  set(_kind SHARED)
+else ()
+  set(_kind STATIC)
+endif ()
+add_library(gg4e08_module ${_kind}
   ${_chunks}
   ${_reserve}
   module_glue.c
@@ -53,4 +60,11 @@ elseif (MSVC)
   target_compile_options(gg4e08_module PRIVATE /fp:precise)
 else ()
   target_compile_options(gg4e08_module PRIVATE -ffp-contract=off -fno-fast-math)
+endif ()
+if (GATCHA_MODULE_SHARED)
+  set_target_properties(gg4e08_module PROPERTIES PREFIX "" C_VISIBILITY_PRESET hidden)
+  target_compile_definitions(gg4e08_module PRIVATE GATCHA_MODULE_SHARED)
+  if (MINGW)
+    target_link_options(gg4e08_module PRIVATE -static)  # sin las DLL de llvm-mingw
+  endif ()
 endif ()

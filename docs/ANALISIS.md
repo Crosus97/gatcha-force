@@ -789,11 +789,11 @@ comentario del #5 con capturas de un vídeo del juego. Lo demás queda pendiente
 | B | "BACK" en la barra inferior de LOAD BOX DATA. | A (captura), B |
 | B | En combate, dispara: gasta munición y, mantenido, carga. | E |
 | X | En menús de selección, icono con forma de riñón junto a "CPU". En combate, ataque especial (G Red: puñetazo con impulso). | D, B (atlas), E |
-| Stick principal | "CHOOSE" en menús de selección. En combate, mueve; «quickly to side step». | D, E, F |
+| Stick principal | "CHOOSE" en menús de selección. En combate, mueve; con un toque rápido, esquiva de lado. | D, E, F |
 | A | En combate, salta. | E |
 | START | En combate, pausa: «1 P PAUSE», RESUME y QUIT. | E |
-| R | En combate, cambia de objetivo: «Push the R Button to change targets!». | F |
-| Z | En combate, mantenido, apunta al aliado: «Hold down the Z Button to lock onto your ally». | F |
+| R | En combate, cambia de objetivo. | F |
+| Z | En combate, mantenido, apunta al aliado. | F |
 | Y | En combate, con el indicador lleno, activa un modo más potente. Sin comprobar en el juego. | G |
 | L, stick C | Tienen icono en el atlas de botones (abajo). Con un solo enemigo y sin aliado no se ve que hagan nada. | B, E |
 
@@ -1182,8 +1182,8 @@ disco en ASCII. Los códigos con parámetro pueden colar alguna letra suelta en 
   Tiempos no comparables del todo: Firefox corrió en WSL con 4 hilos y búsqueda simple; OPUS, en Windows con 4 y búsqueda de 4.
   Fuentes: https://github.com/mozilla/translations, https://huggingface.co/Helsinki-NLP/opus-mt-en-es y
   https://huggingface.co/Helsinki-NLP/opus-mt-tc-big-en-es
-- **Calidad:** se entiende, pero hay fallos. Firefox: «G Red es tu pareja», «GRASH» por «G CRASH». OPUS `en-es`: se come «Gotcha Borg» en una frase.
-  `tc-big`: «Una mano de combate de tipo Muerte Borg». Los tres dejan signos de apertura sin poner y calcan expresiones.
+- **Calidad:** se entiende, pero hay fallos. Firefox traduce mal «partner» y altera algún nombre propio. OPUS `en-es` se come
+  un nombre propio en una frase, y `tc-big` traduce literalmente otros. Los tres dejan signos de apertura sin poner y calcan expresiones.
 
 **Decidido por el usuario el 28-12-2026:** Firefox Translations con glosario. La traducción se genera en la máquina del jugador y no se reparte.
 
@@ -1199,12 +1199,12 @@ disco en ASCII. Los códigos con parámetro pueden colar alguna letra suelta en 
    2 %, hasta que quepa. Con un 4 % (25 letras) caben todas. Si algún día no bastara con un 20 %, abreviaturas del glosario y, en último
    caso, el texto original. Maqueta: `build/traduccion/maqueta-descripciones.png`.
 
-6. **Género, automático.** El nombre inventado es de mujer o de hombre, y el traductor concuerda solo («Battle Girl fue entrenada»). Sale de:
-   - **la ISO:** los pronombres de cada descripción (27 con «she/her», 134 con «he/his», 46 sin nada) y de los diálogos («that girl named Orochi»);
+6. **Género, automático.** El nombre inventado es de mujer o de hombre, y el traductor concuerda solo. Sale de:
+   - **la ISO:** los pronombres de cada descripción (27 con «she/her», 134 con «he/his», 46 sin nada) y de los diálogos;
    - **el glosario:** las palabras GIRL, WITCH, NURSE, VALKRIE y HONEY, y los personajes Mana y Usagi, que la ISO no aclara (fuentes:
      https://www.tvtropes.org/pmwiki/pmwiki.php/VideoGame/GotchaForce y https://strategywiki.org/wiki/Gotcha_Force/Characters).
    - Sin nombre en la frase, se añade «female» al sustantivo y se quita «femenina» del resultado. Los plurales llevan un nombre plural.
-   - Resultado, leídas las 27: el sujeto concuerda en 26. Falla la 118 («Un robot Gotcha Borg creado… Está equipada»). Los 560 nombres se siguen conservando.
+   - Resultado, leídas las 27: el sujeto concuerda en 26. Falla la 118: masculino en la primera frase y femenino en la siguiente. Los 560 nombres se siguen conservando.
 
 **Fallos que quedan:** alguna concordancia suelta, el masculino por defecto en las 46 sin pronombres y calcos del inglés.
 No se corrigen frase a frase, porque eso sería escribir la traducción a mano.
@@ -1304,23 +1304,12 @@ tiempo emulado medido. Todo el tiempo emulado lo carga el código nativo: no hay
 
 ### `loop_80206350`: el bucle ocioso del Dolphin OS
 
-C generado por DolRecomp (regenerado aparte, no se guarda):
+Son tres instrucciones en `0x80206350`-`0x80206358`: leen una variable global, la comparan con 0 y repiten mientras valga 0.
 
-```
-// 80206350: lwz     r0, -20760(r13)
-// 80206354: cmplwi  r0, 0x0000
-// 80206358: bc    12, 2, 0x80206350
-```
-
-Espera activa a que una variable global deje de ser 0. Está dentro de la función que en
-`0x80206344`-`0x80206370` hace `bl 0x80200C7C` con `r3 = r31+1840`, `bl 0x802037C8`, el bucle,
-`bl 0x802037B4`, otra comprobación de la variable y `bl 0x80200E74`. Antes guarda en
-`720(r6)`, `732(r6)`, `736(r6)` y `740(r6)` y pone en la variable el bit `1 << (31 - 720(r6))`.
-Es `SelectThread` del Dolphin OS: en la decompilación de Melee
-(`libs/dolphin/src/dolphin/os/OSThread.c` de doldecomp/melee, líneas 392-399) el código es
-`OSSetCurrentContext(&IdleContext); do { OSEnableInterrupts(); while (RunQueueBits == 0); OSDisableInterrupts(); } while (RunQueueBits == 0); OSClearContext(&IdleContext);`,
-y en `OSThread.h` `priority` está en `0x2D0` (720), `queue` en `0x2DC` (732) y `link` en
-`0x2E0` (736). La variable es `RunQueueBits`, y la de `-20756(r13)` es `RunQueueHint`.
+Es la espera de `SelectThread`, del Dolphin OS, cuando no hay ningún hilo listo: activa las interrupciones y mira una y otra vez la
+máscara de hilos preparados, que solo puede cambiar una interrupción. Se identificó comparando la estructura de la función y los
+desplazamientos que usa de `OSThread` (prioridad, cola y enlace) con los que documenta la decompilación de Melee
+([doldecomp/melee](https://github.com/doldecomp/melee)). El mapa del SDK la sitúa en la misma dirección (`docs/RUNTIME-NATIVO.md`, 2.2).
 
 Es decir: cuando ningún hilo del juego está listo, la CPU emulada espera a una interrupción
 dando vueltas. Dolphin con JIT detecta este patrón y salta al siguiente evento. Aquí se ejecuta
@@ -1675,11 +1664,8 @@ entre chunks, que se saltan la verificación por hash del despachador, son segur
   Al cerrar: `smc_failed=0` y `fallback=0`.
 - Las hace la rutina de arranque del OS que instala los vectores de excepción, en 0x801FF17C.
   Por cómo está hecha parece `__OSInitExceptions`, aunque no aparece en el mapa del SDK
-  (`tools/sdkmap/align.py`). Leído en el DOL:
-  - lee la instrucción original con `lwz r25,0(r30)` en 0x801FF1A0, con r30 = 0x801FF4BC;
-  - para cada excepción escribe `r25 | n` con `or r0,r25,r20` y `stw r0,0(r30)`
-    (0x801FF288-0x801FF28C) y copia la plantilla a memoria baja;
-  - al terminar deja la instrucción original con `stw r25,0(r30)` en 0x801FF3D8.
+  (`tools/sdkmap/align.py`). Usa esa dirección como plantilla: por cada excepción
+  escribe en ella el número que le toca, copia el resultado a la memoria baja y, al terminar, repone la instrucción original.
   El código queda como en el disco, y la verificación por hash del despachador tampoco ve
   cambios.
 - El vigilante no ve las escrituras que no hace la CPU del juego (DMA del DVD, de ARAM y de la

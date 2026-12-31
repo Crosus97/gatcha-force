@@ -9,7 +9,9 @@ extern "C" {
 #endif
 
 /* En una biblioteca aparte (release) el módulo se compila con todo oculto menos esto. */
-#if defined(GATCHA_MODULE_SHARED) && defined(__GNUC__)
+#if defined(GATCHA_MODULE_SHARED) && defined(_WIN32)
+#define GATCHA_MODULE_API __declspec(dllexport)
+#elif defined(GATCHA_MODULE_SHARED) && defined(__GNUC__)
 #define GATCHA_MODULE_API __attribute__((visibility("default")))
 #else
 #define GATCHA_MODULE_API

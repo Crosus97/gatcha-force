@@ -36,6 +36,8 @@ parte de los de ModernGekko porque son los que compila (`docs/RUNTIME-NATIVO.md`
 | `runtime-GXRuntime/0004-ps-madd-sse2.patch` | `runtime/third_party/GXRuntime`: `ps_madd/msub/nmadd/nmsub`, `ps_madds0/1`, `ps_muls0/1` y `ps_sum0` con SSE2, sin llamar a `fma()`; los empates y los casos raros van a la función de siempre. | Bajadas en combate (17.33). `tools/fpcheck` las compara bit a bit con las originales. Ya está aplicado en esa copia. |
 | `runtime-GXRuntime/0005-reduced-entries-mem.patch` | `runtime/third_party/GXRuntime`: accesos a memoria para `--c-reduced-entries`, con una sola comparación para la RAM; lo demás (la FIFO de GX, el hardware) va por la función de siempre, que recibe `pc`. `psq_st` avisa al diario de escrituras. | Bajadas en combate (17.33). Ya está aplicado en esa copia. |
 
+Los de Dawn, DXC y aurora, fichero a fichero y con los pasos para actualizarlos: `patches/DETALLE.md`.
+
 Para rehacer un parche de `ModernGekko/`: cambia el submódulo y luego
 `git -C lib/ModernGekko diff -- <fichero> > patches/ModernGekko/<nombre>.patch`.
 

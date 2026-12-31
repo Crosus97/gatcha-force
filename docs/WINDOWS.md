@@ -203,7 +203,7 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
 
 - [x] 1. **Dependencias sin runtime de Visual C++ ni `dxil.dll`**, con llvm-mingw y parches en `patches/`. Ningún fichero pide `MSVCP140` ni `VCRUNTIME140` (apartado 11).
       Incluye el manifiesto UTF-8 y la comparación de imágenes.
-- [ ] 2. **Módulo como DLL:** `GATCHA_RELEASE` en Windows, `module_loader.cpp` con `LoadLibraryW` y exportaciones en `gg4e08_module.h`.
+- [x] 2. **Módulo como DLL:** `GATCHA_RELEASE` en Windows, `module_loader.cpp` con `LoadLibraryExW` y exportaciones en `gg4e08_module.h` (apartado 12).
 - [ ] 3. **Toolchain:** entrada de Windows en `tools/deps.json`, `fetch-toolchain.py` y su lista de ficheros.
 - [ ] 4. **`gatcha-force.exe`:**
   - [ ] lanzar procesos, buscar su carpeta, idioma y altura de la pantalla sin Linux, y `build.ninja` sin `sh`;
@@ -214,7 +214,8 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
 - [ ] 6. **Jugar:** sin ventana de consola, opción de gráficos, informes de fallo completos y `.pdb` guardados.
 - [ ] 7. **`recomplauncher.json`, README y ficha**, con el aviso de Smart App Control, y prueba con «Add a build» de RecompLauncher.
 - [ ] 8. **CI** que monta el `.zip`, sin la ISO.
-- [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras, texturas HD, actualizar de una versión a otra, y la Deck.
+- [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras (también de más de 260 caracteres), texturas HD, actualizar de una versión a otra, y la Deck.
+  - [ ] **Imagen de Windows contra la de la Deck con su GPU real** (Vulkan, RADV), con los mismos fotogramas, D3D12 y Vulkan. Lo del apartado 11 es con dibujado por software. Usa la Deck: con permiso.
 - [ ] 10. **Publicar la 0.4.0** (`docs/PUBLICAR.md`), con tu permiso.
 
 `runtime/launcher/main.cpp` no entra en la huella que decide si hay que recompilar, pero `gatcha-dol` y `dolrecomp` sí. Si cambian en Linux, la Deck recompilará al actualizar: se
@@ -266,7 +267,9 @@ fotograma: se compara cada captura con la más parecida, y las que no tienen par
 | D3D12 y Vulkan, T600 | Diferencia máxima de 1 sobre 255, en 59 píxeles como mucho |
 | Linux (WSL, Vulkan por software) y Windows (T600), D3D12 o Vulkan | **La misma imagen a la vista**, pero no idéntica: media de 0,13 sobre 255. En las tres revisadas píxel a píxel, el 99,6 % de los píxeles difiere en 1 o nada, y entre 8 y 22 píxeles de 1,2 millones difieren en más de 8 |
 
-Las diferencias con Linux son puntos sueltos en bordes y texturas lejanas, lo esperable entre una GPU y un dibujado por software (llvmpipe). No se han comparado con la GPU de la Deck.
+**Pendiente (tarea 9):** comparar con la GPU de la Deck, que no es dibujado por software.
+
+Las diferencias con Linux son puntos sueltos en bordes y texturas lejanas, lo esperable entre una GPU y un dibujado por software (llvmpipe).
 Para usar llvmpipe hubo que quitar, solo en la copia de pruebas, el filtro de aurora que descarta los dibujados por software.
 
 ### Rutas con eñes, tildes y otros alfabetos
@@ -296,3 +299,14 @@ desarrolladores). En el portátil se lee sin ser administrador y da 0, igual que
 > Windows ha bloqueado Gatcha Force con Smart App Control, una función de Windows 11 que impide abrir programas sin firma que no conoce. Gatcha Force compila parte del juego en tu PC, y esa
 > parte no puede llevar firma. Para comprobarlo, abre Seguridad de Windows → Control de aplicaciones y navegador → Smart App Control. No admite excepciones para un solo programa: para jugar
 > habría que apagarlo. Es decisión tuya, porque protege todo el PC. Según Microsoft, con las actualizaciones recientes se puede volver a activar sin reinstalar Windows.
+
+## 12. Resultados de la tarea 2 (31-12-2026)
+
+Con `-DGATCHA_RELEASE=ON`, `gatcha-runtime.exe` se compila sin nada del juego y carga el módulo con `--modulo <gg4e08_module.dll>`. Para hacer la DLL en desarrollo:
+`cmake -S runtime/module -DGATCHA_MODULE_SHARED=ON …`, con el C generado de un build normal. En el PC del jugador la hará `gatcha-force.exe` (tarea 4), que en Windows aún no se compila.
+
+- **La DLL:** 112,7 MB. Exporta solo las 7 funciones `gatcha_module_*` y solo pide `KERNEL32` y el UCRT, que vienen con Windows.
+- **Imagen:** los mismos diez fotogramas del apartado 11, con D3D12: 10 de 10 idénticos a los del build con el módulo dentro.
+- **Rutas:** se carga desde `Módulo Łódź 日本`. Las DLL que pida se buscan en su carpeta y en la de Windows, nunca en la carpeta actual.
+- **Si no carga, lo explica:** probado con un fichero que no existe, uno cortado y una DLL que no es el módulo. El bloqueo de Smart App Control tiene su mensaje
+  (error `ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION`), pero **no se ha podido probar**: en el portátil está apagado.

@@ -106,7 +106,7 @@ endforeach ()
 set(GATCHA_ISO "" CACHE FILEPATH "Imagen del disco de Gotcha Force (GG4E08) del jugador")
 # Release: el runtime compilado sin nada del juego, que carga el módulo de un fichero aparte. El módulo
 # lo genera gatcha-force --prepare en la máquina del jugador (make release).
-option(GATCHA_RELEASE "Runtime de la release, con el módulo en una biblioteca aparte (solo Linux)" OFF)
+option(GATCHA_RELEASE "Runtime de la release, con el módulo en una biblioteca aparte" OFF)
 # Versión y commit: en el menú, en el registro y en los informes de fallo.
 set(GATCHA_RELEASE_VERSION "" CACHE STRING "Versión de la release, como «0.2.0 (beta)»; vacía en desarrollo")
 add_custom_target(gatcha_version BYPRODUCTS "${CMAKE_BINARY_DIR}/generated/gatcha_version.hpp"
@@ -114,15 +114,17 @@ add_custom_target(gatcha_version BYPRODUCTS "${CMAKE_BINARY_DIR}/generated/gatch
     "-DOUT=${CMAKE_BINARY_DIR}/generated/gatcha_version.hpp" -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Version.cmake"
   VERBATIM)
 if (GATCHA_RELEASE)
-  if (GATCHA_ISO OR NOT CMAKE_SYSTEM_NAME STREQUAL Linux)
-    message(FATAL_ERROR "GATCHA_RELEASE es solo para Linux y no se usa con GATCHA_ISO")
+  if (GATCHA_ISO OR NOT CMAKE_SYSTEM_NAME MATCHES "^(Linux|Windows)$")
+    message(FATAL_ERROR "GATCHA_RELEASE es para Linux y Windows, y no se usa con GATCHA_ISO")
   endif ()
   include(cmake/DolRecompPatched.cmake)
-  add_executable(gatcha-force launcher/main.cpp src/settings.cpp)
-  target_include_directories(gatcha-force PRIVATE src "${CMAKE_BINARY_DIR}/generated")
-  add_dependencies(gatcha-force gatcha_version)
-  target_compile_options(gatcha-force PRIVATE -Wall -Wextra)
-  target_link_options(gatcha-force PRIVATE -static-libstdc++ -static-libgcc)
+  if (NOT WIN32)  # el lanzador de Windows es la tarea 4 de docs/WINDOWS.md
+    add_executable(gatcha-force launcher/main.cpp src/settings.cpp)
+    target_include_directories(gatcha-force PRIVATE src "${CMAKE_BINARY_DIR}/generated")
+    add_dependencies(gatcha-force gatcha_version)
+    target_compile_options(gatcha-force PRIVATE -Wall -Wextra)
+    target_link_options(gatcha-force PRIVATE -static-libstdc++ -static-libgcc)
+  endif ()
 endif ()
 if (GATCHA_ISO)
   if (NOT EXISTS "${GATCHA_ISO}")
