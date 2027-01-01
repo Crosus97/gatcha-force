@@ -224,7 +224,10 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
   - [x] README y ficha con Windows y el aviso de Smart App Control, y el manifiesto validado con el esquema oficial;
   - [x] prueba con «Add a build» de RecompLauncher: el 2-1-2027 el usuario confirma que se prepara bien y sin problemas.
 - [x] 8. **CI** que monta el `.zip` con llvm-mingw, sin la ISO ni subir artefactos (apartado 15).
-- [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras (también de más de 260 caracteres), texturas HD, actualizar de una versión a otra, y la Deck.
+- [ ] 9. **Pruebas** (apartado 17):
+  - [x] en el portátil: rutas largas, texturas HD y actualizar de una versión a otra;
+  - [ ] con otros equipos: mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, y la Deck;
+  - [ ] cierre lento: los dos primeros cierres tras actualizar tardaron más de 10 s, con el registro ya terminado y otra compilación en marcha a la vez. Después, entre 0,2 y 2,4 s. Causa sin demostrar;
   - [ ] un bloqueo sin aclarar: el 1-1-2027, con cuatro copias del juego abiertas a la vez y una a pantalla completa con D3D12, esa dejó de responder unos dos minutos y se recuperó sola. No se ha repetido en diez arranques más a pantalla completa;
   - [x] **Imagen de Windows contra la de la Deck con su GPU real** (Vulkan, RADV), con los mismos fotogramas (apartado 14).
 - [ ] 10. **Publicar la 0.4.0** (`docs/PUBLICAR.md`), con tu permiso.
@@ -425,3 +428,19 @@ que cambie la versión (`windows` en `[Avisos]` de `ajustes.ini`). Se vuelve a v
   [incluidas en Windows 11](https://learn.microsoft.com/en-us/typography/fonts/windows_11_font_list). No se copia ninguna. Si falta, el aviso sale en inglés.
 - **Barra invertida:** en japonés y coreano se ve como ¥ y ₩. Es el dibujo que esas letras de Windows dan a ese carácter.
 - **Probado:** los diez idiomas en ventana; a pantalla completa (1920x1080) con D3D12 y Vulkan; y a 640x480.
+
+## 17. Resultados de la tarea 9 en el portátil (2-1-2027)
+
+**Rutas largas.** Windows de fábrica no admite rutas de más de 260 caracteres
+([`LongPathsEnabled`](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)). El portátil lo tiene activado, así que el caso normal se ha probado cambiando
+`longPathAware` a `false` en el manifiesto de los programas.
+- **Antes**, con la carpeta a 190 caracteres, `prepare` fallaba con un error que no se entendía. **Ahora** lo comprueba al empezar y pide moverla a una ruta más corta (`path_too_long`).
+- **Límite:** 172 bytes para la carpeta `gatcha-force` si los datos van en `recompdata`, como con RecompLauncher. Se mide en bytes de UTF-8 porque así lo hace ninja: cada «ñ» cuenta por dos.
+- **En el límite exacto** (172 bytes, con eñes y espacios): `prepare` termina en 203 s y el juego abre. Con 173, sale el aviso.
+- **Sin arreglo nuestro:** si la ruta del propio `gatcha-force.exe` pasa de 260, Windows no lo arranca (error 206). El README recomienda una carpeta corta.
+
+**Texturas HD.** Las 1484 desde cero en 54 s (195 MB), sin nada más en marcha. Si se corta, sigue donde se quedó. En la demo del combate, 94 cargadas y 0 con error, con D3D12 y con Vulkan, y a la vista
+la imagen es igual en los dos; con D3D12, jugando desde el lanzador, 59,9 FPS. El registro dice «failed to load texture… is not aligned to 4x4» en unas 60: aurora descarta solo la vista previa
+reducida que usa mientras carga la textura entera, que sí entra.
+
+**Actualizar** de `0.4.0-prueba.1` a `0.4.0-prueba.4` con los mismos datos: recompila en 206 s, la partida queda idéntica (MD5) y los ajustes se conservan. La segunda vez no recompila.
