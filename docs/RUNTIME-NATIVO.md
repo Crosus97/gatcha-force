@@ -2257,7 +2257,14 @@ La lista de ganchos no cambia, así que el módulo es el mismo y no hay que reco
 **Comprobado** contra la versión anterior, con la misma semilla, volcando los 24 MB de RAM en `GXInit` y tras `AIInit`, y después de tres
 llamadas a `OSSetSoundMode`: lo que calculan las cuatro queda igual, y `sram.bin` es idéntico. Cambian la hora, restos de la pila, el
 estado del canal EXI (que antes no se tocaba) y dos registros volátiles guardados cuando un retrazado corta `GXInit` en otra vuelta
-de un bucle. Imagen de la demo, en Windows (D3D12 y Vulkan) y en Linux: idéntica en todos los fotogramas que coinciden. Falta la Deck.
+de un bucle. Imagen de la demo, en Windows (D3D12 y Vulkan) y en Linux: idéntica en todos los fotogramas que coinciden.
+
+**En la Deck (1-1-2027):** el usuario confirma que va bien y que el mono se conserva. `sram.bin` queda con flags 0x28 (0x2C es estéreo) y no cambia al
+volver a arrancar.
+
+**Pendiente, qué hace el mono:** con la misma demo y semilla (5000 fotogramas, `--volcado-audio`) y `sram.bin` en estéreo o en mono, los canales
+izquierdo y derecho son distintos en los dos casos. La diferencia entre canales, respecto a la suma, baja en varios tramos (de 0,24-0,25 a 0,18-0,19), pero
+no a 0. Es compatible con que el juego solo junte los efectos y deje la música en estéreo; no está demostrado ni comparado con ModernGekko.
 
 ### 17.6 Hitos rehechos
 
