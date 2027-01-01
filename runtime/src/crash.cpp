@@ -280,9 +280,7 @@ void install(const fs::path& folder, const fs::path& log, const CPUState* cpu) {
   std::snprintf(g_system, sizeof g_system, "%.60s %.120s %.60s", u.sysname, u.release, u.machine);
   void* warm[4];
   backtrace(warm, 4);  // la primera vez carga libgcc_s: que no sea dentro del fallo
-  static char stack[64 << 10];
-  const stack_t alt{.ss_sp = stack, .ss_flags = 0, .ss_size = sizeof stack};
-  sigaltstack(&alt, nullptr);
+  guard_thread();
   struct sigaction action {};
   action.sa_sigaction = &on_signal;
   action.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;
@@ -296,6 +294,11 @@ void guard_thread() {
 #ifdef _WIN32
   ULONG bytes = 64 << 10;
   SetThreadStackGuarantee(&bytes);
+#else
+  // Cada hilo tiene la suya. No se libera: los hilos que la piden duran lo que el programa.
+  constexpr size_t kBytes = 64 << 10;
+  const stack_t alt{.ss_sp = new char[kBytes], .ss_flags = 0, .ss_size = kBytes};
+  sigaltstack(&alt, nullptr);
 #endif
 }
 
