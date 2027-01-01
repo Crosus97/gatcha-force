@@ -55,6 +55,9 @@
 //   --perfil FICHERO  cada milisegundo, qué hilo del juego corre y dónde (CSV)
 //   --video-original  deja el vídeo del opening con las líneas del entrelazado (para comparar)
 //   --graficos auto|d3d12|vulkan  API gráfica; si la pedida no arranca, se prueban las demás (por defecto, auto)
+//   --aviso IDIOMA    enseña al empezar el aviso de la versión de Windows en ese idioma (es, en, ja, fr, de, it, pt, zh, ko o
+//                     ru), sin apuntarlo en los ajustes
+//   --prueba-fallo acceso|abort|pila  falla aposta al segundo de abrir, para probar el informe
 //   --sin-sonido      no abre la tarjeta de sonido
 //   --volcado-audio FICHERO  guarda lo que se envía a la tarjeta (s16 estéreo, 32 kHz)
 //   --prueba-parada N MS  para el hilo principal MS milisegundos en el fotograma N del juego (como
@@ -97,6 +100,8 @@
 #include <fstream>
 #include <iterator>
 #ifdef _WIN32
+#include "notice.hpp"
+
 #include <io.h>
 #else
 #include <unistd.h>
@@ -245,6 +250,37 @@ void update_motors(gatcha::Guest& guest, bool still) {
 }
 
 gatcha::Menu* g_menu = nullptr;  // el aviso de aurora no lleva datos propios
+#ifdef _WIN32
+gatcha::Notice g_notice;
+#endif
+
+// Algo impide empezar. En Windows no hay consola: si nadie recoge la salida, en una ventana.
+void startup_error(const std::string& text) {
+  std::fprintf(stderr, "gatcha-runtime: %s\n", text.c_str());
+#ifdef _WIN32
+  if (_fileno(stderr) < 0)
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Gatcha Force", text.c_str(), nullptr);
+#endif
+}
+
+// --prueba-fallo
+#if defined(__clang__) || defined(__GNUC__)
+__attribute__((noinline))
+#endif
+int test_overflow(int n) {
+  volatile char fill[4096];
+  fill[0] = char(n);
+  return n < 0 ? 0 : test_overflow(n + 1) + fill[0];
+}
+void test_crash(const std::string& kind) {
+  std::this_thread::sleep_for(std::chrono::seconds(1));
+  if (kind == "abort")
+    std::abort();
+  if (kind == "pila")
+    std::printf("%d\n", test_overflow(1));
+  volatile int* const bad = reinterpret_cast<volatile int*>(uintptr_t(0x10));
+  *bad = 1;
+}
 #endif
 
 }  // namespace
@@ -274,7 +310,8 @@ int main(int argc, char* argv[]) {
   bool fullscreen_auto = false;
   unsigned window_width = 0, window_height = 0;
   AuroraBackend backend = BACKEND_AUTO;
-  std::string settings_file;
+  [[maybe_unused]] bool backend_arg = false;
+  std::string settings_file, notice_language, crash_test;
   std::optional<uint32_t> text_upscale_arg, resolution_arg;
   std::optional<bool> fullscreen_arg, osd_arg;
   std::string sound_dump, times_path, ax_test;
@@ -348,6 +385,11 @@ int main(int argc, char* argv[]) {
         return 2;
       }
       backend = name == "d3d12" ? BACKEND_D3D12 : name == "vulkan" ? BACKEND_VULKAN : BACKEND_AUTO;
+      backend_arg = true;
+    } else if (std::strcmp(argv[i], "--aviso") == 0 && i + 1 < argc) {
+      notice_language = argv[++i];
+    } else if (std::strcmp(argv[i], "--prueba-fallo") == 0 && i + 1 < argc) {
+      crash_test = argv[++i];
     } else if (std::strcmp(argv[i], "--pantalla-completa") == 0) {
       fullscreen_arg = true;
     } else if (std::strcmp(argv[i], "--pantalla-completa-auto") == 0) {
@@ -427,12 +469,12 @@ int main(int argc, char* argv[]) {
   std::string error;
 #if GATCHA_EXTERNAL_MODULE
   if (!gatcha::load_module(module_path, error)) {
-    std::fprintf(stderr, "gatcha-runtime: %s\n", error.c_str());
+    startup_error(error);
     return 1;
   }
 #endif
   if (!disc.open(iso, error) || !guest.load(disc, console_type, error)) {
-    std::fprintf(stderr, "gatcha-runtime: %s\n", error.c_str());
+    startup_error(error);
     return 1;
   }
   if (!guest.set_pad_script(pad_script, error)) {
@@ -453,6 +495,8 @@ int main(int argc, char* argv[]) {
     std::printf("gatcha-runtime: registro de la sesión en %s\n", as_text(log).c_str());
     std::fflush(stdout);
 #ifdef _WIN32
+    if (_fileno(stderr) < 0)  // sin consola ni quien recoja la salida no está abierta
+      (void)_wfreopen(L"NUL", L"w", stderr);
     const bool redirected = _wfreopen(log.c_str(), L"w", stdout) && _dup2(_fileno(stdout), _fileno(stderr)) == 0;
     std::setvbuf(stdout, nullptr, _IONBF, 0);
 #else
@@ -494,7 +538,15 @@ int main(int argc, char* argv[]) {
                               .vsync = settings.vsync,
                               .wait_effects = settings.wait_effects,
                               .hd = settings.hd_textures || !textures_dir.empty(),
-                              .hd_pbrify = settings.hd_pbrify};
+                              .hd_pbrify = settings.hd_pbrify,
+                              .graphics = settings.graphics};
+#ifdef _WIN32
+  using Graphics = gatcha::Settings::Graphics;
+  if (!backend_arg)
+    backend = settings.graphics == Graphics::kD3d12 ? BACKEND_D3D12 : settings.graphics == Graphics::kVulkan ? BACKEND_VULKAN : BACKEND_AUTO;
+  const bool show_notice = !notice_language.empty() || (!settings_path.empty() && settings.notice_seen != GATCHA_VERSION);
+  g_notice.prepare(notice_language, data_dir.empty() ? "" : as_text(std::filesystem::absolute(as_path(data_dir))));
+#endif
   osd.visible = values.osd;
   bool osd_saved = osd.visible;
   std::printf("[ajustes] %s: textos x%u, resolución x%u (0: automático), pantalla completa %s, rendimiento %s\n",
@@ -591,6 +643,9 @@ int main(int argc, char* argv[]) {
     ImGui::GetIO().Fonts->AddFontDefault();  // la de los datos de rendimiento y el aviso de los gráficos
     guest.card_ui.load_font();
     g_menu->load_font(guest.card_ui.font());
+#ifdef _WIN32
+    g_notice.load_font(guest.card_ui.font());
+#endif
   };
 #endif
   config.emulateXfb = true;  // el juego presenta con su copia a la XFB (GXCopyDisp)
@@ -630,6 +685,12 @@ int main(int argc, char* argv[]) {
   bool quit = false;  // pedido en el menú; se sale con el juego ya parado
   menu.quit = [&] { quit = true; };
   menu.defaults.fullscreen = fullscreen_auto;
+#ifdef _WIN32
+  menu.graphics_in_use = info.backend == BACKEND_D3D12 ? "Direct3D 12" : backend_name(info.backend);
+  menu.show_notice = [] { g_notice.open(); };
+  if (info.backend != BACKEND_D3D12 && info.backend != BACKEND_VULKAN)
+    std::fprintf(stderr, "[gráficos] ni Direct3D 12 ni Vulkan arrancan en este equipo: se usa %s, sin probar\n", backend_name(info.backend));
+#endif
 #ifdef __linux__
   menu.always_fullscreen = std::getenv("GAMESCOPE_WAYLAND_DISPLAY") != nullptr;
 #endif
@@ -713,7 +774,44 @@ int main(int argc, char* argv[]) {
   };
   if (!profile_path.empty())
     guest.profile_to(profile_path);
-  std::thread cpu([] { guest.run(); });
+#ifdef _WIN32
+  // El aviso, con el juego aún sin arrancar: ni su hilo ni su reloj han empezado.
+  if (show_notice) {
+    g_notice.open();
+    while (g_notice.visible()) {
+      test_pad.update();
+      for (const AuroraEvent* e = aurora_update(); e != nullptr && e->type != AURORA_NONE; ++e) {
+        if (e->type == AURORA_EXIT) {
+          std::fflush(nullptr);
+          std::_Exit(0);
+        }
+        if (e->type == AURORA_SDL_EVENT)
+          g_notice.event(e->sdl);
+      }
+      if (aurora_begin_frame()) {
+        g_notice.draw();
+        aurora_end_frame();
+      } else {
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+      }
+    }
+    std::printf("[aviso] cerrado\n");
+    if (notice_language.empty())
+      save("Avisos", "windows", GATCHA_VERSION);
+    // El botón que lo ha cerrado no llega al juego ni al menú hasta que se suelta.
+    menu_input.swallow();
+    menu_input.gate({}, true);
+  }
+#endif
+  if (!crash_test.empty())
+    std::thread([crash_test] {
+      gatcha::crash::guard_thread();
+      test_crash(crash_test);
+    }).detach();
+  std::thread cpu([] {
+    gatcha::crash::guard_thread();
+    guest.run();
+  });
   cpu.detach();  // Guest::run no vuelve: la parada imprime el informe y termina el proceso
 #endif
 
@@ -736,6 +834,12 @@ int main(int argc, char* argv[]) {
     while (event != nullptr && event->type != AURORA_NONE) {
       if (event->type == AURORA_EXIT) exiting = true;
 #if GATCHA_HAVE_MODULE
+#ifdef _WIN32
+      if (event->type == AURORA_SDL_EVENT && g_notice.event(event->sdl)) {
+        ++event;
+        continue;
+      }
+#endif
       if (event->type == AURORA_SDL_EVENT) {
         const auto slot = menu.listening();
         const auto heard = gatcha::pad_bindings::heard(slot ? slot->device : 0, event->sdl);
@@ -781,6 +885,10 @@ int main(int argc, char* argv[]) {
               menu.buttons.names[size_t(d)][a][i] = gatcha::pad_bindings::name(map.slot[a][i]);
         }
     }
+#ifdef _WIN32
+    if (g_notice.visible())
+      menu_input.swallow();
+#endif
     update_pads(guest, osd, menu_input, menu, values);
     if (quit && guest.paused())
       exiting = true;
@@ -869,6 +977,9 @@ int main(int argc, char* argv[]) {
           osd.draw_fps(guest.card_ui.font());
         guest.card_ui.draw();
         menu.draw(values, auto_text);
+#ifdef _WIN32
+        g_notice.draw();
+#endif
         aurora_end_frame();
       }
       if (!have_frame) {
@@ -919,6 +1030,9 @@ int main(int argc, char* argv[]) {
         osd.draw_fps(guest.card_ui.font());
       guest.card_ui.draw();
       menu.draw(values, auto_text);  // aún sin parar: la tarjeta está ocupada o quedan fotogramas en la cola
+#ifdef _WIN32
+      g_notice.draw();
+#endif
       // La espera a los shaders nuevos no está en `ms`: la hace el hilo de dibujo de aurora.
       const double waited = aurora::pipeline_wait_stats().waited_ms;
       if (ms > 25.0 || waited - waited_seen > 25.0) {

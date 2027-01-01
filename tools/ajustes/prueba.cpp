@@ -197,6 +197,11 @@ int main(int argc, char** argv) {
   // Imagen.
   s = load();
   CHECK(s.vsync && s.wait_effects && !s.fps);
+  using Graphics = Settings::Graphics;
+  write(f, "[Pantalla]\ngraficos=vulkan\n[Avisos]\nwindows=0.4.0 (beta)\n");
+  CHECK(load().graphics == Graphics::kVulkan && load().notice_seen == "0.4.0 (beta)");
+  write(f, "[Pantalla]\ngraficos=d3d11\n");
+  CHECK(load().graphics == Graphics::kAuto && load().notice_seen.empty());
   write(f, "[Pantalla]\nsincronia=no\nfps=si\nesperar_efectos=no\n");
   s = load();
   CHECK(!s.vsync && s.fps && !s.wait_effects && notices.empty());

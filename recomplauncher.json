@@ -52,6 +52,19 @@
       "defaults": { "Pantalla/resolucion": "auto" }
     },
     {
+      "id": "graphics_api",
+      "label": "Graphics API (Windows)",
+      "help": "Windows only. Automatic uses Direct3D 12 and, if it doesn't start, Vulkan. Try the other one if the picture looks wrong.",
+      "group": "Graphics",
+      "advanced": true,
+      "choices": [
+        { "label": "Automatic", "set": { "Pantalla/graficos": "auto" } },
+        { "label": "Direct3D 12", "set": { "Pantalla/graficos": "d3d12" } },
+        { "label": "Vulkan", "set": { "Pantalla/graficos": "vulkan" } }
+      ],
+      "defaults": { "Pantalla/graficos": "auto" }
+    },
+    {
       "id": "fullscreen",
       "label": "Fullscreen",
       "help": "Automatic: fullscreen in Big Picture, a window otherwise.",

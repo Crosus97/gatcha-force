@@ -138,17 +138,105 @@ void finish(int fd) {
 }
 
 #ifdef _WIN32
+// «fichero.exe+0x1234», sin la carpeta. Con eso y los símbolos de la versión, tools/win/pila.py dice la función y la línea.
+void place(DWORD64 address, char* out, size_t size) {
+  HMODULE module = nullptr;
+  wchar_t path[MAX_PATH] = {};
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(address), &module) ||
+      !GetModuleFileNameW(module, path, MAX_PATH - 1)) {
+    std::snprintf(out, size, "0x%llX", address);
+    return;
+  }
+  const wchar_t* name = path;
+  for (const wchar_t* p = path; *p; ++p)
+    if (*p == L'\\' || *p == L'/')
+      name = p + 1;
+  char text[MAX_PATH];
+  size_t n = 0;
+  for (; name[n] && n + 1 < sizeof text; ++n)
+    text[n] = name[n] < 128 ? char(name[n]) : '?';
+  text[n] = 0;
+  std::snprintf(out, size, "%s+0x%llX", text, address - reinterpret_cast<DWORD64>(module));
+}
+
+// Con las tablas de desenrollado de los programas: no pide memoria ni carga nada.
+void stack(int fd, CONTEXT c) {
+  char text[MAX_PATH + 32];
+  line(fd, "\n== Pila del programa\n");
+  for (int i = 0; i < 64 && c.Rip; ++i) {
+    place(c.Rip, text, sizeof text);
+    line(fd, "#%02d %s\n", i, text);
+    DWORD64 base = 0;
+    const DWORD64 before = c.Rsp;
+    if (RUNTIME_FUNCTION* f = RtlLookupFunctionEntry(c.Rip, &base, nullptr)) {
+      void* data = nullptr;
+      DWORD64 frame = 0;
+      RtlVirtualUnwind(UNW_FLAG_NHANDLER, base, c.Rip, f, &c, &data, &frame, nullptr);
+    } else {  // función sin tabla: la vuelta está arriba de la pila
+      SIZE_T n = 0;
+      if (!ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(c.Rsp), &c.Rip, sizeof c.Rip, &n) || n != sizeof c.Rip)
+        break;
+      c.Rsp += 8;
+    }
+    if (c.Rsp <= before)
+      break;
+  }
+}
+
 LONG WINAPI on_exception(EXCEPTION_POINTERS* e) {
-  char reason[160];
-  std::snprintf(reason, sizeof reason, "excepción %08lX en %p (programa cargado en %p)", e->ExceptionRecord->ExceptionCode,
-                e->ExceptionRecord->ExceptionAddress, static_cast<void*>(GetModuleHandleW(nullptr)));
-  if (const int fd = begin(reason); fd >= 0)
+  const EXCEPTION_RECORD& r = *e->ExceptionRecord;
+  char reason[MAX_PATH + 200], where[MAX_PATH + 32];
+  place(reinterpret_cast<DWORD64>(r.ExceptionAddress), where, sizeof where);
+  if (r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r.NumberParameters >= 2)
+    std::snprintf(reason, sizeof reason, "acceso a memoria no válido en %s: %s 0x%llX", where,
+                  r.ExceptionInformation[0] == 0   ? "leer"
+                  : r.ExceptionInformation[0] == 1 ? "escribir"
+                                                   : "ejecutar",
+                  static_cast<unsigned long long>(r.ExceptionInformation[1]));
+  else
+    std::snprintf(reason, sizeof reason, "%s (excepción %08lX) en %s",
+                  r.ExceptionCode == EXCEPTION_STACK_OVERFLOW         ? "pila agotada"
+                  : r.ExceptionCode == EXCEPTION_ILLEGAL_INSTRUCTION  ? "instrucción no válida"
+                  : r.ExceptionCode == EXCEPTION_INT_DIVIDE_BY_ZERO   ? "división entre cero"
+                  : r.ExceptionCode == EXCEPTION_IN_PAGE_ERROR        ? "error al leer un fichero abierto"
+                                                                      : "fallo",
+                  r.ExceptionCode, where);
+  if (const int fd = begin(reason); fd >= 0) {
+    const CONTEXT& c = *e->ContextRecord;
+    line(fd, "Procesador: rip %016llX  rsp %016llX  rbp %016llX\n  rax %016llX  rbx %016llX  rcx %016llX  rdx %016llX\n", c.Rip, c.Rsp,
+         c.Rbp, c.Rax, c.Rbx, c.Rcx, c.Rdx);
+    line(fd, "  rsi %016llX  rdi %016llX  r8 %016llX  r9 %016llX\n  r10 %016llX  r11 %016llX  r12 %016llX  r13 %016llX  r14 %016llX  r15 %016llX\n",
+         c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11, c.R12, c.R13, c.R14, c.R15);
+    stack(fd, c);
     finish(fd);
+  }
   return EXCEPTION_CONTINUE_SEARCH;
 }
 void on_abort(int) {
-  if (const int fd = begin("abort()"); fd >= 0)
+  if (const int fd = begin("abort()"); fd >= 0) {
+    CONTEXT c;
+    RtlCaptureContext(&c);
+    stack(fd, c);
     finish(fd);
+  }
+}
+
+// La versión de verdad: GetVersionEx dice la que pone el manifiesto.
+void describe_system() {
+  RTL_OSVERSIONINFOW v{};
+  v.dwOSVersionInfoSize = sizeof v;
+  using Get = LONG(WINAPI*)(RTL_OSVERSIONINFOW*);
+  if (const auto get = reinterpret_cast<Get>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"))))
+    get(&v);
+  DWORD patch = 0, size = sizeof patch;
+  RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", RRF_RT_REG_DWORD, nullptr, &patch, &size);
+  MEMORYSTATUSEX m{};
+  m.dwLength = sizeof m;
+  GlobalMemoryStatusEx(&m);
+  std::snprintf(g_system, sizeof g_system, "Windows %s (%lu.%lu.%lu.%lu), %lu hilos, %llu MB de RAM (%llu libres al empezar)",
+                v.dwBuildNumber >= 22000 ? "11" : "10", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber, patch,
+                GetActiveProcessorCount(ALL_PROCESSOR_GROUPS), m.ullTotalPhys >> 20, m.ullAvailPhys >> 20);
 }
 #else
 void on_signal(int number, siginfo_t* info, void*) {
@@ -182,7 +270,8 @@ void install(const fs::path& folder, const fs::path& log, const CPUState* cpu) {
   std::copy_n(log.c_str(), log.native().size() + 1, g_log);
   g_cpu = cpu;
 #ifdef _WIN32
-  std::snprintf(g_system, sizeof g_system, "Windows");
+  describe_system();
+  guard_thread();
   SetUnhandledExceptionFilter(&on_exception);
   std::signal(SIGABRT, &on_abort);
 #else
@@ -201,6 +290,13 @@ void install(const fs::path& folder, const fs::path& log, const CPUState* cpu) {
     sigaction(s, &action, nullptr);
 #endif
   g_ready = true;
+}
+
+void guard_thread() {
+#ifdef _WIN32
+  ULONG bytes = 64 << 10;
+  SetThreadStackGuarantee(&bytes);
+#endif
 }
 
 void report(const char* reason) {

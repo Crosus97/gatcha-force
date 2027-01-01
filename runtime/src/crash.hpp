@@ -12,6 +12,9 @@ namespace gatcha::crash {
 // registros del juego, que se leen al fallar. Recoge las caídas del programa (señales, excepciones).
 void install(const std::filesystem::path& folder, const std::filesystem::path& log, const CPUState* cpu);
 
+// En cada hilo que pueda quedarse sin pila: en Windows le reserva sitio para escribir el informe.
+void guard_thread();
+
 // Parada que detecta el propio runtime (Guest::stop). No hace nada sin install().
 void report(const char* reason);
 

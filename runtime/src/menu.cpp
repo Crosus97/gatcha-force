@@ -16,19 +16,19 @@ namespace {
 enum Channel { kPicture, kSound, kControls, kExtras, kChannels };
 constexpr const char* kChannelNames[kChannels] = {"Picture", "Sound", "Controls", "Extras"};
 enum Item {
-  kScreen, kResolution, kVsync, kCounter, kNewEffects, kTextures, kModel, kMake, kText,
+  kScreen, kResolution, kGraphics, kVsync, kCounter, kNewEffects, kTextures, kModel, kMake, kText,
   kWidescreen, kModernFont, kSmoothEdges, kHighFps, kResetPicture,
   kOutput, kMusic, kEffects, kVoices, kResetSound,
   kRumble1, kRumble2, kRumble3, kRumble4, kMapping, kIcons, kGyro, kResetControls,
-  kCredits, kLanguage, kAchievements, kSkipIntro, kResetAll, kQuit, kVersion, kItems
+  kCredits, kLanguage, kAchievements, kSkipIntro, kNotice, kResetAll, kQuit, kVersion, kItems
 };
 constexpr const char* kNames[] = {
-    "Screen", "Internal resolution", "V-sync", "FPS counter", "New effects", "HD textures", "Texture model", "Make HD textures",
+    "Screen", "Internal resolution", "Graphics API", "V-sync", "FPS counter", "New effects", "HD textures", "Texture model", "Make HD textures",
     "Text sharpness", "Widescreen", "Modern font", "Smooth edges", "More than 60 FPS", "Reset this tab",
     "Output", "Music", "Effects", "Voices", "Reset this tab",
     "Vibration, player 1", "Vibration, player 2", "Vibration, player 3", "Vibration, player 4",
     "Button mapping", "Button icons", "Gyro aiming", "Reset this tab",
-    "Game credits", "Language", "Achievements", "Skip intro", "Reset everything", "Quit Gatcha Force", "Version"};
+    "Game credits", "Language", "Achievements", "Skip intro", "Windows notice", "Reset everything", "Quit Gatcha Force", "Version"};
 static_assert(std::size(kNames) == kItems);
 // Las acciones de PadAction, con su botón del juego. De dónde sale cada una: docs/ANALISIS.md, «Controles del juego».
 constexpr const char* kActionNames[kPadActions] = {"Jump, accept (A)", "Attack, back (B)", "Special attack (X)", "Power up (Y)",
@@ -42,6 +42,9 @@ constexpr struct { float w, h; } kTube[] = {{6, 6}, {14, 10}, {60, 5}, {260, 4},
 constexpr float kFlash[] = {.5f, .1f, .3f, .05f};  // al encender, ya con la imagen
 constexpr int kTubeSteps = int(std::size(kTube)), kFlashSteps = int(std::size(kFlash));
 
+const char* graphics_value(Settings::Graphics g) {
+  return g == Settings::Graphics::kD3d12 ? "d3d12" : g == Settings::Graphics::kVulkan ? "vulkan" : "auto";
+}
 std::string scale_value(uint32_t n) { return n == 0 ? "auto" : std::to_string(n); }
 bool is_volume(int item) { return item >= kMusic && item <= kVoices; }
 bool is_rumble(int item) { return item >= kRumble1 && item <= kRumble4; }
@@ -90,6 +93,8 @@ std::vector<int> Menu::items() const {
   switch (channel_) {
   case kPicture: {
     std::vector<int> rows{kScreen, kResolution, kVsync, kCounter, kNewEffects};
+    if (!graphics_in_use.empty())
+      rows.insert(rows.begin() + 2, kGraphics);
     if (textures.shown)
       rows.push_back(kTextures);
     if (textures.shown && textures.can_make)
@@ -99,8 +104,13 @@ std::vector<int> Menu::items() const {
   }
   case kSound: return {kOutput, kMusic, kEffects, kVoices, kResetSound};
   case kControls: return {kRumble1, kRumble2, kRumble3, kRumble4, kMapping, kIcons, kGyro, kResetControls};
-  default: return in_tv_ ? std::vector<int>{kCredits, kLanguage, kAchievements, kSkipIntro, kResetAll, kQuit, kVersion}
-                         : std::vector<int>{kLanguage, kAchievements, kSkipIntro, kQuit, kVersion};
+  default: {
+    std::vector<int> rows = in_tv_ ? std::vector<int>{kCredits, kLanguage, kAchievements, kSkipIntro, kResetAll, kQuit, kVersion}
+                                   : std::vector<int>{kLanguage, kAchievements, kSkipIntro, kQuit, kVersion};
+    if (show_notice)
+      rows.insert(rows.end() - 2 - int(in_tv_), kNotice);
+    return rows;
+  }
   }
 }
 
@@ -117,6 +127,8 @@ void Menu::restore_picture(Values& v) {
   changed(v, "Pantalla", "rendimiento", "no");
   changed(v, "Pantalla", "completa", "auto");
   changed(v, "Pantalla", "resolucion", "auto");
+  if (!graphics_in_use.empty())
+    changed(v, "Pantalla", "graficos", "auto");
   changed(v, "Pantalla", "sincronia", "si");
   changed(v, "Pantalla", "fps", "no");
   changed(v, "Pantalla", "esperar_efectos", "si");
@@ -235,6 +247,13 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
     }
     return;
   }
+  if (item == kNotice) {
+    if (a.accept) {
+      play(OptionUi::Sound::Accept);
+      show_notice();
+    }
+    return;
+  }
   if (item == kMapping) {
     if (a.accept) {
       play(OptionUi::Sound::Accept);
@@ -283,6 +302,10 @@ void Menu::act(const MenuInput::Actions& a, Values& v) {
   case kResolution:
     v.resolution = cycle(v.resolution);
     key = "resolucion", value = scale_value(v.resolution);
+    break;
+  case kGraphics:
+    v.graphics = Settings::Graphics((int(v.graphics) + step + 3) % 3);
+    key = "graficos", value = graphics_value(v.graphics);
     break;
   case kTextures:
     v.hd = !v.hd;
@@ -388,6 +411,10 @@ std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) cons
     if (v.resolution == 0)
       return "Same as screen";
     return std::to_string(v.resolution * 640) + "x" + std::to_string(v.resolution * 480);
+  case kGraphics:
+    return v.graphics == Settings::Graphics::kD3d12    ? "Direct3D 12"
+           : v.graphics == Settings::Graphics::kVulkan ? "Vulkan"
+                                                       : "Automatic";
   case kTextures: return v.hd && !textures.ready ? "On, not made yet" : on_off(v.hd);
   case kModel: return v.hd_pbrify ? "PBRify only" : "Mix";
   case kMake:
@@ -400,7 +427,8 @@ std::string Menu::value_text(int item, const Values& v, uint32_t auto_text) cons
   case kCounter: return v.osd ? "Full details" : on_off(v.fps);
   case kNewEffects: return v.wait_effects ? "Wait" : "Don't wait";
   case kOutput: return game.mono ? "Mono" : "Stereo";
-  case kCredits: return "View";
+  case kCredits:
+  case kNotice: return "View";
   case kMapping: return "Change";
   case kVersion: return GATCHA_VERSION;
   default: return "";
@@ -420,6 +448,7 @@ std::string Menu::help_text(int item, const Values& v) const {
       return "In Steam's Game Mode, games always fill the screen.";
     return "Fullscreen fills the screen. In a window you can see other things too; the game runs the same.";
   case kResolution: return "Higher means finer edges. In exchange it uses more battery and may run slower.";
+  case kGraphics: return "Now using " + graphics_in_use + ". If the picture looks wrong, try another one. It changes the next time you open the game.";
   case kVsync: return "On: the picture does not tear. Off: buttons may respond slightly sooner, but you may see tearing.";
   case kCounter: return "Shows how many frames per second the game runs at. Full details also with F1 or Select + R1.";
   case kNewEffects: return "Wait: everything shows, with a short pause the first time. Don't wait: no pause, but things may be missing for a moment.";
@@ -456,6 +485,7 @@ std::string Menu::help_text(int item, const Values& v) const {
   case kEffects: return "Shots, hits and menus. Too low and it is harder to hear an attack coming." + later;
   case kVoices: return "What the characters say." + later;
   case kCredits: return "The original Gotcha Force staff credits. Press B there to come back.";
+  case kNotice: return "The notice from the first start: where to report problems and where the logs are.";
   case kResetAll: return "Puts every tab back as it came. Your saves are not touched.";
   case kVersion: return "Gatcha Force " GATCHA_VERSION ", commit " GATCHA_COMMIT ". Please include it when you report a problem.";
   case kQuit: return "Closes the game. Anything you have not saved is lost.";
@@ -617,7 +647,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
         screw(mid);
       }
       text(title, 76, mid, size, off ? kGray : on ? kChosen : kLabel, kNames[item], 0, true);
-      const bool arrows = on && !locked(item) && !confirms(item) && item != kMake && item != kCredits && item != kMapping;
+      const bool arrows = on && !locked(item) && !confirms(item) && item != kMake && item != kCredits && item != kNotice && item != kMapping;
       const float right = W - 46 - (arrows ? 22 : 0);
       float used = 0;
       if (is_volume(item)) {
@@ -686,7 +716,7 @@ void Menu::draw(const Values& values, uint32_t auto_text) const {
   // Pie: los botones.
   fill(0, H - 56, W, 56, IM_COL32(22, 24, 29, 255));
   struct Button { const char *key, *what; ImU32 color; };
-  const bool act_only = confirms(item) || item == kMake || item == kCredits || item == kMapping;
+  const bool act_only = confirms(item) || item == kMake || item == kCredits || item == kNotice || item == kMapping;
   std::vector<Button> keys;
   if (textures.running)
     keys = {{"B", "Cancel", IM_COL32(190, 48, 48, 255)}};

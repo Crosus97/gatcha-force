@@ -4,8 +4,8 @@
 Uso (en Windows, con lo que pide tools/win/dependencias.py):
     python tools/win/release.py --version 0.4.0 [--etapa beta] [--deps CARPETA] [--build CARPETA] [--toolchain CARPETA]
 
-Solo lleva herramientas: no necesita la ISO ni deja entrar nada del juego. Los programas con símbolos se quedan en la
-carpeta de compilación, para leer la pila de los informes de fallo. Comprueba que no falte ningún fichero, que nada pida
+Solo lleva herramientas: no necesita la ISO ni deja entrar nada del juego. Los programas con símbolos van a
+dist/simbolos/GatchaForce-<versión>.zip, para leer la pila de los informes de fallo con tools/win/pila.py: se guardan, no se publican. Comprueba que no falte ningún fichero, que nada pida
 DLL que no van en el paquete ni son de Windows, y que no haya rutas de este PC dentro de nuestros programas.
 """
 import argparse, hashlib, re, shutil, subprocess, sys, zipfile
@@ -45,7 +45,9 @@ def main():
     def programa(src, dst):  # sin símbolos
         (rel / dst).parent.mkdir(parents=True, exist_ok=True)
         subprocess.run([str(deps / "llvm-mingw/bin/llvm-strip.exe"), "-o", str(rel / dst), str(src)], check=True)
+        con_simbolos.append(src)
 
+    con_simbolos = []
     programa(b / "gatcha-force.exe", "gatcha-force.exe")
     for f in ("gatcha-runtime.exe", "gatcha-dol.exe", "gatcha-texturas.exe", "SDL3.dll", "libwebgpu_dawn.dll", "dxcompiler.dll",
               "libpng16.dll", "libzlib1.dll"):
@@ -92,6 +94,14 @@ def main():
             i = zipfile.ZipInfo("gatcha-force/" + f.relative_to(rel).as_posix(), FECHA)
             i.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(i, f.read_bytes(), compresslevel=9)
+    simbolos = REPO / f"dist/simbolos/GatchaForce-{a.version}.zip"
+    simbolos.parent.mkdir(parents=True, exist_ok=True)
+    cabecera = (b / "generated/gatcha_version.hpp").read_text(encoding="utf8")
+    with zipfile.ZipFile(simbolos, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("version.txt", "Gatcha Force {}, commit {}".format(*re.findall(r'GATCHA_(?:VERSION|COMMIT) "(.*)"', cabecera)))
+        for f in con_simbolos:
+            z.write(f, f.name)
+    print(f"Símbolos, para guardar y no publicar: {simbolos}")
     total = sum(f.stat().st_size for f in rel.rglob("*") if f.is_file())
     print(f"{salida}\n{salida.stat().st_size} bytes ({total / 2**20:.0f} MiB sin comprimir)\n"
           f"SHA-256 {hashlib.sha256(salida.read_bytes()).hexdigest()}")

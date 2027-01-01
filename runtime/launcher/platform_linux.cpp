@@ -106,6 +106,7 @@ int hand_over(const std::vector<std::string>& args, std::string& error) {
 
 bool smart_app_control_on() { return false; }
 bool library_blocked(const std::filesystem::path&) { return false; }
+bool silent() { return false; }
 void show_message(const std::string&) {}
 
 }  // namespace platform

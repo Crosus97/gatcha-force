@@ -1,0 +1,35 @@
+diff --git a/lib/gx/gx.cpp b/lib/gx/gx.cpp
+index 490de4c..97c41e9 100644
+--- a/lib/gx/gx.cpp
++++ b/lib/gx/gx.cpp
+@@ -248,11 +248,26 @@ gfx::Viewport map_logical_viewport(const gfx::Viewport& logicalViewport) noexcep
+ 
+   const float scaleX = static_cast<float>(targetWidth) / static_cast<float>(logicalFbWidth);
+   const float scaleY = static_cast<float>(targetHeight) / static_cast<float>(logicalFbHeight);
++  float left = logicalViewport.left * scaleX;
++  float top = logicalViewport.top * scaleY;
++  float width = logicalViewport.width * scaleX;
++  float height = logicalViewport.height * scaleY;
++  if (webgpu::g_backendType == wgpu::BackendType::D3D12) {
++    // D3D12 leaves the partially covered edge pixels of a fractional viewport undrawn, while the scissor and the EFB
++    // copies round outwards (map_logical_scissor): cover the same whole pixels they do.
++    constexpr float Tolerance = 0.01f;
++    const float right = std::ceil(left + width - Tolerance);
++    const float bottom = std::ceil(top + height - Tolerance);
++    left = std::floor(left + Tolerance);
++    top = std::floor(top + Tolerance);
++    width = right - left;
++    height = bottom - top;
++  }
+   return {
+-      .left = logicalViewport.left * scaleX,
+-      .top = logicalViewport.top * scaleY,
+-      .width = logicalViewport.width * scaleX,
+-      .height = logicalViewport.height * scaleY,
++      .left = left,
++      .top = top,
++      .width = width,
++      .height = height,
+       .znear = logicalViewport.znear,
+       .zfar = logicalViewport.zfar,
+   };

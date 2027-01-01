@@ -59,6 +59,8 @@ void progress(double value, const std::string& text) {
 [[noreturn]] void fail(const std::string& reason) {
   std::fflush(stdout);
   std::fprintf(stderr, "%s\n", reason.c_str());
+  if (platform::silent())
+    platform::show_message(reason);
   std::exit(1);
 }
 
@@ -444,16 +446,17 @@ int play(const Options& o) {
   if (const char* mode = std::getenv("RECOMPLAUNCHER_MODE"); mode && std::strcmp(mode, "bigpicture") == 0)
     args.push_back("--pantalla-completa-auto");
   args.insert(args.end(), o.rest.begin(), o.rest.end());
-  if (platform::library_blocked(module)) {
-    platform::show_message(blocked_reason());
+  const auto blocked = [] {  // al jugar, siempre en una ventana
+    if (!platform::silent())
+      platform::show_message(blocked_reason());
     fail(blocked_reason());
-  }
+  };
+  if (platform::library_blocked(module))
+    blocked();
   std::string error;
   const int code = platform::hand_over(args, error);
-  if (code == platform::kBlocked) {
-    platform::show_message(blocked_reason());
-    fail(blocked_reason());
-  }
+  if (code == platform::kBlocked)
+    blocked();
   if (!error.empty())
     fail(tr("No se pudo arrancar ", "Could not start ") + args[0] + ": " + error);
   return code;

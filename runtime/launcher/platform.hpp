@@ -42,5 +42,7 @@ bool smart_app_control_on();
 // ¿Impide Windows cargar esta biblioteca?
 bool library_blocked(const std::filesystem::path& library);
 void show_message(const std::string& text);
+// ¿Nadie ve lo que se escribe? En Windows, abierto sin consola y sin que otro programa recoja la salida.
+bool silent();
 
 }  // namespace platform

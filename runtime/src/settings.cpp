@@ -88,6 +88,14 @@ bool parse_scale(std::string_view text, uint32_t& out) {
   return true;
 }
 
+bool parse_graphics(std::string_view text, Settings::Graphics& out) {
+  using G = Settings::Graphics;
+  if (text != "auto" && text != "d3d12" && text != "vulkan")
+    return false;
+  out = text == "d3d12" ? G::kD3d12 : text == "vulkan" ? G::kVulkan : G::kAuto;
+  return true;
+}
+
 Settings load_settings(const fs::path& file, std::vector<std::string>& notices) {
   Settings s;
   std::vector<std::string> lines;
@@ -112,6 +120,10 @@ Settings load_settings(const fs::path& file, std::vector<std::string>& notices) 
         s.fullscreen = Settings::Fullscreen::kAuto;
       else if ((ok = parse_yes_no(line.value, yes)))
         s.fullscreen = yes ? Settings::Fullscreen::kYes : Settings::Fullscreen::kNo;
+    } else if (name == "Pantalla/graficos") {
+      ok = parse_graphics(line.value, s.graphics);
+    } else if (name == "Avisos/windows") {
+      s.notice_seen = line.value;
     } else if (name == "Pantalla/rendimiento") {
       ok = parse_yes_no(line.value, s.osd);
     } else if (name == "Pantalla/fps") {

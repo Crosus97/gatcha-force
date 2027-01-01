@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <utility>
 
 namespace platform {
 namespace {
@@ -63,7 +64,7 @@ HANDLE launch(const std::vector<std::string>& argv, HANDLE out, HANDLE err, cons
   si.hStdOutput = out;
   si.hStdError = err;
   PROCESS_INFORMATION pi{};
-  if (!CreateProcessW(wide(argv[0]).c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr,
+  if (!CreateProcessW(wide(argv[0]).c_str(), command.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED | CREATE_NO_WINDOW, nullptr,
                       cwd.empty() ? nullptr : cwd.c_str(), &si, &pi))
     return nullptr;
   AssignProcessToJobObject(job(), pi.hProcess);
@@ -83,9 +84,18 @@ int wait_for(HANDLE process) {
 }  // namespace
 
 void start() {
+  // No abre consola. Si lo lanzan desde una y nadie recoge la salida, escribe en ella.
+  if (_fileno(stdout) < 0 && _fileno(stderr) < 0 && AttachConsole(ATTACH_PARENT_PROCESS)) {
+    (void)_wfreopen(L"CONOUT$", L"w", stdout);
+    (void)_wfreopen(L"CONOUT$", L"w", stderr);
+    for (const auto& [fd, handle] : {std::pair{_fileno(stdout), STD_OUTPUT_HANDLE}, std::pair{_fileno(stderr), STD_ERROR_HANDLE}})
+      if (fd >= 0)
+        SetStdHandle(handle, reinterpret_cast<HANDLE>(_get_osfhandle(fd)));
+  }
   // Los saltos de línea, como en Linux: RecompLauncher lee las líneas de progreso de aquí.
-  _setmode(_fileno(stdout), _O_BINARY);
-  _setmode(_fileno(stderr), _O_BINARY);
+  for (FILE* f : {stdout, stderr})
+    if (_fileno(f) >= 0)
+      _setmode(_fileno(f), _O_BINARY);
   g_console_cp = GetConsoleOutputCP();  // 0 si no hay consola
   if (g_console_cp && g_console_cp != CP_UTF8 && SetConsoleOutputCP(CP_UTF8))
     std::atexit([] { SetConsoleOutputCP(g_console_cp); });
@@ -198,6 +208,8 @@ bool library_blocked(const std::filesystem::path& library) {
   FreeLibrary(lib);
   return false;
 }
+
+bool silent() { return _fileno(stderr) < 0; }
 
 void show_message(const std::string& text) { MessageBoxW(nullptr, wide(text).c_str(), L"Gatcha Force", MB_OK | MB_ICONWARNING); }
 

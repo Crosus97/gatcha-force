@@ -65,9 +65,12 @@ public:
     bool fullscreen = false, osd = false, fps = false;
     bool vsync = true, wait_effects = true;
     bool hd = false, hd_pbrify = false;
+    Settings::Graphics graphics = Settings::Graphics::kAuto;
   };
   Values defaults;     // para restaurar
   bool always_fullscreen = false;  // el modo juego de Steam: no se puede elegir
+  std::string graphics_in_use;  // solo en Windows, donde se pueden elegir; vacío, sin esa fila
+  std::function<void()> show_notice;  // solo en Windows: vuelve a enseñar el aviso
   GameOptions game;    // sonido y vibración. Lo rellena el programa en cada vuelta
   // Cómo están las texturas HD. Lo rellena el programa en cada vuelta.
   struct Textures {

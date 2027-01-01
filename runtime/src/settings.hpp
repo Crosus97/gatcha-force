@@ -16,6 +16,8 @@ struct Settings {
   uint32_t text_upscale = 0;                   // 0: automático
   uint32_t resolution = 0;                     // veces 640x480; 0: la de la ventana
   Fullscreen fullscreen = Fullscreen::kAuto;
+  enum class Graphics { kAuto, kD3d12, kVulkan } graphics = Graphics::kAuto;  // solo en Windows
+  std::string notice_seen;     // versión en la que se cerró el aviso de Windows
   bool osd = false;
   bool fps = false;            // solo el contador
   bool vsync = true;
@@ -28,6 +30,8 @@ struct Settings {
 
 // auto (0) o un número de 1 a 4.
 bool parse_scale(std::string_view text, uint32_t& out);
+// auto, d3d12 o vulkan.
+bool parse_graphics(std::string_view text, Settings::Graphics& out);
 
 // Lee el fichero. Si falta, valores por defecto. Lo que no vale se ignora y se cuenta en `notices`.
 Settings load_settings(const std::filesystem::path& file, std::vector<std::string>& notices);
