@@ -297,7 +297,7 @@ void Notice::draw() const {
   struct Word { std::string text; float x; bool where; };
   struct Line { std::vector<Word> words; float width; };
   const float inner = kWidth - 2 * kPad;
-  const auto wrap = [&](std::string_view text, float size) {
+  const auto wrap_to = [&](std::string_view text, float size, float limit) {
     std::vector<Line> lines{{}};
     const float gap = width(plain, size, " ");
     const std::vector<Piece> pieces = split(text);
@@ -306,13 +306,24 @@ void Notice::draw() const {
       const std::string t = glued ? pieces[i].text.substr(1) : pieces[i].text;
       const float w = width(plain, size, t);
       const float before = pieces[i].space && !lines.back().words.empty() ? gap : 0;
-      if (!glued && !lines.back().words.empty() && lines.back().width + before + w > inner)
+      if (!glued && !lines.back().words.empty() && lines.back().width + before + w > limit)
         lines.push_back({});
       const float x = lines.back().words.empty() ? 0 : lines.back().width + before;
       lines.back().words.push_back({t, x, pieces[i].where});
       lines.back().width = x + w;
     }
     return lines;
+  };
+  // Líneas parejas: lo más estrecho que no añada ninguna. Así no queda una palabra sola en la última.
+  const auto wrap = [&](std::string_view text, float size) {
+    std::vector<Line> best = wrap_to(text, size, inner);
+    for (float limit = inner - 20; limit > inner / 2; limit -= 20) {
+      std::vector<Line> lines = wrap_to(text, size, limit);
+      if (lines.size() > best.size())
+        break;
+      best = std::move(lines);
+    }
+    return best;
   };
   const std::vector<Line> state = wrap(l.state, kBody), logs = wrap(l.logs, kSmall);
   const bool folder = !folder_.empty();
