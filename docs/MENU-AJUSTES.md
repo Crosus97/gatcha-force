@@ -144,13 +144,15 @@ extras, combate y repaso, 20-30.
 
 | Fila | Valores | `ajustes.ini`, `[Pantalla]` | Cómo |
 |---|---|---|---|
+| Graphics API (solo Windows) | **Automatic**, Direct3D 12, Vulkan | `graficos` | La que intenta primero aurora; cambia al volver a abrir el juego |
 | V-sync | **On**, Off | `sincronia` | `aurora_enable_vsync` |
 | FPS counter | **Off**, On, Full details | `fps` y `rendimiento` | El contador, arriba a la izquierda; «Full details» son los datos de F1 y Select + R1 |
 | New effects | **Wait**, Don't wait | `esperar_efectos` | `AuroraSetDrawsBlocking`: sin esperar, aurora no dibuja lo que usa un shader nuevo hasta que está listo |
 
 - **Coming soon:** en gris, se pueden recorrer para leer la ayuda, pero no cambian. Salen de «Mejoras» del ROADMAP (#1, #2, #8, #10, #11, #13, #14, #18, #21 y
   #23). Para Sound no hay nada apuntado.
-- **Listas largas:** Picture tiene 14 filas y caben 10; se desplaza, con una barra a la derecha.
+- **Windows notice**, en Extras y solo en Windows: vuelve a enseñar el aviso del primer arranque (`docs/WINDOWS.md`, apartado 16).
+- **Listas largas:** Picture tiene 14 filas (15 en Windows) y caben 10; se desplaza, con una barra a la derecha.
 - **Screen volvía a «Window» en la Deck** (visto por el usuario). El valor se leía de la ventana en cada vuelta, y en el modo juego la ventana nunca dice que está
   completa: diez veces `Pantalla/completa = si` en su registro. Ahora manda lo elegido y solo cambia si el sistema avisa. En el modo juego
   (`GAMESCOPE_WAYLAND_DISPLAY`) sale fijo en «Fullscreen», en gris, porque allí los juegos siempre llenan la pantalla.

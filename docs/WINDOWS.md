@@ -213,10 +213,13 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
 - [ ] 5. **Paquete** (apartado 15):
   - [x] `tools/win/release.py`, `packaging/THIRD-PARTY-Windows.md` y licencias; comprobado que no lleva nada del juego;
   - [x] pre-release de prueba `v0.4.0-prueba.1`, solo con el `.zip` de Windows;
-  - [ ] **primer escaneo**, desde la cuenta del usuario en RecompLauncher.
-- [ ] 6. **Jugar:** sin ventana de consola, opción de gráficos, informes de fallo completos y `.pdb` guardados.
-  - [ ] **Borde inferior en D3D12:** con algunas alturas de ventana (768 y 800; no 720, 900, 960 ni 1080) la última fila sale negra y la anterior, oscurecida. Con Vulkan no pasa.
-        Ya ocurría con el build de siempre (apartado 14). Afecta a pantallas 16:10 como 1280x800.
+  - [ ] **primer escaneo:** RecompLauncher lo sube solo a VirusTotal. El 1-1-2027 la página del informe responde 403 a una consulta automática: hay que abrirla en un navegador.
+- [x] 6. **Jugar** (apartado 16):
+  - [x] sin ventana de consola, opción de gráficos, informes de fallo con la pila y símbolos guardados de cada versión;
+  - [x] **borde inferior en D3D12:** la última fila ya no sale negra;
+  - [x] **aviso al arrancar** de que la versión de Windows está en desarrollo, en diez idiomas;
+  - [ ] que alguien nativo revise las traducciones del aviso: japonés, francés, alemán, italiano, portugués de Brasil, chino simplificado, coreano y ruso (`runtime/src/notice.cpp`);
+  - [ ] el nombre de usuario de Windows sale en los registros y en los informes de fallo, dentro de las rutas, y el aviso pide adjuntarlos a una issue pública: quitarlo al escribirlos.
 - [ ] 7. **`recomplauncher.json`, README y ficha**, con el aviso de Smart App Control, y prueba con «Add a build» de RecompLauncher.
 - [x] 8. **CI** que monta el `.zip` con llvm-mingw, sin la ISO ni subir artefactos (apartado 15).
 - [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras (también de más de 260 caracteres), texturas HD, actualizar de una versión a otra, y la Deck.
@@ -378,3 +381,33 @@ Las licencias de lo que va dentro de Dawn, DXC, SDL3 y nod las saca `dependencia
 
 **CI.** Los trabajos con MSVC y clang-cl se han cambiado por uno con llvm-mingw, que es el compilador de la release. `build.ps1` sigue admitiendo los otros dos para desarrollar, pero ya no se comprueban en cada commit. La primera pasada, con las dependencias desde cero, tarda 33 min en Windows y 4 min 25 s en Linux
 ([`c7c9784`](https://github.com/Crosus97/gatcha-force/actions/runs/53188309999)). La caché de las dependencias ocupa 24 MiB. El `.zip` de la CI no es idéntico byte a byte al del portátil (1.853 bytes de diferencia de tamaño); no se ha mirado por qué.
+
+## 16. Resultados de la tarea 6 (1-1-2027)
+
+**Sin consola.** `gatcha-force.exe`, `gatcha-runtime.exe` y `gatcha-texturas.exe` son programas de ventana, y lo que lanza `gatcha-force.exe` (clang, ninja, DolRecomp) va con
+`CREATE_NO_WINDOW`. Quien recoja su salida la sigue recibiendo, como RecompLauncher. Desde una consola, `gatcha-force.exe` escribe en ella. Si nadie ve la salida y algo impide
+empezar, sale en una ventana.
+
+**Gráficos.** `graficos` en `[Pantalla]` de `ajustes.ini` (`auto`, `d3d12` o `vulkan`), «Graphics API» en el menú y en la ficha de RecompLauncher. Cambia al volver a abrir el juego.
+El esquema de la ficha no permite un ajuste solo para un sistema: en Linux también sale, con «(Windows)» en el nombre, y no hace nada.
+
+**Informes de fallo.** Llevan la versión de Windows, la memoria, la causa con su sitio, los registros del procesador y la pila como `programa.exe+0x1234`. Probado con tres fallos provocados
+(`--prueba-fallo acceso|abort|pila`), también con la pila agotada. `release.py` guarda los programas con símbolos en `dist/simbolos/GatchaForce-<versión>.zip`; no se publican, porque llevan rutas
+del PC que compila. `python tools/win/pila.py <informe> <símbolos>` dice la función y la línea.
+
+**Fila negra en D3D12.** El juego dibuja 448 de las 480 líneas. Con la resolución automática y una ventana de 800 de alto son 746,67 filas: aurora recorta y copia 747, pero D3D12 no
+pinta la fila incompleta. `patches/aurora/0005-d3d12-bordes.patch` amplía el rectángulo a filas enteras, solo en D3D12. Última fila, en el fotograma 4702:
+
+| Ventana | Antes | Ahora |
+|---|---|---|
+| 1280x730 y 1280x800 | negra | como las de encima |
+| 1366x768 | sin medir (con 1280x768, negra) | como las de encima |
+
+**Aviso al arrancar** (`runtime/src/notice.cpp`, solo se compila en Windows). Sale antes de que empiece el hilo del juego. Se cierra con el mando, el teclado o el ratón, y no vuelve hasta
+que cambie la versión (`windows` en `[Avisos]` de `ajustes.ini`). Se vuelve a ver en Extras, «Windows notice». Con guion o semilla no sale; `--aviso ja` lo fuerza en un idioma.
+
+- **Idioma:** el de Windows. Español, inglés, japonés, francés, alemán, italiano, portugués, chino simplificado, coreano y ruso; los demás, también el chino tradicional, en inglés.
+- **Letra:** la del juego (Droid Sans). Para japonés, coreano, chino y ruso se lee una de la carpeta de fuentes de Windows: Yu Gothic, Malgun Gothic, Microsoft YaHei y Segoe UI,
+  [incluidas en Windows 11](https://learn.microsoft.com/en-us/typography/fonts/windows_11_font_list). No se copia ninguna. Si falta, el aviso sale en inglés.
+- **Barra invertida:** en japonés y coreano se ve como ¥ y ₩. Es el dibujo que esas letras de Windows dan a ese carácter.
+- **Probado:** los diez idiomas en ventana; a pantalla completa (1920x1080) con D3D12 y Vulkan; y a 640x480.

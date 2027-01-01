@@ -54,8 +54,9 @@ dos preguntas: **¿es Windows?** (`_WIN32`) y **¿es MSVC?** (`_MSC_VER`).
 | `0002-escalador-de-textos` | Función nueva (`lib/gfx/texture_upscale.*`) y un gancho en `lib/gx/texture.cpp`, donde se decodifica una textura estática. El factor tiene que entrar en la **clave de la caché** de texturas: si no, al cambiar el ajuste salen las antiguas. Solo C4 e IA4 sin mipmaps ni repetición, y las C8 de la lista. Con factor 1, nada cambia |
 | `0003-texturas-hd` | El límite de memoria de `lib/gfx/texture_replacement.cpp` pasa de constante a variable atómica (`set_replacement_cache_budget`), y `replacement_cache_stats` da las cuentas que enseña el menú. Las de carga van con `s_jobMutex`; las demás, con `s_registryMutex` |
 | `0004-mingw-w64` | `comsuppw.lib` solo con MSVC. En mingw-w64, `_bstr_t` está entero en `comutil.h` |
+| `0005-d3d12-bordes` | En `map_logical_viewport`, solo con D3D12: el rectángulo de dibujo se amplía a píxeles enteros, como ya hace `map_logical_scissor`. Sin él, la última fila sale negra cuando la escala no da un número entero de filas (`docs/WINDOWS.md`, apartado 16) |
 
-`0001`, `0002` y `0003` son funciones nuestras, no arreglos: aurora no las trae. `0004` se puede proponer a aurora.
+`0001`, `0002` y `0003` son funciones nuestras, no arreglos: aurora no las trae. `0004` y `0005` se pueden proponer a aurora.
 
 ## Cómo rehacerlos
 

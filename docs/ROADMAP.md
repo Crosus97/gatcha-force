@@ -67,7 +67,7 @@ falta recompilar. Esperaba el menú de la tele, que no iba en ella.
 - [x] en la Deck, las cuatro funciones del SDK sin reescribir (`docs/RUNTIME-NATIVO.md`, 17.40): combate, sonido, y que el mono se conserva al reiniciar.
       Preparada en `~/gatcha-force-dev/sdk040` (`prueba.sh`), con una copia de partida. El 31-12-2026 arrancó y llegó al combate de la demo sin errores en el registro.
       El 1-1-2027 el usuario la prueba y confirma que va bien y que el mono se conserva al reiniciar;
-- [ ] sin prisa: qué cambia el modo mono. Se conserva, pero los dos canales siguen siendo distintos (`docs/RUNTIME-NATIVO.md`, 17.40). Falta saber si el original hace lo mismo;
+- [ ] sin prisa: qué cambia el modo mono. Se conserva, pero los dos canales siguen siendo distintos (`docs/RUNTIME-NATIVO.md`, 17.40). Falta saber si el original hace lo mismo: compararlo con ModernGekko;
 - [x] comparar la imagen de Windows con la de la Deck, con su GPU real: casi idéntica (`docs/WINDOWS.md`, apartado 14);
 - [ ] vibración con un mando real en el PC: OPTION, Controls, Vibration player 1 en On, y un combate;
 - [x] la fase 4 en la Deck, «GF prueba 6 - Menu en la tele»: el usuario confirma el 31-12-2026 que va bien.
