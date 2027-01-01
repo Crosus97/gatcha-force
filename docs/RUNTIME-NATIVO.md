@@ -1947,11 +1947,11 @@ máquina del jugador, `gatcha-force --prepare` (`runtime/launcher`) saca `main.d
 `build/gg4e08_module.so` con el toolchain de la release. El runtime lo carga con `dlopen` y comprueba antes que
 `CPUState` mide lo mismo en los dos. El resto del disco se lee de la ISO al jugar. Se monta con `make tarball`.
 
-**Carpeta de datos** (`--datos`): `user/GC/USA/Card A` (partidas), `user/GC/sram.bin`, `config`, `cache`,
-`registros`, `logs` y `fallos`. Tras un `prepare` correcto se borran `build/gGG4E08_recomp.so` y `game/`, de las 0.0.x.
+**Carpeta de datos** (`--datos`): `user/GC/USA/Card A` (partidas), `user/GC/sram.bin`, `config`, `cache`
+y `logs`, con una carpeta por sesión (`runtime/src/session_log.hpp`; hasta la 0.3.0, `registros`, `logs` y `fallos`). Tras un `prepare` correcto se borran `build/gGG4E08_recomp.so` y `game/`, de las 0.0.x.
 
-**Informe de fallos** (`runtime/src/crash.cpp`): `fallos/fallo-FECHA.txt` con versión, causa, registros del juego y el
-registro de la sesión; en Linux, también la pila. Lo dejan las caídas del programa y las paradas del runtime.
+**Informe de fallos** (`runtime/src/crash.cpp`): `logs/FECHA_HORA/fallo.log` con versión, causa, registros del juego y el
+registro de la sesión y la pila. Lo dejan las caídas del programa y las paradas del runtime.
 Cerrar la ventana no.
 
 **Importar de Dolphin** (`MemoryCard::import`): un `.gci`, o la partida de `GG4E08` de una `.raw`. La que había pasa a

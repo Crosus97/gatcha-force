@@ -1,5 +1,7 @@
 #include "texturas/generator.hpp"
 
+#include "session_log.hpp"
+
 #include <SDL3/SDL.h>
 
 #include <cstdio>
@@ -54,7 +56,7 @@ bool Generator::start(const std::string& iso, const std::string& folder, bool pb
   cancelled_ = false;
   end_ = process_ ? End::None : End::Failed;
   if (!process_)
-    std::fprintf(stderr, "[texturas] no arranca %s: %s\n", program_.c_str(), SDL_GetError());
+    std::fprintf(stderr, "[texturas] no arranca %s: %s\n", hide_user(program_).c_str(), hide_user(SDL_GetError()).c_str());
   return process_ != nullptr;
 }
 
@@ -73,7 +75,7 @@ void Generator::line(const std::string& text) {
   } else if (std::sscanf(text.c_str(), "faltan_mb %lu", &a) == 1) {
     missing_mb_ = unsigned(a);
   } else if (!text.empty() && text[0] != '[') {  // entre corchetes, los datos de la gráfica que escribe ncnn
-    std::printf("[texturas] %s\n", text.c_str());
+    std::printf("[texturas] %s\n", hide_user(text).c_str());
     std::fflush(stdout);
   }
 }

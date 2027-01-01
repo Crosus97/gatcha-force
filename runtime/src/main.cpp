@@ -33,8 +33,7 @@
 //   --sin-tarjeta     ranura A vacía
 //   --traza-tarjeta   apunta cada cambio de estado de las ventanas de la tarjeta
 //   --datos DIR       todo lo que se escribe va dentro de DIR: user/GC (tarjeta y ajustes de la consola),
-//                     config, cache, registros, logs (salida de la sesión) y fallos (informes). Es lo que
-//                     usa la release
+//                     config, cache y logs, con una carpeta por sesión (session_log.hpp). Es lo que usa la release
 //   --importar FICHERO  antes de empezar, copia a la tarjeta la partida de un .gci o una .raw de Dolphin
 //   --modulo FICHERO  módulo del juego (solo en la release, que lo lleva aparte)
 //   --pantalla-completa
@@ -50,8 +49,8 @@
 //   --memoria-texturas MB  memoria gráfica para ellas (por defecto, 512)
 //   --prueba-texturas N  las quita y las vuelve a poner cada N fotogramas del juego
 //   --osd             empieza con los datos de rendimiento en pantalla (F1, o Select + R1 en el mando)
-//   --registro DIR    carpeta del registro de rendimiento, una línea por segundo (por defecto, registros
-//                     en la carpeta de datos del usuario; con guion o semilla no se escribe)
+//   --registro DIR    carpeta del registro de rendimiento, una línea por segundo (por defecto, rendimiento.csv
+//                     en la carpeta de la sesión; sin --datos, registros en la del usuario, y con guion o semilla, nada)
 //   --perfil FICHERO  cada milisegundo, qué hilo del juego corre y dónde (CSV)
 //   --video-original  deja el vídeo del opening con las líneas del entrelazado (para comparar)
 //   --graficos auto|d3d12|vulkan  API gráfica; si la pedida no arranca, se prueban las demás (por defecto, auto)
@@ -88,6 +87,7 @@
 #include "osd.hpp"
 #include "pad_bindings.hpp"
 #include "menu.hpp"
+#include "session_log.hpp"
 #include "settings.hpp"
 #include "test_pad.hpp"
 #include "text_textures.hpp"
@@ -133,8 +133,8 @@ void log_callback(AuroraLogLevel level, const char* module, const char* message,
   }
   if (level == LOG_DEBUG)
     return;
-  std::fprintf(level >= LOG_ERROR ? stderr : stdout, "[%s %s] %.*s\n", name, module, static_cast<int>(len),
-               message);
+  std::fprintf(level >= LOG_ERROR ? stderr : stdout, "[%s %s] %s\n", name, module,
+               gatcha::hide_user(std::string_view(message, len)).c_str());
   if (level == LOG_FATAL) {
     std::fflush(nullptr);
     std::abort();
@@ -256,7 +256,7 @@ gatcha::Notice g_notice;
 
 // Algo impide empezar. En Windows no hay consola: si nadie recoge la salida, en una ventana.
 void startup_error(const std::string& text) {
-  std::fprintf(stderr, "gatcha-runtime: %s\n", text.c_str());
+  std::fprintf(stderr, "gatcha-runtime: %s\n", gatcha::hide_user(text).c_str());
 #ifdef _WIN32
   if (_fileno(stderr) < 0)
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Gatcha Force", text.c_str(), nullptr);
@@ -487,13 +487,16 @@ int main(int argc, char* argv[]) {
     const std::u8string s = p.u8string();
     return std::string(s.begin(), s.end());
   };
+  std::filesystem::path session_dir;  // <datos>/logs/FECHA
   if (!data_dir.empty()) {
     // La salida de la sesión, a un fichero: de ahí la copia el informe si el juego falla.
-    std::error_code ec;
-    const std::filesystem::path logs = as_path(data_dir) / "logs", log = logs / "juego.log";
-    std::filesystem::create_directories(logs, ec);
-    std::filesystem::rename(log, logs / "juego-anterior.log", ec);
-    std::printf("gatcha-runtime: registro de la sesión en %s\n", as_text(log).c_str());
+    session_dir = gatcha::new_session_folder(as_path(data_dir) / "logs");
+  }
+  if (!data_dir.empty() && session_dir.empty())
+    std::fprintf(stderr, "gatcha-runtime: no se puede crear la carpeta de registros en %s\n", gatcha::hide_user(data_dir).c_str());
+  if (!session_dir.empty()) {
+    const std::filesystem::path log = session_dir / "juego.log";
+    std::printf("gatcha-runtime: registro de la sesión en %s\n", gatcha::hide_user(as_text(log)).c_str());
     std::fflush(stdout);
 #ifdef _WIN32
     if (_fileno(stderr) < 0)  // sin consola ni quien recoja la salida no está abierta
@@ -505,9 +508,7 @@ int main(int argc, char* argv[]) {
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
 #endif
     if (redirected)
-      gatcha::crash::install(as_path(data_dir) / "fallos", log, &guest.cpu());
-    if (log_dir.empty())
-      log_dir = as_text(as_path(data_dir) / "registros");
+      gatcha::crash::install(session_dir / "fallo.log", log, &guest.cpu());
   }
   std::printf("Gatcha Force %s, commit %s\n", GATCHA_VERSION, GATCHA_COMMIT);
   // Las pruebas con guion o semilla no dependen de los ajustes de quien las lanza.
@@ -525,7 +526,7 @@ int main(int argc, char* argv[]) {
     std::vector<std::string> notices;
     settings = gatcha::load_settings(settings_path, notices);
     for (const std::string& line : notices)
-      std::fprintf(stderr, "[ajustes] %s\n", line.c_str());
+      std::fprintf(stderr, "[ajustes] %s\n", gatcha::hide_user(line).c_str());
   }
   using Fullscreen = gatcha::Settings::Fullscreen;
   const bool fullscreen =
@@ -546,12 +547,12 @@ int main(int argc, char* argv[]) {
   if (!backend_arg)
     backend = settings.graphics == Graphics::kD3d12 ? BACKEND_D3D12 : settings.graphics == Graphics::kVulkan ? BACKEND_VULKAN : BACKEND_AUTO;
   const bool show_notice = !notice_language.empty() || (!settings_path.empty() && settings.notice_seen != GATCHA_VERSION);
-  g_notice.prepare(notice_language, data_dir.empty() ? "" : as_text(std::filesystem::absolute(as_path(data_dir))));
+  g_notice.prepare(notice_language, data_dir.empty() ? "" : as_text(std::filesystem::absolute(as_path(data_dir)) / "logs"));
 #endif
   osd.visible = values.osd;
   bool osd_saved = osd.visible;
   std::printf("[ajustes] %s: textos x%u, resolución x%u (0: automático), pantalla completa %s, rendimiento %s\n",
-              settings_path.empty() ? "sin fichero" : as_text(settings_path).c_str(), values.text_upscale, values.resolution,
+              settings_path.empty() ? "sin fichero" : gatcha::hide_user(as_text(settings_path)).c_str(), values.text_upscale, values.resolution,
               fullscreen ? "sí" : "no", osd.visible ? "sí" : "no");
   guest.fast_until = fast_until > 0 ? uint64_t(fast_until) : 0;
   guest.alarm_test = alarm_test;
@@ -559,7 +560,7 @@ int main(int argc, char* argv[]) {
   guest.ax_test = ax_test;
   guest.test_seed = seed;
   if (!times_path.empty() && !guest.time_frames_to(times_path))
-    std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", times_path.c_str());
+    std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", gatcha::hide_user(times_path).c_str());
   guest.idle_sleep = idle_sleep;
   guest.fix_video = fix_video;
   guest.card_trace = card_trace;
@@ -567,16 +568,19 @@ int main(int argc, char* argv[]) {
   guest.dvd_test = dvd_test;
   guest.fpu_test = fpu_test;
   guest.gx().stream = gx_stream;
-  if (log_dir.empty() && pad_script.empty() && seed == 0) {
+  if (log_dir.empty() && !session_dir.empty()) {
+    if (!osd.log_file(session_dir / "rendimiento.csv"))
+      std::fprintf(stderr, "gatcha-runtime: no se puede escribir el registro de rendimiento\n");
+  } else if (log_dir.empty() && data_dir.empty() && pad_script.empty() && seed == 0) {
     char* pref = SDL_GetPrefPath(nullptr, "Gatcha Force");
     log_dir = pref ? std::string(pref) + "registros" : "";
     SDL_free(pref);
   }
   if (!log_dir.empty()) {
     if (osd.log_to(std::filesystem::path(std::u8string(log_dir.begin(), log_dir.end()))))
-      std::printf("[registro] rendimiento en %s\n", log_dir.c_str());
+      std::printf("[registro] rendimiento en %s\n", gatcha::hide_user(log_dir).c_str());
     else
-      std::fprintf(stderr, "gatcha-runtime: no se puede escribir el registro en %s\n", log_dir.c_str());
+      std::fprintf(stderr, "gatcha-runtime: no se puede escribir el registro en %s\n", gatcha::hide_user(log_dir).c_str());
   }
   if (use_card) {
     const bool own_dir = !card_dir.empty();
@@ -601,13 +605,13 @@ int main(int argc, char* argv[]) {
       gatcha::MemoryCard::import_found(folder, gc, imported);
     }
     for (const std::string& line : imported)
-      std::printf("[tarjeta] %s\n", line.c_str());
+      std::printf("[tarjeta] %s\n", gatcha::hide_user(line).c_str());
     if (guest.card().open(folder, error))
-      std::printf("[tarjeta] ranura A: %s, %zu partidas\n", card_dir.c_str(), guest.card().files());
+      std::printf("[tarjeta] ranura A: %s, %zu partidas\n", gatcha::hide_user(card_dir).c_str(), guest.card().files());
     else
-      std::fprintf(stderr, "gatcha-runtime: sin tarjeta de memoria: %s\n", error.c_str());
+      std::fprintf(stderr, "gatcha-runtime: sin tarjeta de memoria: %s\n", gatcha::hide_user(error).c_str());
     for (const std::string& line : guest.card().log())
-      std::printf("[tarjeta] %s\n", line.c_str());
+      std::printf("[tarjeta] %s\n", gatcha::hide_user(line).c_str());
     guest.card().clear_log();
   }
   guest.gx().dump_dir = gx_dump_dir;
@@ -654,7 +658,7 @@ int main(int argc, char* argv[]) {
   if (const char* base = SDL_GetBasePath())
     if (SDL_Surface* icon = SDL_LoadPNG((std::string(base) + "gatcha-force.png").c_str())) {
       if (!SDL_SetWindowIcon(info.window, icon))
-        std::fprintf(stderr, "[ventana] sin icono: %s\n", SDL_GetError());
+        std::fprintf(stderr, "[ventana] sin icono: %s\n", gatcha::hide_user(SDL_GetError()).c_str());
       SDL_DestroySurface(icon);
     }
   // Imagen 4:3 con bandas en pantallas de otra proporción. Hay que pedirlo: aurora declara FIT por
@@ -681,7 +685,7 @@ int main(int argc, char* argv[]) {
     textures.open(as_path(textures_dir), gatcha::fnv1a64(disc.dol()));
     textures.enable(values.hd);
     if (values.hd && !textures.enabled())
-      std::printf("[texturas] puestas en los ajustes, pero sin generar en %s\n", textures_dir.c_str());
+      std::printf("[texturas] puestas en los ajustes, pero sin generar en %s\n", gatcha::hide_user(textures_dir).c_str());
   }
   bool quit = false;  // pedido en el menú; se sale con el juego ya parado
   menu.quit = [&] { quit = true; };
@@ -725,7 +729,7 @@ int main(int argc, char* argv[]) {
     guest.set_rom_font_ansi(std::move(font));
   }
   if (!sound_dump.empty() && !guest.audio_out().dump_to(sound_dump))
-    std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", sound_dump.c_str());
+    std::fprintf(stderr, "gatcha-runtime: no se puede escribir %s\n", gatcha::hide_user(sound_dump).c_str());
   if (std::string error; sound && !guest.audio_out().open(error))
     std::fprintf(stderr, "gatcha-runtime: sin salida de sonido (%s); el juego sigue mudo\n", error.c_str());
   PADInit();
@@ -734,7 +738,7 @@ int main(int argc, char* argv[]) {
     std::fprintf(stderr, "gatcha-runtime: sin mando de prueba: %s\n", SDL_GetError());
   const auto save = [&](const char* section, const char* key, const std::string& value) {
     if (std::string why; !settings_path.empty() && !gatcha::save_setting(settings_path, section, key, value, why))
-      std::fprintf(stderr, "[ajustes] no se guardan: %s\n", why.c_str());
+      std::fprintf(stderr, "[ajustes] no se guardan: %s\n", gatcha::hide_user(why).c_str());
   };
   const auto save_game = [&](const gatcha::GameChoices& c) {  // solo lo elegido
     if (c.mono)

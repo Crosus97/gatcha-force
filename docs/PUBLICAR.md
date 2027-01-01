@@ -2,6 +2,10 @@
 
 Publicar, el tag y `main` necesitan siempre el permiso del usuario.
 
+**En GitHub solo se publican versiones viables y terminadas** (regla del 1-1-2027). Nada de pruebas ni versiones a medias, ni como release ni como pre-release. Los
+paquetes de prueba se quedan en el portátil, en `dist/`, con su SHA-256. Si hace falta escanearlos, los sube el usuario a mano a VirusTotal.
+Ni las notas, ni los commits, ni las issues llevan firma de la herramienta con la que se escriben.
+
 1. **Notas** en `packaging/notas/VERSION.md`: qué trae y **qué no trae todavía**. Lo que esté hecho en otra rama y no vaya en esta versión no se
    da por incluido; si el usuario ya lo ha probado en otra rama, se le avisa antes de publicar. Con la 0.2.0 no se hizo, y pareció que la
    actualización había fallado: el menú de la tele solo estaba en `feat/menu-tv`. Decir también si actualizar recompila el juego.
@@ -10,9 +14,9 @@ Publicar, el tag y `main` necesitan siempre el permiso del usuario.
 4. **Commit, y después `make tarball`**: el ejecutable lleva el commit, y un «+» detrás quiere decir que había cambios sin guardar.
    `./gatcha-force --version` lo dice.
 5. **Prueba** del paquete en una carpeta aparte (`docs/PRUEBA-STEAMDECK.md`). Apuntar el SHA-256.
-6. **Pre-release en GitHub**, con el tag y el fichero: `gh release create vX.Y.Z --prerelease`. Descargarlo de la página y comparar el SHA-256.
-7. **Escanearla** en la página Security Scans de RecompLauncher (`recomplauncher.com/dev?view=scans`), desde la cuenta del usuario. RecompLauncher retiene
-   la versión con 3 motores o más.
-8. **Si está limpia**, pasarla a release normal, sin cambiar el fichero: `gh release edit vX.Y.Z --prerelease=false --latest`. Si no lo está, no se
-   publica: se mira qué motores avisan y por qué.
+6. **Escanear antes de publicar.** El usuario sube a mano el fichero a VirusTotal; se le da la ruta y el SHA-256. RecompLauncher retiene la versión con 3
+   motores o más. Si alguno avisa, no se publica: se mira cuáles y por qué.
+7. **Release en GitHub**, con el permiso del usuario, con el tag y los ficheros escaneados, sin cambiarlos: `gh release create vX.Y.Z --latest`. Descargarlos de la
+   página y comparar el SHA-256.
+8. Mirar el resultado en la página Security Scans de RecompLauncher (`recomplauncher.com/dev?view=scans`), desde la cuenta del usuario.
 9. Cerrar sus issues y poner al día el ROADMAP.

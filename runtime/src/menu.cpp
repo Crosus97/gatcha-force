@@ -1,5 +1,7 @@
 #include "menu.hpp"
 
+#include "session_log.hpp"
+
 #include "gatcha_version.hpp"
 
 #include <SDL3/SDL.h>
@@ -62,7 +64,7 @@ void Menu::load_font(ImFont* title) {
   static void* data = nullptr;  // ImGui la lee mientras exista el atlas
   data = SDL_LoadFile(path.c_str(), &size);
   if (!data) {
-    std::fprintf(stderr, "gatcha-runtime: falta %s: el menú usa la letra de ImGui\n", path.c_str());
+    std::fprintf(stderr, "gatcha-runtime: falta %s: el menú usa la letra de ImGui\n", hide_user(path).c_str());
     return;
   }
   ImFontConfig config;

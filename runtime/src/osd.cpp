@@ -102,7 +102,11 @@ bool Osd::log_to(const fs::path& folder) {
   std::sort(old.begin(), old.end());  // la fecha va en el nombre
   for (size_t i = 0; i + 9 < old.size(); ++i)
     fs::remove(old[i], ec);
-  log_.open(folder / ("registro-" + date_text("%Y%m%d-%H%M%S") + ".csv"));
+  return log_file(folder / ("registro-" + date_text("%Y%m%d-%H%M%S") + ".csv"));
+}
+
+bool Osd::log_file(const fs::path& file) {
+  log_.open(file);
   log_ << "hora,fps,ms_max,juego_ms,juego_max,dibujo_ms,dibujo_max,shaders,sonido_min_ms,cortes,tirados,"
           "cpu_equipo,cpu_juego,ghz,tirones,causa\n";
   return bool(log_.flush());

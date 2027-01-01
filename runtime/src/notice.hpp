@@ -13,8 +13,8 @@ namespace gatcha {
 
 class Notice {
 public:
-  // `language`: es, en, ja, fr, de, it, pt, zh, ko o ru; vacío, el de Windows. `data`: la carpeta de datos, o vacía.
-  void prepare(std::string_view language, const std::string& data);
+  // `language`: es, en, ja, fr, de, it, pt, zh, ko o ru; vacío, el de Windows. `logs`: la carpeta de registros, o vacía.
+  void prepare(std::string_view language, const std::string& logs);
   // Desde el aviso de aurora que carga las fuentes de ImGui. `title` y `text`: las que lleva el juego. Para japonés, chino,
   // coreano y ruso se lee una de Windows; si no está, el aviso sale en inglés.
   void load_font(ImFont* title);
@@ -27,7 +27,7 @@ public:
 
 private:
   size_t language_ = 0;
-  std::string folders_[2];
+  std::string folder_;
   ImFont *title_ = nullptr, *text_ = nullptr;
   bool visible_ = false;
   std::chrono::steady_clock::time_point since_{};

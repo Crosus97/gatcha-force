@@ -137,7 +137,7 @@ La guía pide no leer el mando con la ventana en segundo plano: ya es así, porq
 
 ## 6. Partidas, rutas y registros
 
-Todo va en `{data}`, igual que en la Deck: `user/GC` (partidas `.gci`), `config`, `cache`, `texturas-hd`, `logs`, `registros`, `fallos` y `build`. La guía prohíbe
+Todo va en `{data}`, igual que en la Deck: `user/GC` (partidas `.gci`), `config`, `cache`, `texturas-hd`, `logs` (una carpeta por sesión) y `build`. La guía prohíbe
 escribir en `%APPDATA%`; sin `--data`, el runtime sí lo usa, pero eso solo pasa en desarrollo. Los `.gci` valen entre Windows y la Deck sin convertirlos.
 
 **Caracteres en las rutas (probado):**
@@ -212,14 +212,14 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
   - [x] comparar con `tools/verifica` el módulo de llvm-mingw y el de Linux.
 - [ ] 5. **Paquete** (apartado 15):
   - [x] `tools/win/release.py`, `packaging/THIRD-PARTY-Windows.md` y licencias; comprobado que no lleva nada del juego;
-  - [x] pre-release de prueba `v0.4.0-prueba.1`, solo con el `.zip` de Windows;
-  - [ ] **primer escaneo:** RecompLauncher lo sube solo a VirusTotal. El 1-1-2027 la página del informe responde 403 a una consulta automática: hay que abrirla en un navegador.
+  - [x] un `.zip` de prueba, comprobado en el portátil. Se publicó como pre-release `v0.4.0-prueba.1` y se borró el 1-1-2027: en GitHub solo van versiones terminadas (`docs/PUBLICAR.md`);
+  - [ ] **primer escaneo:** el usuario sube el `.zip` a mano a VirusTotal.
 - [x] 6. **Jugar** (apartado 16):
   - [x] sin ventana de consola, opción de gráficos, informes de fallo con la pila y símbolos guardados de cada versión;
   - [x] **borde inferior en D3D12:** la última fila ya no sale negra;
   - [x] **aviso al arrancar** de que la versión de Windows está en desarrollo, en diez idiomas;
   - [ ] que alguien nativo revise las traducciones del aviso: japonés, francés, alemán, italiano, portugués de Brasil, chino simplificado, coreano y ruso (`runtime/src/notice.cpp`);
-  - [ ] el nombre de usuario de Windows sale en los registros y en los informes de fallo, dentro de las rutas, y el aviso pide adjuntarlos a una issue pública: quitarlo al escribirlos.
+  - [x] registros e informes en `logs/FECHA_HORA`, una carpeta por sesión, sin el nombre de usuario en las rutas.
 - [ ] 7. **`recomplauncher.json`, README y ficha**, con el aviso de Smart App Control, y prueba con «Add a build» de RecompLauncher.
 - [x] 8. **CI** que monta el `.zip` con llvm-mingw, sin la ISO ni subir artefactos (apartado 15).
 - [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras (también de más de 260 caracteres), texturas HD, actualizar de una versión a otra, y la Deck.
@@ -366,7 +366,7 @@ En una pasada de la Deck, la captura del fotograma 4700 cambia en 4086 píxeles;
 `python tools/win/release.py --version <versión>` compila (o aprovecha lo compilado), monta `dist/win/gatcha-force` y deja `dist/GatchaForce-<versión>-Windows-x64.zip`. Se niega a montarlo si falta
 o sobra una licencia respecto a `THIRD-PARTY.md`, si algún programa pide una DLL que no va dentro ni es de Windows, o si queda una ruta `C:\Users\…` en nuestros programas.
 
-Pre-release [`v0.4.0-prueba.1`](https://github.com/Crosus97/gatcha-force/releases/tag/v0.4.0-prueba.1), commit `c7c9784`:
+`0.4.0-prueba.1` (retirada de GitHub; el `.zip` sigue en el portátil), commit `c7c9784`:
 
 | Comprobación | Resultado |
 |---|---|
@@ -403,11 +403,19 @@ pinta la fila incompleta. `patches/aurora/0005-d3d12-bordes.patch` amplía el re
 | 1280x730 y 1280x800 | negra | como las de encima |
 | 1366x768 | sin medir (con 1280x768, negra) | como las de encima |
 
+**Registros** (`runtime/src/session_log.cpp`, igual en Linux). Cada sesión crea `{data}/logs/AAAA-MM-DD_HH-MM-SS`, con `juego.log`, `rendimiento.csv` y, si falla, `fallo.log`. Con
+RecompLauncher `{data}` es `recompdata/`, dentro de la carpeta del juego, y `folders.logs` del manifiesto apunta a `{data}/logs`. Se guardan las 20 últimas.
+- **RecompLauncher** busca los `.log` hasta tres carpetas por debajo de la del juego y manda con el informe el más reciente
+  ([`own_log`](https://github.com/elripalda/RecompLauncher/blob/0ea6b70/src-tauri/src/lib.rs)): de ahí que el informe se llame `fallo.log` y no `.txt`.
+- **Nombre de usuario:** `hide_user` lo cambia por `<user>` en las rutas que escribe el programa y en los mensajes de aurora. La pila de Linux ya no lleva la carpeta. Lo que escriba por su
+  cuenta un controlador gráfico no pasa por ahí.
+
 **Aviso al arrancar** (`runtime/src/notice.cpp`, solo se compila en Windows). Sale antes de que empiece el hilo del juego. Se cierra con el mando, el teclado o el ratón, y no vuelve hasta
 que cambie la versión (`windows` en `[Avisos]` de `ajustes.ini`). Se vuelve a ver en Extras, «Windows notice». Con guion o semilla no sale; `--aviso ja` lo fuerza en un idioma.
 
 - **Idioma:** el de Windows. Español, inglés, japonés, francés, alemán, italiano, portugués, chino simplificado, coreano y ruso; los demás, también el chino tradicional, en inglés.
-- **Letra:** la del juego (Droid Sans). Para japonés, coreano, chino y ruso se lee una de la carpeta de fuentes de Windows: Yu Gothic, Malgun Gothic, Microsoft YaHei y Segoe UI,
+- **Dónde informar:** en RecompLauncher, Player Reports → Write a Report, en inglés en todos los idiomas. Debajo, la carpeta de registros de ese jugador.
+- **Letra:** la del juego (Droid Sans), con la flecha de Segoe UI. Para japonés, coreano, chino y ruso se lee una de la carpeta de fuentes de Windows: Yu Gothic, Malgun Gothic, Microsoft YaHei y Segoe UI,
   [incluidas en Windows 11](https://learn.microsoft.com/en-us/typography/fonts/windows_11_font_list). No se copia ninguna. Si falta, el aviso sale en inglés.
 - **Barra invertida:** en japonés y coreano se ve como ¥ y ₩. Es el dibujo que esas letras de Windows dan a ese carácter.
 - **Probado:** los diez idiomas en ventana; a pantalla completa (1920x1080) con D3D12 y Vulkan; y a 640x480.

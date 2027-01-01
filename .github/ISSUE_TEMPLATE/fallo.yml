@@ -46,13 +46,13 @@ body:
     attributes:
       label: Informe / Report
       description: |
-        Arrastra aquí el `fallo-FECHA.txt` más reciente de la carpeta `fallos/`. Si no hay ninguno, `logs/juego.log` (o `logs/juego-anterior.log` si ya has vuelto a abrir el juego). Si falló la preparación, el texto que muestra RecompLauncher.
+        Arrastra aquí el `fallo.log` de la carpeta de `logs/` con la fecha y hora en que falló. Si no lo hay, el `juego.log` de esa misma carpeta (hasta la 0.3.0: `fallos/` y `logs/juego.log`). Si falló la preparación, el texto que muestra RecompLauncher.
         Con RecompLauncher están en `recompdata/`, dentro de la carpeta del juego; a mano, en la carpeta de `--data`.
-        **Es público:** lleva rutas de tu equipo, que pueden incluir tu nombre de usuario. Bórralo antes si no quieres que se vea.
+        **Es público:** lleva rutas de tu equipo. Desde la 0.4.0 van sin tu nombre de usuario; en las anteriores, bórralo antes si no quieres que se vea.
 
-        Drag the newest `fallo-DATE.txt` from the `fallos/` folder here. If there is none, `logs/juego.log` (or `logs/juego-anterior.log` if you have opened the game again since). If preparing the game failed, the text RecompLauncher shows.
+        Drag here the `fallo.log` from the folder in `logs/` with the date and time it crashed. If there is none, the `juego.log` in that same folder (up to 0.3.0: `fallos/` and `logs/juego.log`). If preparing the game failed, the text RecompLauncher shows.
         With RecompLauncher they are in `recompdata/`, inside the game's folder; by hand, in your `--data` folder.
-        **It is public:** it has paths from your computer, which may include your user name. Remove it first if you don't want it seen.
+        **It is public:** it has paths from your computer. Since 0.4.0 they come without your user name; in older versions, remove it first if you don't want it seen.
     validations:
       required: true
   - type: textarea

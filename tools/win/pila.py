@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Dice la función y la línea de cada punto de la pila de un informe de fallo de Windows (fallos/fallo-*.txt).
+"""Dice la función y la línea de cada punto de la pila de un informe de fallo de Windows (logs/FECHA_HORA/fallo.log).
 
-Uso: python tools/win/pila.py <informe.txt> <simbolos> [--llvm CARPETA]
+Uso: python tools/win/pila.py <fallo.log> <simbolos> [--llvm CARPETA]
   <simbolos>  el .zip de dist/simbolos de esa misma versión, o la carpeta con los programas sin recortar
   --llvm      llvm-mingw/bin (por defecto, build/win-deps/llvm-mingw/bin)
 

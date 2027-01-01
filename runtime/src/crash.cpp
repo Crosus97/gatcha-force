@@ -22,6 +22,7 @@
 #include <io.h>
 #include <sys/stat.h>
 #else
+#include <dlfcn.h>
 #include <execinfo.h>
 #include <fcntl.h>
 #include <sys/utsname.h>
@@ -34,7 +35,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Todo lo que hace falta al fallar está ya preparado: entonces no se puede contar con la memoria.
-fs::path::value_type g_prefix[1024];  // <carpeta>/fallo-
+fs::path::value_type g_report[1024];
 fs::path::value_type g_log[1024];
 const CPUState* g_cpu;
 char g_system[400];
@@ -95,15 +96,7 @@ int begin(const char* reason) {
 #else
   localtime_r(&now, &t);
 #endif
-  char date[32];
-  std::strftime(date, sizeof date, "%Y%m%d-%H%M%S.txt", &t);
-  size_t n = std::char_traits<fs::path::value_type>::length(g_prefix);
-  for (const char* p = date;; ++p) {
-    g_prefix[n++] = fs::path::value_type(*p);
-    if (*p == 0)
-      break;
-  }
-  const int fd = open_new(g_prefix);
+  const int fd = open_new(g_report);
   if (fd < 0)
     return -1;
   char human[32];
@@ -251,7 +244,17 @@ void on_signal(int number, siginfo_t* info, void*) {
   if (const int fd = begin(reason); fd >= 0) {
     line(fd, "\n== Pila del programa\n");
     void* frames[64];
-    backtrace_symbols_fd(frames, backtrace(frames, 64), fd);
+    const int count = backtrace(frames, 64);
+    for (int i = 0; i < count; ++i) {  // como backtrace_symbols_fd, pero sin la carpeta: puede llevar el nombre de usuario
+      Dl_info info{};
+      if (!dladdr(frames[i], &info) || !info.dli_fname) {
+        line(fd, "%p\n", frames[i]);
+        continue;
+      }
+      const char* slash = std::strrchr(info.dli_fname, '/');
+      line(fd, "%s(+0x%zx) %s\n", slash ? slash + 1 : info.dli_fname,
+           size_t(static_cast<char*>(frames[i]) - static_cast<char*>(info.dli_fbase)), info.dli_sname ? info.dli_sname : "");
+    }
     finish(fd);
   }
   raise(number);  // SA_RESETHAND: ahora actúa el sistema, como si no hubiera informe
@@ -260,13 +263,10 @@ void on_signal(int number, siginfo_t* info, void*) {
 
 }  // namespace
 
-void install(const fs::path& folder, const fs::path& log, const CPUState* cpu) {
-  std::error_code ec;
-  fs::create_directories(folder, ec);
-  const fs::path prefix = folder / "fallo-";
-  if (ec || prefix.native().size() + 40 > std::size(g_prefix) || log.native().size() + 1 > std::size(g_log))
+void install(const fs::path& report, const fs::path& log, const CPUState* cpu) {
+  if (report.native().size() + 1 > std::size(g_report) || log.native().size() + 1 > std::size(g_log))
     return;
-  std::copy_n(prefix.c_str(), prefix.native().size() + 1, g_prefix);
+  std::copy_n(report.c_str(), report.native().size() + 1, g_report);
   std::copy_n(log.c_str(), log.native().size() + 1, g_log);
   g_cpu = cpu;
 #ifdef _WIN32

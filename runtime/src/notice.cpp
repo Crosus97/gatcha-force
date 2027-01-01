@@ -18,14 +18,14 @@
 namespace gatcha {
 namespace {
 
-constexpr char kUrl[] = "github.com/Crosus97/gatcha-force/issues";
+constexpr char kWhere[] = "(Player Reports → Write a Report)";  // en inglés en todos los idiomas: así sale en RecompLauncher
 constexpr float kFontPixels = 44;
 constexpr auto kGrace = std::chrono::milliseconds(400);  // lo que ya estuviera pulsado al abrir no cuenta
 
 struct Language {
   const char* code;
   WORD id;                  // PRIMARYLANGID
-  const char* state;        // {url} se cambia por kUrl
+  const char* state;        // {where} se cambia por kWhere
   const char* logs;
   const char* any;
   const wchar_t* fonts[3];  // en la carpeta de fuentes de Windows; vacío, Droid Sans
@@ -36,45 +36,55 @@ struct Language {
 // también son suyas las líneas de los registros y del botón.
 constexpr Language kLanguages[] = {
     {"en", LANG_ENGLISH,
-     "The Windows version of Gatcha Force is still in development. If you find any bug, I'd really appreciate it if you reported it "
-     "at {url}. Thanks for testing it!",
-     "Please attach the logs to your report. They are in these folders:", "Press any button or key to continue", {}},
+     "The Windows version of Gatcha Force is still in development. If you find any bug, I'd really appreciate it if "
+     "you reported it from RecompLauncher, on the game's page {where}. Thanks for testing it!",
+     "Please attach the logs to your report. There is one folder per session, named by date and time, in:",
+     "Press any button or key to continue", {}},
     {"es", LANG_SPANISH,
-     "La versión de Windows de Gatcha Force está en desarrollo. Si encuentras cualquier fallo, te agradecería mucho que lo "
-     "reportaras en {url}. ¡Gracias por probarla!",
-     "Adjunta los registros al informe. Están en estas carpetas:", "Pulsa cualquier botón o tecla para continuar", {}},
+     "La versión de Windows de Gatcha Force está en desarrollo. Si encuentras cualquier fallo, te agradecería mucho "
+     "que lo reportaras desde RecompLauncher, en la página del juego {where}. ¡Gracias por probarla!",
+     "Adjunta los registros al informe. Hay una carpeta por sesión, con la fecha y la hora, en:",
+     "Pulsa cualquier botón o tecla para continuar", {}},
     {"ja", LANG_JAPANESE,  // sin revisar
-     "Gatcha Force の Windows 版は現在開発中です。不具合を見つけた場合は、{url} で報告していただけると大変助かります。お試しいただき、ありがとうございます！",
-     "報告にはログを添付してください。ログは次のフォルダーにあります：", "いずれかのボタンまたはキーを押すと続行します",
-     {L"YuGothM.ttc", L"meiryo.ttc", L"msgothic.ttc"}},
+     "Gatcha Force の Windows 版は現在開発中です。不具合を見つけた場合は、RecompLauncher のゲームページ {where} "
+     "から報告していただけると大変助かります。お試しいただき、ありがとうございます！",
+     "報告にはログを添付してください。ログは起動ごとに日時の名前のフォルダーに分かれ、次の場所にあります：",
+     "いずれかのボタンまたはキーを押すと続行します", {L"YuGothM.ttc", L"meiryo.ttc", L"msgothic.ttc"}},
     {"fr", LANG_FRENCH,  // sin revisar
-     "La version Windows de Gatcha Force est en cours de développement. Si vous trouvez un bug, cela m'aiderait beaucoup de le signaler "
-     "sur {url}. Merci de la tester !",
-     "Joignez les journaux à votre rapport. Ils se trouvent dans ces dossiers :", "Appuyez sur un bouton ou une touche pour continuer", {}},
+     "La version Windows de Gatcha Force est en cours de développement. Si vous trouvez un bug, cela m'aiderait "
+     "beaucoup de le signaler depuis RecompLauncher, sur la page du jeu {where}. Merci de la tester !",
+     "Joignez les journaux à votre rapport. Il y a un dossier par session, avec la date et l'heure, dans :",
+     "Appuyez sur un bouton ou une touche pour continuer", {}},
     {"de", LANG_GERMAN,  // sin revisar
-     "Die Windows-Version von Gatcha Force befindet sich noch in der Entwicklung. Wenn du einen Fehler findest, würde ich mich sehr "
-     "freuen, wenn du ihn unter {url} meldest. Danke fürs Testen!",
-     "Bitte füge deiner Meldung die Protokolle bei. Sie liegen in diesen Ordnern:", "Beliebige Taste drücken, um fortzufahren", {}},
+     "Die Windows-Version von Gatcha Force befindet sich noch in der Entwicklung. Wenn du einen Fehler findest, würde "
+     "ich mich sehr freuen, wenn du ihn in RecompLauncher auf der Seite des Spiels meldest {where}. Danke fürs Testen!",
+     "Bitte füge deiner Meldung die Protokolle bei. Pro Sitzung gibt es einen Ordner mit Datum und Uhrzeit, und zwar "
+     "hier:",
+     "Beliebige Taste drücken, um fortzufahren", {}},
     {"it", LANG_ITALIAN,  // sin revisar
-     "La versione Windows di Gatcha Force è ancora in sviluppo. Se trovi un bug, apprezzerei molto se lo segnalassi su {url}. "
-     "Grazie per averla provata!",
-     "Allega i log alla segnalazione. Si trovano in queste cartelle:", "Premi un pulsante o un tasto qualsiasi per continuare", {}},
+     "La versione Windows di Gatcha Force è ancora in sviluppo. Se trovi un bug, apprezzerei molto se lo segnalassi "
+     "da RecompLauncher, nella pagina del gioco {where}. Grazie per averla provata!",
+     "Allega i log alla segnalazione. C'è una cartella per sessione, con data e ora, in:",
+     "Premi un pulsante o un tasto qualsiasi per continuare", {}},
     {"pt", LANG_PORTUGUESE,  // de Brasil, sin revisar
-     "A versão de Windows do Gatcha Force ainda está em desenvolvimento. Se você encontrar algum erro, eu agradeceria muito se o "
-     "relatasse em {url}. Agradeço por testar!",
-     "Anexe os registros ao seu relato. Eles estão nestas pastas:", "Pressione qualquer botão ou tecla para continuar", {}},
+     "A versão de Windows do Gatcha Force ainda está em desenvolvimento. Se você encontrar algum erro, eu agradeceria "
+     "muito se o relatasse pelo RecompLauncher, na página do jogo {where}. Agradeço por testar!",
+     "Anexe os registros ao seu relato. Há uma pasta por sessão, com a data e a hora, em:",
+     "Pressione qualquer botão ou tecla para continuar", {}},
     {"zh", LANG_CHINESE,  // simplificado, sin revisar
-     "Gatcha Force 的 Windows 版本仍在开发中。如果您发现任何问题，恳请您到 {url} 反馈，非常感谢。感谢您的试用！",
-     "反馈时请附上日志文件。日志位于以下文件夹：", "按任意按钮或按键继续", {L"msyh.ttc", L"simsun.ttc", nullptr}},
+     "Gatcha Force 的 Windows 版本仍在开发中。如果您发现任何问题，恳请您在 RecompLauncher 的游戏页面 {where} 反馈，非常感谢。感谢您的试用！",
+     "反馈时请附上日志文件。每次运行都有一个以日期和时间命名的文件夹，位于：",
+     "按任意按钮或按键继续", {L"msyh.ttc", L"simsun.ttc", nullptr}},
     {"ko", LANG_KOREAN,  // sin revisar
-     "Gatcha Force의 Windows 버전은 아직 개발 중입니다. 버그를 발견하시면 {url} 에 제보해 주시면 정말 감사하겠습니다. 테스트해 주셔서 감사합니다!",
-     "제보하실 때 로그를 첨부해 주세요. 로그는 다음 폴더에 있습니다:", "아무 버튼이나 키를 누르면 계속합니다",
-     {L"malgun.ttf", L"gulim.ttc", nullptr}},
+     "Gatcha Force의 Windows 버전은 아직 개발 중입니다. 버그를 발견하시면 RecompLauncher의 게임 페이지 {where}에서 제보해 주시면 정말 감사하겠습니다. 테스트해 주셔서 "
+     "감사합니다!",
+     "제보하실 때 로그를 첨부해 주세요. 실행할 때마다 날짜와 시간으로 된 폴더가 생기며, 위치는 다음과 같습니다:",
+     "아무 버튼이나 키를 누르면 계속합니다", {L"malgun.ttf", L"gulim.ttc", nullptr}},
     {"ru", LANG_RUSSIAN,  // sin revisar
-     "Версия Gatcha Force для Windows ещё находится в разработке. Если вы найдёте ошибку, пожалуйста, сообщите о ней на {url}: "
-     "это мне очень поможет. Спасибо за тестирование!",
-     "Приложите к сообщению журналы. Они находятся в этих папках:", "Нажмите любую кнопку или клавишу, чтобы продолжить",
-     {L"segoeui.ttf", nullptr, nullptr}},
+     "Версия Gatcha Force для Windows ещё находится в разработке. Если вы найдёте ошибку, пожалуйста, сообщите о ней "
+     "через RecompLauncher, на странице игры {where}: это мне очень поможет. Спасибо за тестирование!",
+     "Приложите к сообщению журналы. Для каждого сеанса есть папка с датой и временем, они находятся здесь:",
+     "Нажмите любую кнопку или клавишу, чтобы продолжить", {L"segoeui.ttf", nullptr, nullptr}},
 };
 
 size_t find_language(std::string_view code) {
@@ -117,7 +127,7 @@ bool closes(uint32_t c) {
 struct Piece {
   std::string text;
   bool space = false;  // hay un espacio delante
-  bool url = false;
+  bool where = false;
 };
 
 std::vector<Piece> split(std::string_view text) {
@@ -125,11 +135,11 @@ std::vector<Piece> split(std::string_view text) {
   const std::string all(text);
   bool space = false, fresh = true;
   for (const char* p = all.c_str(); *p;) {
-    if (all.compare(size_t(p - all.c_str()), 5, "{url}") == 0) {
-      out.push_back({kUrl, space, true});
-      p += 5;
+    if (all.compare(size_t(p - all.c_str()), 7, "{where}") == 0) {
+      out.push_back({kWhere, space, true});
+      p += 7;
       space = false, fresh = false;
-      // El signo que la sigue va pegado, pero no es parte de la dirección.
+      // El signo que la sigue va pegado, pero no es parte de ella.
       continue;
     }
     const char* start = p;
@@ -141,8 +151,8 @@ std::vector<Piece> split(std::string_view text) {
     const bool any = breaks_anywhere(c);
     if ((fresh || (any && !closes(c)) || out.empty()))
       out.push_back({"", space, false});
-    else if (out.back().url)
-      out.push_back({"\x01", false, false});  // pegado a la dirección
+    else if (out.back().where)
+      out.push_back({"\x01", false, false});  // pegado a ella
     out.back().text.append(start, p);
     space = false;
     fresh = any;
@@ -157,15 +167,14 @@ std::vector<Piece> split(std::string_view text) {
 
 }  // namespace
 
-void Notice::prepare(std::string_view language, const std::string& data) {
+void Notice::prepare(std::string_view language, const std::string& logs) {
   language_ = find_language(language);
-  if (!data.empty()) {
-    std::string base = data;
+  if (!logs.empty()) {
+    std::string base = logs;
     std::replace(base.begin(), base.end(), '/', '\\');
     while (!base.empty() && base.back() == '\\')
       base.pop_back();
-    folders_[0] = base + "\\logs";
-    folders_[1] = base + "\\fallos";
+    folder_ = base;
   }
 }
 
@@ -212,10 +221,9 @@ void Notice::load_font(ImFont* title) {
   static ImVector<ImWchar> ranges, path_ranges;
   ImFontGlyphRangesBuilder wanted;
   wanted.AddRanges(ImGui::GetIO().Fonts->GetGlyphRangesDefault());
-  for (const char* t : {l.state, l.logs, l.any})
+  for (const char* t : {l.state, l.logs, l.any, kWhere})
     wanted.AddText(t);
-  for (const std::string& f : folders_)
-    wanted.AddText(f.c_str());
+  wanted.AddText(folder_.c_str());
   ranges.clear();
   wanted.BuildRanges(&ranges);
   ImFontConfig config;
@@ -224,11 +232,11 @@ void Notice::load_font(ImFont* title) {
   ImFontAtlas& atlas = *ImGui::GetIO().Fonts;
   text_ = atlas.AddFontFromMemoryTTF(files.back().data(), int(files.back().size()), kFontPixels, &config, ranges.Data);
 
-  // La ruta puede llevar otro alfabeto que el del aviso: lo que le falte a la letra sale de las de Windows.
+  // La ruta puede llevar otro alfabeto que el del aviso, y Droid Sans no tiene la flecha de kWhere: lo que le falte a la letra sale de las de Windows.
   ImFontGlyphRangesBuilder path;
   bool other = false;
-  for (const std::string& f : folders_)
-    for (const char* p = f.c_str(); *p;)
+  for (const char* p : {folder_.c_str(), kWhere})
+    while (*p)
       if (const uint32_t c = next(p); c > 0xFF && c < 0x10000)
         path.AddChar(ImWchar(c)), other = true;
   if (!other)
@@ -286,7 +294,7 @@ void Notice::draw() const {
   const auto width = [&](ImFont* f, float size, const std::string& t) { return f->CalcTextSizeA(size * s, FLT_MAX, 0, t.c_str()).x / s; };
 
   // Párrafos en líneas, medidas antes de dibujar para centrar el cuadro.
-  struct Word { std::string text; float x; bool url; };
+  struct Word { std::string text; float x; bool where; };
   struct Line { std::vector<Word> words; float width; };
   const float inner = kWidth - 2 * kPad;
   const auto wrap = [&](std::string_view text, float size) {
@@ -301,16 +309,16 @@ void Notice::draw() const {
       if (!glued && !lines.back().words.empty() && lines.back().width + before + w > inner)
         lines.push_back({});
       const float x = lines.back().words.empty() ? 0 : lines.back().width + before;
-      lines.back().words.push_back({t, x, pieces[i].url});
+      lines.back().words.push_back({t, x, pieces[i].where});
       lines.back().width = x + w;
     }
     return lines;
   };
   const std::vector<Line> state = wrap(l.state, kBody), logs = wrap(l.logs, kSmall);
-  const bool folders = !folders_[0].empty();
+  const bool folder = !folder_.empty();
   float height = kPad + kTitle + 24 + float(state.size()) * kLine + kPad + kSmall + 30;
-  if (folders)
-    height += 18 + float(logs.size() + std::size(folders_)) * kSmallLine;
+  if (folder)
+    height += 18 + float(logs.size() + 1) * kSmallLine;
   const float left = (screen.x - kWidth * s) / 2, top = (screen.y - height * s) / 2;
   const auto put = [&](ImFont* f, float x, float y, float size, ImU32 color, const std::string& t) {
     const ImVec2 at{left + x * s, top + y * s};
@@ -330,18 +338,16 @@ void Notice::draw() const {
   const auto paragraph = [&](const std::vector<Line>& lines, float size, float step, ImU32 color) {
     for (const Line& line : lines) {
       for (const Word& w : line.words)
-        put(plain, (kWidth - line.width) / 2 + w.x, y, size, w.url ? kCyan : color, w.text);
+        put(plain, (kWidth - line.width) / 2 + w.x, y, size, w.where ? kCyan : color, w.text);
       y += step;
     }
   };
   paragraph(state, kBody, kLine, kWhite);
-  if (folders) {
+  if (folder) {
     y += 18;
     paragraph(logs, kSmall, kSmallLine, kGray);
-    for (const std::string& f : folders_) {
-      center(plain, y, kSmall, kCyan, f);
-      y += kSmallLine;
-    }
+    center(plain, y, kSmall, kCyan, folder_);
+    y += kSmallLine;
   }
   y += kPad - 10;
   center(plain, y, kSmall, kYellow, l.any);

@@ -57,8 +57,10 @@ De la carpeta de datos (`{data}` en RecompLauncher):
 
 | Fichero | Qué es |
 |---|---|
-| `fallos/fallo-FECHA.txt` | Informe, si el juego se ha cerrado solo |
-| `logs/juego.log`, `logs/juego-anterior.log` | Salida de las dos últimas sesiones |
-| `registros/registro-FECHA.csv` | Rendimiento, una línea por segundo |
+| `logs/FECHA_HORA/fallo.log` | Informe, si el juego se ha cerrado solo |
+| `logs/FECHA_HORA/juego.log` | Salida de la sesión. Se guardan las 20 últimas |
+| `logs/FECHA_HORA/rendimiento.csv` | Rendimiento, una línea por segundo |
+
+Hasta la 0.3.0: `fallos/`, `logs/juego.log` y `registros/`.
 
 Las partidas están en `user/GC/USA/Card A`, un `.gci` por partida.

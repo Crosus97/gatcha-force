@@ -31,6 +31,8 @@ public:
 
   // Abre registro-FECHA.csv en la carpeta y conserva los diez más recientes.
   bool log_to(const std::filesystem::path& folder);
+  // Lo mismo, en ese fichero.
+  bool log_file(const std::filesystem::path& file);
   // Un fotograma del juego presentado: `aurora_ms`, trabajo de dibujo; `pipelines`, shaders creados
   // desde el arranque.
   void frame(double aurora_ms, uint32_t pipelines, const OsdGame& game);

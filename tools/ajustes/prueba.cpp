@@ -1,6 +1,7 @@
 // Prueba de runtime/src/settings.cpp (en una carpeta vacía) y menu_input.cpp. No usa la ISO ni aurora.
 //   cmake --build <build> --target gatcha-prueba-ajustes && <build>/gatcha-prueba-ajustes <carpeta vacía>
 #include "menu.hpp"
+#include "session_log.hpp"
 #include "settings.hpp"
 #include "texturas/manifest.hpp"
 
@@ -151,6 +152,36 @@ static void test_button_map() {
   CHECK(!step({.select = true}).toggle && !step({}).toggle && step({.button = 0x0800}).clear);
 }
 
+// Carpetas de registros por sesión y nombre de usuario fuera de lo que se escribe.
+void test_session_log(const fs::path& dir) {
+  const auto hide = [](const char* text) { return gatcha::hide_user(text, "Pepe"); };
+  CHECK(hide("en C:\\Users\\Pepe\\Juegos\\a.iso") == "en C:\\Users\\<user>\\Juegos\\a.iso");
+  CHECK(hide("C:\\\\Users\\\\José Luis\\\\x") == "C:\\\\Users\\\\<user>\\\\x");
+  CHECK(hide("c:/users/otro/x y D:/Users/Ana") == "c:/users/<user>/x y D:/Users/<user>");
+  CHECK(hide("/home/deck/.local/x: no") == "/home/<user>/.local/x: no");
+  CHECK(hide("no hay /home/deck, ni '/home/deck'") == "no hay /home/<user>, ni '/home/<user>'");
+  CHECK(hide("D:\\pepe\\x /run/media/pepe/SD") == "D:\\<user>\\x /run/media/<user>/SD");
+  CHECK(hide("D:/pepeta/x Pepe /home") == "D:/pepeta/x Pepe /home");
+  CHECK(hide("/home/a/x\n/home/b/y") == "/home/<user>/x\n/home/<user>/y");
+  CHECK(hide("") == "" && hide("/") == "/" && hide("/home/") == "/home/");
+
+  const fs::path logs = dir / "sesiones" / "logs";
+  for (const char* name : {"2026-01-01_00-00-00", "2026-01-02_00-00-00", "2026-01-02_00-00-00-2", "2026-01-03_00-00-00"}) {
+    fs::create_directories(logs / name);
+    write(logs / name / "juego.log", "x");
+  }
+  write(logs / "2026-01-02_00-00-00" / "mio.txt", "x");
+  fs::create_directories(logs / "otra");
+  write(logs / "otra" / "juego.log", "x");
+  const fs::path a = gatcha::new_session_folder(logs, 2), b = gatcha::new_session_folder(logs, 20);
+  CHECK(!a.empty() && !b.empty() && a != b && fs::is_directory(a) && a.parent_path() == logs);
+  CHECK(!fs::exists(logs / "2026-01-01_00-00-00") && !fs::exists(logs / "2026-01-02_00-00-00-2"));
+  CHECK(fs::exists(logs / "2026-01-02_00-00-00" / "mio.txt") && !fs::exists(logs / "2026-01-02_00-00-00" / "juego.log"));
+  CHECK(fs::exists(logs / "2026-01-03_00-00-00" / "juego.log") && fs::exists(logs / "otra" / "juego.log"));
+  write(dir / "fichero", "x");
+  CHECK(gatcha::new_session_folder(dir / "fichero").empty());
+}
+
 int main(int argc, char** argv) {
   if (argc < 2)
     return 2;
@@ -278,6 +309,7 @@ int main(int argc, char** argv) {
 
   test_menu_input();
   test_button_map();
+  test_session_log(dir);
 
   std::printf(failures ? "%d fallos\n" : "ajustes: todo bien\n", failures);
   return failures != 0;
