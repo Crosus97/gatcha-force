@@ -1,27 +1,46 @@
-# Compila el runtime nativo (runtime/) en Windows y en Linux. No necesita la ISO: el paso 1 del
-# M0 no carga el juego. Solo se inicializa el submódulo lib/aurora.
+# Compila el runtime nativo (runtime/) en Windows y en Linux. No necesita la ISO ni carga el juego.
+# No sube artefactos: el .zip de Windows solo se monta y se comprueba. Las releases se publican a mano (docs/PUBLICAR.md).
+# Si algún día hace falta subir uno, que lleve retention-days: 1.
 name: runtime
 
 on:
   push:
-    paths: ['runtime/**', 'lib/aurora', 'tools/win/build.ps1', '.github/workflows/runtime.yml']
+    branches: ['**']  # las etiquetas no: su commit ya se ha compilado en su rama
+    paths: &rutas ['runtime/**', 'patches/**', 'packaging/**', 'lib/**', 'tools/win/**', 'tools/deps.json', 'tools/toolchain-windows.txt',
+      'tools/fetch-toolchain.py', 'recomplauncher.json', '.github/workflows/runtime.yml']
   pull_request:
-    paths: ['runtime/**', 'lib/aurora', 'tools/win/build.ps1', '.github/workflows/runtime.yml']
+    paths: *rutas
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:  # un commit nuevo en la misma rama para la compilación del anterior
+  group: runtime-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # El mismo build que la release: llvm-mingw, sin nada de Microsoft (docs/WINDOWS.md).
   windows:
     runs-on: windows-2022
-    strategy:
-      fail-fast: false
-      matrix:
-        compiler: [msvc, clang-cl]
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v7
-      - run: git submodule update --init --depth 1 lib/aurora
-      - name: Compilar con tools/win/build.ps1
-        shell: pwsh
-        run: ./tools/win/build.ps1 -Compiler ${{ matrix.compiler }}
+      - run: git submodule update --init --depth 1 lib/aurora lib/DolRecomp
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      # Dawn, DXC, SDL3 y nod tardan mucho y casi nunca cambian: solo se guarda lo instalado.
+      - uses: actions/cache@v6
+        id: deps
+        with:
+          path: build/win-deps/inst
+          key: win-deps-${{ hashFiles('tools/win/dependencias.py', 'patches/dawn/*') }}
+      - name: Dependencias con llvm-mingw
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: python tools/win/dependencias.py
+      - name: Montar el .zip y comprobarlo
+        run: python tools/win/release.py --version ci --etapa ci
 
   linux:
     runs-on: ubuntu-24.04

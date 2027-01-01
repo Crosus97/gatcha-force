@@ -10,6 +10,7 @@
 #   -Compiler msvc|clang-cl|llvm-mingw   compilador (msvc por defecto). llvm-mingw es el de la release: no lleva
 #                        código de Microsoft; la primera vez compila sus dependencias (tools/win/dependencias.py)
 #   -Deps <carpeta>      dónde están o se dejan esas dependencias (build\win-deps por defecto)
+#   -Salida <carpeta>    directorio de compilación (build\win-<compilador> por defecto)
 #   -Config <tipo>       CMAKE_BUILD_TYPE (RelWithDebInfo por defecto)
 #   -Clean               borra el directorio de compilación antes de configurar
 #   -CMakeArgs <args>    argumentos extra para la configuración de CMake
@@ -23,6 +24,7 @@ param(
     [string]$Config = 'RelWithDebInfo',
     [switch]$Clean,
     [string]$Deps = '',
+    [string]$Salida = '',
     [string[]]$CMakeArgs = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -31,7 +33,7 @@ $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $source = Join-Path $repo 'runtime'
-$build = Join-Path $repo ("build\win-" + $Compiler)
+$build = if ($Salida) { $Salida } else { Join-Path $repo ("build\win-" + $Compiler) }
 
 # 1. Visual Studio con las herramientas de C++ para x64
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'

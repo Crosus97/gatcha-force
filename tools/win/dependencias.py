@@ -10,9 +10,10 @@ Deja en CARPETA (por defecto, build/win-deps):
     inst/sdl      SDL3, con libusb dentro (adaptador de mandos de GameCube)
     inst/nod      nod
 Ningún binario resultante necesita el runtime de Visual C++. Lo que ya está hecho no se repite: para rehacer
-una dependencia, borra su carpeta de inst/.
+una dependencia, borra su carpeta de inst/. Cada una deja en inst/<nombre>/licencias los textos de lo que lleva
+dentro, para la release (tools/win/release.py).
 """
-import argparse, hashlib, os, shutil, subprocess, sys, urllib.request
+import argparse, hashlib, os, re, shutil, subprocess, sys, urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -36,6 +37,7 @@ DESCARGAS = {  # nombre: (URL, SHA-256)
 }
 # Windows 10 1903 como mínimo (runtime/CMakeLists.txt usa lo mismo).
 MINIMO = "-D_WIN32_WINNT=0x0A00 -DWINVER=0x0A00 -DNTDDI_VERSION=0x0A000007"
+NOD_FUNCIONES = ",".join(f"compress-{c}-static" for c in ("bzip2", "lzma", "zlib", "zstd")) + ",threading"
 LIBUSB = ["core", "descriptor", "hotplug", "io", "strerror", "sync", "os/events_windows", "os/threads_windows",
           "os/windows_common", "os/windows_usbdk", "os/windows_winusb"]
 LIBUSB_CONFIG = """\
@@ -140,9 +142,8 @@ class Trabajo:
                        "x86_64-pc-windows-gnullvm", "--default-toolchain", RUST)
         env = dict(self.env, CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=self.cc, CC=self.cc, AR="llvm-ar.exe",
                    CFLAGS=MINIMO, CARGO_TARGET_DIR=str(self.obj / "nod"))
-        comp = ",".join(f"compress-{c}-static" for c in ("bzip2", "lzma", "zlib", "zstd"))
         corre(self.out / "cargo/bin/cargo.exe", "build", "--locked", "--release", "-j", self.hilos, "-p", "nod-ffi",
-              "--no-default-features", "--features", comp + ",threading", cwd=src, env=env)
+              "--no-default-features", "--features", NOD_FUNCIONES, cwd=src, env=env)
         pre = self.inst / "nod"
         for d in ("lib/cmake/nod", "include"):
             (pre / d).mkdir(parents=True, exist_ok=True)
@@ -177,6 +178,46 @@ unset(_nod)
         # Dawn la carga al usarla: no está entre sus bibliotecas ni la instala.
         shutil.copy(next((self.obj / "dawn").rglob("dxcompiler.dll")), self.inst / "dawn/bin")
 
+    def licencias(self, d):
+        """Textos de licencia de lo que va dentro de cada biblioteca, sacados de las mismas fuentes que se compilan."""
+        dst, src = self.inst / d / "licencias", self.src / d
+        dst.mkdir(exist_ok=True)
+        if d == "sdl":
+            shutil.copy(src / "LICENSE.txt", dst / "SDL-LICENSE.txt")
+            shutil.copy(self.src / "libusb/COPYING", dst / "libusb-COPYING.txt")
+        elif d == "dawn":
+            tp, dxc = src / "third_party", src / "third_party/directx-shader-compiler/src"
+            shutil.copy(src / "LICENSE", dst / "Dawn-LICENSE.txt")
+            shutil.copy(dxc / "LICENSE.TXT", dst / "DXC-LICENSE.txt")
+            shutil.copy(dxc / "ThirdPartyNotices.txt", dst / "DXC-ThirdPartyNotices.txt")
+            shutil.copy(dxc / "lib/DxilCompression/LICENSE.TXT", dst / "DXC-DxilCompression-LICENSE.txt")
+            une(dst / "Dawn-dependencias.txt", "Bibliotecas enlazadas en libwebgpu_dawn.dll y dxcompiler.dll.",
+                [(f"{n}: {f}", tp / n / f) for n, f in (
+                    ("spirv-tools", "src/LICENSE"), ("spirv-headers", "src/LICENSE"), ("vulkan-headers", "src/LICENSE.md"),
+                    ("vulkan-utility-libraries", "src/LICENSE.md"), ("abseil-cpp", "LICENSE"),
+                    ("directx-headers", "src/LICENSE"), ("renderdoc", "LICENSE.md"))])
+        elif d == "nod":
+            for f in ("LICENSE-MIT", "LICENSE-APACHE"):
+                shutil.copy(src / f, dst / f"nod-{f}.txt")
+            arbol = subprocess.run([str(self.out / "cargo/bin/cargo.exe"), "tree", "--locked", "--target",
+                                    "x86_64-pc-windows-gnullvm", "-p", "nod-ffi", "--no-default-features", "--features",
+                                    NOD_FUNCIONES, "-e", "normal", "--prefix", "none", "--format", "{p}|{l}"],
+                                   cwd=src, env=self.env, capture_output=True, text=True, encoding="utf8", check=True).stdout
+            crates = sorted({(m[1], m[2], m[3]) for m in re.finditer(r"^(\S+) v(\S+)[^|\n]*\|([^\n]*?)(?: \(\*\))?$", arbol, re.M)
+                             if m[1] not in ("nod", "nod-ffi")})
+            reg = next((self.out / "cargo/registry/src").iterdir())
+            cabeza, textos = ["Bibliotecas de Rust (y de C) enlazadas en nod:", ""], []
+            for n, v, lic in crates:
+                carpeta = reg / f"{n}-{v}"
+                # En la raíz del crate y, en los -sys, en la copia de la biblioteca de C que compilan.
+                fs = [f for f in sorted(carpeta.rglob("*")) if f.is_file() and len(f.relative_to(carpeta).parts) <= 3
+                      and re.match(r"(?i)(licen[cs]e|copying|notice|copyright|unlicense)", f.name) and f.suffix not in (".rs", ".py")]
+                cabeza.append(f"{n:28} {v:16} {lic}" + ("" if fs else "  (el paquete no trae texto)"))
+                textos += [(f"{n} {v}: {f.relative_to(carpeta).as_posix()}", f) for f in fs]
+            une(dst / "nod-dependencias.txt", "\n".join(cabeza), textos)
+            doc = self.out / "rustup/toolchains" / f"{RUST}-x86_64-pc-windows-gnullvm/share/doc/rust"
+            shutil.copy(doc / "COPYRIGHT-library.html", dst / "Rust-std-COPYRIGHT.html")
+
     def comprueba(self):
         """Ningún fichero puede pedir el runtime de Visual C++ ni las DLL de llvm-mingw."""
         malas = ("msvcp", "vcruntime", "concrt", "libc++", "libunwind", "libwinpthread", "dxil.dll")
@@ -187,6 +228,17 @@ unset(_nod)
             if [p for p in pide if p.lower().startswith(malas)]:
                 sys.exit(f"{f} pide {pide}")
             print(f"{f.relative_to(self.out)}: solo DLL de Windows")
+
+
+def une(destino, cabeza, textos):
+    """Junta textos de licencia en un fichero. Uno repetido se pone una sola vez."""
+    vistos = {}
+    for quien, f in textos:
+        t = f.read_text(encoding="utf8", errors="replace").strip()
+        vistos.setdefault(re.sub(r"\s+", " ", t), ([], t))[0].append(quien)
+    raya = "=" * 90
+    destino.write_text("\n\n".join([cabeza] + ["\n".join([raya, *q, "-" * 90, t]) for q, t in vistos.values()]) + "\n",
+                       encoding="utf8", newline="\n")
 
 
 def borra(d):
@@ -207,9 +259,11 @@ def main():
     for d in a.solo.split(","):
         if (t.inst / d / "hecho").exists():
             print(f"{d}: ya está")
-            continue
-        getattr(t, d)()
-        (t.inst / d / "hecho").touch()
+        else:
+            getattr(t, d)()
+            (t.inst / d / "hecho").touch()
+        if not (t.inst / d / "licencias").exists():
+            t.licencias(d)
     t.comprueba()
 
 

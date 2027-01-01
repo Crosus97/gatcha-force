@@ -14,7 +14,7 @@
     }
   ],
   "prepare": {
-    "program": ["gatcha-force"],
+    "program": ["gatcha-force.exe", "gatcha-force"],
     "args": ["--prepare", "--game={input:game}", "--data", "{data}"],
     "label": "Recompiling the game from your disc",
     "done": ["{data}/build/prepared.txt"],
@@ -29,7 +29,7 @@
     ]
   },
   "start": {
-    "program": ["gatcha-force"],
+    "program": ["gatcha-force.exe", "gatcha-force"],
     "args": ["--iso={input:game}", "--data", "{data}"],
     "opens": "game"
   },
@@ -130,6 +130,7 @@
     "logs": [{ "path": "{data}/logs" }]
   },
   "system": {
+    "windows": { "version": "10.0.18362", "graphics": { "d3d12": "11_1" } },
     "linux": { "glibc": "2.39", "graphics": { "vulkan": "1.1" } }
   }
 }
