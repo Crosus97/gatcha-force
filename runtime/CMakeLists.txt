@@ -230,7 +230,7 @@ add_custom_command(
 add_custom_target(gatcha_font ALL DEPENDS "${CMAKE_BINARY_DIR}/font_ansi.bin")
 
 # --- Ejecutable ------------------------------------------------------------------------
-add_executable(gatcha-runtime src/main.cpp)
+add_executable(gatcha-runtime src/main.cpp src/session_log.cpp)
 gatcha_sin_consola(gatcha-runtime)
 target_link_libraries(gatcha-runtime PRIVATE aurora::core aurora::gx aurora::main aurora::pad aurora::vi gxruntime_headers)
 add_dependencies(gatcha-runtime gatcha_font)
@@ -242,7 +242,7 @@ if (WIN32)
   target_sources(gatcha-runtime PRIVATE "${GATCHA_ROOT}/packaging/icono/gatcha-force.rc")
 endif ()
 if (GATCHA_ISO OR GATCHA_RELEASE)
-  target_sources(gatcha-runtime PRIVATE src/guest.cpp src/crash.cpp src/session_log.cpp src/audio_out.cpp src/osd.cpp src/card_ui.cpp src/settings.cpp src/menu.cpp src/menu_input.cpp src/button_map.cpp src/pad_bindings.cpp src/gxbridge.cpp src/video_fields.cpp src/texturas/pack.cpp src/texturas/manifest.cpp src/texturas/generator.cpp src/sdk/format.cpp src/sdk/os.cpp src/sdk/exi.cpp src/sdk/si.cpp src/sdk/alarm.cpp src/sdk/dvd.cpp src/sdk/context.cpp src/sdk/gx.cpp src/sdk/vi.cpp
+  target_sources(gatcha-runtime PRIVATE src/guest.cpp src/crash.cpp src/audio_out.cpp src/osd.cpp src/card_ui.cpp src/settings.cpp src/menu.cpp src/menu_input.cpp src/button_map.cpp src/pad_bindings.cpp src/gxbridge.cpp src/video_fields.cpp src/texturas/pack.cpp src/texturas/manifest.cpp src/texturas/generator.cpp src/sdk/format.cpp src/sdk/os.cpp src/sdk/exi.cpp src/sdk/si.cpp src/sdk/alarm.cpp src/sdk/dvd.cpp src/sdk/context.cpp src/sdk/gx.cpp src/sdk/vi.cpp
     src/sdk/audio.cpp src/ax/mixer.cpp src/sdk/pad.cpp src/sdk/card.cpp src/sdk/cardui.cpp src/sdk/option.cpp src/memory_card.cpp src/sdk/table.cpp)
   target_include_directories(gatcha-runtime PRIVATE module "${CMAKE_BINARY_DIR}/generated")
   target_link_libraries(gatcha-runtime PRIVATE gatcha_disc)

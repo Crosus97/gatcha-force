@@ -64,6 +64,8 @@
 //   --prueba-reloj S  el reloj del juego arranca como si llevara S segundos en marcha
 //   --avance N        sin esperas ni vsync hasta el fotograma N (el reloj del juego salta al
 //                     siguiente suceso); después, normal
+#include "session_log.hpp"
+
 #include <aurora/aurora.h>
 #include <aurora/event.h>
 #include <aurora/gfx.h>
@@ -87,7 +89,6 @@
 #include "osd.hpp"
 #include "pad_bindings.hpp"
 #include "menu.hpp"
-#include "session_log.hpp"
 #include "settings.hpp"
 #include "test_pad.hpp"
 #include "text_textures.hpp"
