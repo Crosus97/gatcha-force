@@ -2262,9 +2262,16 @@ de un bucle. Imagen de la demo, en Windows (D3D12 y Vulkan) y en Linux: idéntic
 **En la Deck (1-1-2027):** el usuario confirma que va bien y que el mono se conserva. `sram.bin` queda con flags 0x28 (0x2C es estéreo) y no cambia al
 volver a arrancar.
 
-**Pendiente, qué hace el mono:** con la misma demo y semilla (5000 fotogramas, `--volcado-audio`) y `sram.bin` en estéreo o en mono, los canales
-izquierdo y derecho son distintos en los dos casos. La diferencia entre canales, respecto a la suma, baja en varios tramos (de 0,24-0,25 a 0,18-0,19), pero
-no a 0. Es compatible con que el juego solo junte los efectos y deje la música en estéreo; no está demostrado ni comparado con ModernGekko.
+**Qué hace el mono (1-1-2027):** el port hace lo mismo que el original. Misma demo y semilla (`0x1234`), con la SRAM en estéreo (0x2C) o en mono (0x28),
+y muestras en las que el canal izquierdo y el derecho son distintos:
+
+| | Estéreo | Mono |
+|---|---|---|
+| ModernGekko (`tools/axprueba`, 75 s) | 1.958.737 | 0 |
+| Port (`--volcado-audio`, 83 s) | 2.269.019 | 0 |
+
+Una medida anterior decía que en el port los canales seguían siendo distintos en mono. Estaba mal hecha: el `sram.bin` de la prueba tenía mal la suma de
+control, el runtime lo descartó («[sram] fichero dañado») y las dos grabaciones eran en estéreo.
 
 ### 17.6 Hitos rehechos
 
