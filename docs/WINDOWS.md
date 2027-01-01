@@ -210,12 +210,15 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
   - [x] el manifiesto UTF-8 también en `gatcha-force.exe` (los demás ya lo llevan);
   - [x] trabajos según la RAM, y aviso de Smart App Control (texto y fuentes, en el apartado 11);
   - [x] comparar con `tools/verifica` el módulo de llvm-mingw y el de Linux.
-- [ ] 5. **Paquete:** `tools/win/release.ps1`, `THIRD-PARTY.md` y licencias. Comprobar que no lleva nada del juego. **Primer escaneo en VirusTotal**, con tu permiso.
+- [ ] 5. **Paquete** (apartado 15):
+  - [x] `tools/win/release.py`, `packaging/THIRD-PARTY-Windows.md` y licencias; comprobado que no lleva nada del juego;
+  - [x] pre-release de prueba `v0.4.0-prueba.1`, solo con el `.zip` de Windows;
+  - [ ] **primer escaneo**, desde la cuenta del usuario en RecompLauncher.
 - [ ] 6. **Jugar:** sin ventana de consola, opción de gráficos, informes de fallo completos y `.pdb` guardados.
   - [ ] **Borde inferior en D3D12:** con algunas alturas de ventana (768 y 800; no 720, 900, 960 ni 1080) la última fila sale negra y la anterior, oscurecida. Con Vulkan no pasa.
         Ya ocurría con el build de siempre (apartado 14). Afecta a pantallas 16:10 como 1280x800.
 - [ ] 7. **`recomplauncher.json`, README y ficha**, con el aviso de Smart App Control, y prueba con «Add a build» de RecompLauncher.
-- [ ] 8. **CI** que monta el `.zip`, sin la ISO.
+- [x] 8. **CI** que monta el `.zip` con llvm-mingw, sin la ISO ni subir artefactos (apartado 15).
 - [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras (también de más de 260 caracteres), texturas HD, actualizar de una versión a otra, y la Deck.
   - [x] **Imagen de Windows contra la de la Deck con su GPU real** (Vulkan, RADV), con los mismos fotogramas (apartado 14).
 - [ ] 10. **Publicar la 0.4.0** (`docs/PUBLICAR.md`), con tu permiso.
@@ -354,3 +357,24 @@ el resultado exacto en 150.000 casos al azar.
 | D3D12 contra Vulkan, en Windows | Iguales salvo 2 píxeles que cambian en 1 y las dos últimas filas (tarea 6) |
 
 En una pasada de la Deck, la captura del fotograma 4700 cambia en 4086 píxeles; la 5100 repite el 4704, porque se tomó antes de que se viera el nuevo.
+
+## 15. Resultados de la tarea 5 (1-1-2027)
+
+`python tools/win/release.py --version <versión>` compila (o aprovecha lo compilado), monta `dist/win/gatcha-force` y deja `dist/GatchaForce-<versión>-Windows-x64.zip`. Se niega a montarlo si falta
+o sobra una licencia respecto a `THIRD-PARTY.md`, si algún programa pide una DLL que no va dentro ni es de Windows, o si queda una ruta `C:\Users\…` en nuestros programas.
+
+Pre-release [`v0.4.0-prueba.1`](https://github.com/Crosus97/gatcha-force/releases/tag/v0.4.0-prueba.1), commit `c7c9784`:
+
+| Comprobación | Resultado |
+|---|---|
+| Tamaño | 82.668.859 bytes; 203 MiB extraído |
+| SHA-256 | `7986f3176f44d4dc1f871ad138ff9b7bcd26efd75b1d42a7d6d4679d5b05fec3`, el mismo en el fichero descargado de GitHub |
+| `tools/comprueba-release.cpp` contra `main.dol` | 248 ficheros, nada del juego |
+| `toolchain/` | Idéntico a los paquetes oficiales |
+| Defender del portátil | «found no threats» |
+| Extraído en `Peña ñ`, con solo `System32` en el PATH | `prepare` en 202 s; el juego llega al menú principal con D3D12 |
+
+Las licencias de lo que va dentro de Dawn, DXC, SDL3 y nod las saca `dependencias.py` de las mismas fuentes que compila.
+
+**CI.** Los trabajos con MSVC y clang-cl se han cambiado por uno con llvm-mingw, que es el compilador de la release. `build.ps1` sigue admitiendo los otros dos para desarrollar, pero ya no se comprueban en cada commit. La primera pasada, con las dependencias desde cero, tarda 33 min en Windows y 4 min 25 s en Linux
+([`c7c9784`](https://github.com/Crosus97/gatcha-force/actions/runs/53188309999)). La caché de las dependencias ocupa 24 MiB. El `.zip` de la CI no es idéntico byte a byte al del portátil (1.853 bytes de diferencia de tamaño); no se ha mirado por qué.

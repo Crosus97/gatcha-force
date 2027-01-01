@@ -6,7 +6,7 @@ name: runtime
 on:
   push:
     branches: ['**']  # las etiquetas no: su commit ya se ha compilado en su rama
-    paths: &rutas ['runtime/**', 'patches/**', 'packaging/**', 'lib/**', 'tools/win/**', 'tools/deps.json', 'tools/toolchain-windows.txt',
+    paths: &rutas ['runtime/**', 'patches/**', 'packaging/**', '!packaging/notas/**', 'lib/**', 'tools/win/**', 'tools/deps.json', 'tools/toolchain-windows.txt',
       'tools/fetch-toolchain.py', 'recomplauncher.json', '.github/workflows/runtime.yml']
   pull_request:
     paths: *rutas
