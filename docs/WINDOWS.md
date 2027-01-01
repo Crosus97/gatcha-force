@@ -220,9 +220,12 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
   - [x] **aviso al arrancar** de que la versión de Windows está en desarrollo, en diez idiomas;
   - [ ] que alguien nativo revise las traducciones del aviso: japonés, francés, alemán, italiano, portugués de Brasil, chino simplificado, coreano y ruso (`runtime/src/notice.cpp`);
   - [x] registros e informes en `logs/FECHA_HORA`, una carpeta por sesión, sin el nombre de usuario en las rutas.
-- [ ] 7. **`recomplauncher.json`, README y ficha**, con el aviso de Smart App Control, y prueba con «Add a build» de RecompLauncher.
+- [ ] 7. **`recomplauncher.json`, README y ficha:**
+  - [x] README y ficha con Windows y el aviso de Smart App Control, y el manifiesto validado con el esquema oficial;
+  - [ ] prueba con «Add a build» de RecompLauncher (Settings → Developers → Developer tools).
 - [x] 8. **CI** que monta el `.zip` con llvm-mingw, sin la ISO ni subir artefactos (apartado 15).
 - [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras (también de más de 260 caracteres), texturas HD, actualizar de una versión a otra, y la Deck.
+  - [ ] un bloqueo sin aclarar: el 1-1-2027, con cuatro copias del juego abiertas a la vez y una a pantalla completa con D3D12, esa dejó de responder unos dos minutos y se recuperó sola. No se ha repetido en diez arranques más a pantalla completa;
   - [x] **Imagen de Windows contra la de la Deck con su GPU real** (Vulkan, RADV), con los mismos fotogramas (apartado 14).
 - [ ] 10. **Publicar la 0.4.0** (`docs/PUBLICAR.md`), con tu permiso.
 
