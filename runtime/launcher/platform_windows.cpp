@@ -101,6 +101,14 @@ void start() {
     std::atexit([] { SetConsoleOutputCP(g_console_cp); });
 }
 
+bool path_too_long(const std::filesystem::path& file) {
+  // Depende de un ajuste de Windows, apagado de fábrica, y del manifiesto del programa.
+  using Enabled = BOOLEAN(NTAPI*)();
+  const auto enabled = reinterpret_cast<Enabled>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlAreLongPathsEnabled")));
+  // En bytes de UTF-8 y no en letras: así la mide ninja, y nunca sale menos.
+  return !(enabled && enabled()) && file.u8string().size() >= MAX_PATH;
+}
+
 std::filesystem::path program_folder() {
   std::wstring path(32768, L'\0');
   path.resize(GetModuleFileNameW(nullptr, path.data(), DWORD(path.size())));

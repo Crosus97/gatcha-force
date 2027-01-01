@@ -20,6 +20,8 @@ propia máquina traduce el código del juego a partir de la imagen de tu disco y
    el juego a partir de ella: unos 7 minutos y medio en la Steam Deck.
 3. Pulsa Jugar. Conserva la imagen del disco: el juego la lee mientras juegas.
 
+En Windows, instálalo en una carpeta de ruta corta, como `C:\Games`: muchos equipos no admiten rutas de más de 260 caracteres.
+
 En la Steam Deck va en el modo juego con sus propios controles. **View** abre el menú de ajustes, desde donde también se sale.
 
 Hace falta uno de estos sistemas, siempre de 64 bits:

@@ -210,10 +210,10 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
   - [x] el manifiesto UTF-8 también en `gatcha-force.exe` (los demás ya lo llevan);
   - [x] trabajos según la RAM, y aviso de Smart App Control (texto y fuentes, en el apartado 11);
   - [x] comparar con `tools/verifica` el módulo de llvm-mingw y el de Linux.
-- [ ] 5. **Paquete** (apartado 15):
+- [x] 5. **Paquete** (apartado 15):
   - [x] `tools/win/release.py`, `packaging/THIRD-PARTY-Windows.md` y licencias; comprobado que no lleva nada del juego;
   - [x] un `.zip` de prueba, comprobado en el portátil. Se publicó como pre-release `v0.4.0-prueba.1` y se borró el 1-1-2027: en GitHub solo van versiones terminadas (`docs/PUBLICAR.md`);
-  - [ ] **primer escaneo:** con la API de VirusTotal (`docs/PUBLICAR.md`).
+  - [x] **primer escaneo:** 0 de 65 motores detectan algo en `0.4.0-prueba.3` (2-1-2027).
 - [x] 6. **Jugar** (apartado 16):
   - [x] sin ventana de consola, opción de gráficos, informes de fallo con la pila y símbolos guardados de cada versión;
   - [x] **borde inferior en D3D12:** la última fila ya no sale negra;
@@ -384,6 +384,9 @@ Las licencias de lo que va dentro de Dawn, DXC, SDL3 y nod las saca `dependencia
 
 **CI.** Los trabajos con MSVC y clang-cl se han cambiado por uno con llvm-mingw, que es el compilador de la release. `build.ps1` sigue admitiendo los otros dos para desarrollar, pero ya no se comprueban en cada commit. La primera pasada, con las dependencias desde cero, tarda 33 min en Windows y 4 min 25 s en Linux
 ([`c7c9784`](https://github.com/Crosus97/gatcha-force/actions/runs/53188309999)). La caché de las dependencias ocupa 24 MiB. El `.zip` de la CI no es idéntico byte a byte al del portátil (1.853 bytes de diferencia de tamaño); no se ha mirado por qué.
+
+**VirusTotal** (API, 2-1-2027, con permiso del usuario): `GatchaForce-0.4.0-prueba.3-Windows-x64.zip`, SHA-256 `7b785c1360c9d5f2f0aed13633e31632ef51e63c425ef50005db3554e0bf7fcb`.
+Ningún motor lo marca como malicioso ni sospechoso: 65 no detectan nada, 7 no admiten ese tipo de fichero y 2 fallaron. Vale para ese fichero; los de la release se escanean aparte.
 
 ## 16. Resultados de la tarea 6 (1-1-2027)
 

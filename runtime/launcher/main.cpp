@@ -301,6 +301,12 @@ int prepare(const Options& o) {
     std::ofstream(stamp, std::ios::binary) << stamp_text;  // la misma copia puede estar ahora en otra carpeta
     return finish(o, iso, 0.0, "Gatcha Force " GATCHA_VERSION + tr(": el juego ya estaba preparado, no hay que recompilarlo", ": the game was already set up, nothing to rebuild"));
   }
+  // Lo más largo que se escribe ahí dentro: 260 caracteres es el límite de un Windows sin cambiar.
+  if (platform::path_too_long(build / "dolrecomp-output/generated/chunks_reserve/chunk_0000_text0_80003100.c"))
+    fail(tr("La carpeta de Gatcha Force está en una ruta demasiado larga para Windows. Muévela a otra con la ruta más corta, por ejemplo dentro de "
+            "C:\\Games, y prueba otra vez. Ahora está en ",
+            "The Gatcha Force folder is in a path too long for Windows. Move it to one with a shorter path, for example inside C:\\Games, and try "
+            "again. It is now in ") + o.data.string());
   fs::remove(stamp);  // lo que quede de una compilación cortada no cuenta como terminado
 
   progress(0.02, tr("Sacando el programa del juego de tu disco", "Taking the game's program out of your disc"));

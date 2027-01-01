@@ -18,6 +18,8 @@ inline constexpr bool kWindows = false;
 void start();
 // La carpeta de este programa.
 std::filesystem::path program_folder();
+// ¿Es la ruta de este fichero más larga de lo que admite este Windows? En Linux, nunca.
+bool path_too_long(const std::filesystem::path& file);
 // ¿Está el sistema en español?
 bool spanish();
 // Altura de la pantalla más grande conectada, o 0 si no se sabe.

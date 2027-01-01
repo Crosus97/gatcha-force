@@ -20,6 +20,8 @@ your own machine translates the game's code from your disc image and compiles it
    builds the game from it: about 7 and a half minutes on a Steam Deck.
 3. Press Play. Keep the disc image: the game reads it while you play.
 
+On Windows, install it in a folder with a short path, such as `C:\Games`: many PCs don't allow paths of more than 260 characters.
+
 On a Steam Deck it works in Game Mode with the built-in controls. **View** opens the settings menu, where you can also quit; it is the same one as in OPTION.
 
 You need one of these, always 64-bit:

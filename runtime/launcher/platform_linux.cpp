@@ -16,6 +16,7 @@ namespace platform {
 
 void start() {}
 
+bool path_too_long(const std::filesystem::path&) { return false; }
 std::filesystem::path program_folder() { return std::filesystem::read_symlink("/proc/self/exe").parent_path(); }
 
 // Como lo mira gettext.
