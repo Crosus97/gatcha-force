@@ -27,6 +27,7 @@ struct Language {
   WORD id;                  // PRIMARYLANGID
   const char* state;        // {where} se cambia por kWhere
   const char* logs;
+  const char* unknown;      // en vez de la ruta, si no se sabe cuál es
   const char* any;
   const wchar_t* fonts[3];  // en la carpeta de fuentes de Windows; vacío, Droid Sans
 };
@@ -39,51 +40,61 @@ constexpr Language kLanguages[] = {
      "The Windows version of Gatcha Force is still in development. If you find any bug, I'd really appreciate it if "
      "you reported it from RecompLauncher, on the game's page {where}. Thanks for testing it!",
      "Please attach the logs to your report. There is one folder per session, named by date and time, in:",
+     "the logs folder inside the Gatcha Force folder",
      "Press any button or key to continue", {}},
     {"es", LANG_SPANISH,
      "La versión de Windows de Gatcha Force está en desarrollo. Si encuentras cualquier fallo, te agradecería mucho "
      "que lo reportaras desde RecompLauncher, en la página del juego {where}. ¡Gracias por probarla!",
      "Adjunta los registros al informe. Hay una carpeta por sesión, con la fecha y la hora, en:",
+     "la carpeta logs dentro de la carpeta de Gatcha Force",
      "Pulsa cualquier botón o tecla para continuar", {}},
     {"ja", LANG_JAPANESE,  // sin revisar
      "Gatcha Force の Windows 版は現在開発中です。不具合を見つけた場合は、RecompLauncher のゲームページ {where} "
      "から報告していただけると大変助かります。お試しいただき、ありがとうございます！",
      "報告にはログを添付してください。ログは起動ごとに日時の名前のフォルダーに分かれ、次の場所にあります：",
+     "Gatcha Force のフォルダー内の logs フォルダー",
      "いずれかのボタンまたはキーを押すと続行します", {L"YuGothM.ttc", L"meiryo.ttc", L"msgothic.ttc"}},
     {"fr", LANG_FRENCH,  // sin revisar
      "La version Windows de Gatcha Force est en cours de développement. Si vous trouvez un bug, cela m'aiderait "
      "beaucoup de le signaler depuis RecompLauncher, sur la page du jeu {where}. Merci de la tester !",
      "Joignez les journaux à votre rapport. Il y a un dossier par session, avec la date et l'heure, dans :",
+     "le dossier logs, dans le dossier de Gatcha Force",
      "Appuyez sur un bouton ou une touche pour continuer", {}},
     {"de", LANG_GERMAN,  // sin revisar
      "Die Windows-Version von Gatcha Force befindet sich noch in der Entwicklung. Wenn du einen Fehler findest, würde "
      "ich mich sehr freuen, wenn du ihn in RecompLauncher auf der Seite des Spiels meldest {where}. Danke fürs Testen!",
      "Bitte füge deiner Meldung die Protokolle bei. Pro Sitzung gibt es einen Ordner mit Datum und Uhrzeit, und zwar "
      "hier:",
+     "im Ordner logs im Ordner von Gatcha Force",
      "Beliebige Taste drücken, um fortzufahren", {}},
     {"it", LANG_ITALIAN,  // sin revisar
      "La versione Windows di Gatcha Force è ancora in sviluppo. Se trovi un bug, apprezzerei molto se lo segnalassi "
      "da RecompLauncher, nella pagina del gioco {where}. Grazie per averla provata!",
      "Allega i log alla segnalazione. C'è una cartella per sessione, con data e ora, in:",
+     "la cartella logs nella cartella di Gatcha Force",
      "Premi un pulsante o un tasto qualsiasi per continuare", {}},
     {"pt", LANG_PORTUGUESE,  // de Brasil, sin revisar
      "A versão de Windows do Gatcha Force ainda está em desenvolvimento. Se você encontrar algum erro, eu agradeceria "
      "muito se o relatasse pelo RecompLauncher, na página do jogo {where}. Agradeço por testar!",
      "Anexe os registros ao seu relato. Há uma pasta por sessão, com a data e a hora, em:",
+     "a pasta logs dentro da pasta do Gatcha Force",
      "Pressione qualquer botão ou tecla para continuar", {}},
     {"zh", LANG_CHINESE,  // simplificado, sin revisar
      "Gatcha Force 的 Windows 版本仍在开发中。如果您发现任何问题，恳请您在 RecompLauncher 的游戏页面 {where} 反馈，非常感谢。感谢您的试用！",
      "反馈时请附上日志文件。每次运行都有一个以日期和时间命名的文件夹，位于：",
+     "Gatcha Force 文件夹中的 logs 文件夹",
      "按任意按钮或按键继续", {L"msyh.ttc", L"simsun.ttc", nullptr}},
     {"ko", LANG_KOREAN,  // sin revisar
      "Gatcha Force의 Windows 버전은 아직 개발 중입니다. 버그를 발견하시면 RecompLauncher의 게임 페이지 {where}에서 제보해 주시면 정말 감사하겠습니다. 테스트해 주셔서 "
      "감사합니다!",
      "제보하실 때 로그를 첨부해 주세요. 실행할 때마다 날짜와 시간으로 된 폴더가 생기며, 위치는 다음과 같습니다:",
+     "Gatcha Force 폴더 안의 logs 폴더",
      "아무 버튼이나 키를 누르면 계속합니다", {L"malgun.ttf", L"gulim.ttc", nullptr}},
     {"ru", LANG_RUSSIAN,  // sin revisar
      "Версия Gatcha Force для Windows ещё находится в разработке. Если вы найдёте ошибку, пожалуйста, сообщите о ней "
      "через RecompLauncher, на странице игры {where}: это мне очень поможет. Спасибо за тестирование!",
      "Приложите к сообщению журналы. Для каждого сеанса есть папка с датой и временем, они находятся здесь:",
+     "в папке logs внутри папки Gatcha Force",
      "Нажмите любую кнопку или клавишу, чтобы продолжить", {L"segoeui.ttf", nullptr, nullptr}},
 };
 
@@ -221,7 +232,7 @@ void Notice::load_font(ImFont* title) {
   static ImVector<ImWchar> ranges, path_ranges;
   ImFontGlyphRangesBuilder wanted;
   wanted.AddRanges(ImGui::GetIO().Fonts->GetGlyphRangesDefault());
-  for (const char* t : {l.state, l.logs, l.any, kWhere})
+  for (const char* t : {l.state, l.logs, l.unknown, l.any, kWhere})
     wanted.AddText(t);
   wanted.AddText(folder_.c_str());
   ranges.clear();
@@ -326,10 +337,8 @@ void Notice::draw() const {
     return best;
   };
   const std::vector<Line> state = wrap(l.state, kBody), logs = wrap(l.logs, kSmall);
-  const bool folder = !folder_.empty();
-  float height = kPad + kTitle + 24 + float(state.size()) * kLine + kPad + kSmall + 30;
-  if (folder)
-    height += 18 + float(logs.size() + 1) * kSmallLine;
+  const std::string folder = folder_.empty() ? l.unknown : folder_;
+  const float height = kPad + kTitle + 24 + float(state.size()) * kLine + kPad + kSmall + 30 + 18 + float(logs.size() + 1) * kSmallLine;
   const float left = (screen.x - kWidth * s) / 2, top = (screen.y - height * s) / 2;
   const auto put = [&](ImFont* f, float x, float y, float size, ImU32 color, const std::string& t) {
     const ImVec2 at{left + x * s, top + y * s};
@@ -354,12 +363,10 @@ void Notice::draw() const {
     }
   };
   paragraph(state, kBody, kLine, kWhite);
-  if (folder) {
-    y += 18;
-    paragraph(logs, kSmall, kSmallLine, kGray);
-    center(plain, y, kSmall, kCyan, folder_);
-    y += kSmallLine;
-  }
+  y += 18;
+  paragraph(logs, kSmall, kSmallLine, kGray);
+  center(plain, y, kSmall, kCyan, folder);
+  y += kSmallLine;
   y += kPad - 10;
   center(plain, y, kSmall, kYellow, l.any);
 }

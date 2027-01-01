@@ -548,7 +548,8 @@ int main(int argc, char* argv[]) {
   if (!backend_arg)
     backend = settings.graphics == Graphics::kD3d12 ? BACKEND_D3D12 : settings.graphics == Graphics::kVulkan ? BACKEND_VULKAN : BACKEND_AUTO;
   const bool show_notice = !notice_language.empty() || (!settings_path.empty() && settings.notice_seen != GATCHA_VERSION);
-  g_notice.prepare(notice_language, data_dir.empty() ? "" : as_text(std::filesystem::absolute(as_path(data_dir)) / "logs"));
+  // La carpeta donde de verdad se está escribiendo esta sesión.
+  g_notice.prepare(notice_language, session_dir.empty() ? "" : as_text(std::filesystem::absolute(session_dir).parent_path()));
 #endif
   osd.visible = values.osd;
   bool osd_saved = osd.visible;

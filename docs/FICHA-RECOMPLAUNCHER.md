@@ -42,4 +42,4 @@ usuario (`gatcha-force-catalogo`). Nunca se suben al repo.
 
 ## VirusTotal
 
-Antes de publicar, el usuario sube los dos ficheros, el `.tar.xz` de Linux y el `.zip` de Windows (`docs/PUBLICAR.md`). En Releases tienen que quedar los mismos: lo comprueban.
+Antes de publicar se escanean los dos ficheros, el `.tar.xz` de Linux y el `.zip` de Windows (`docs/PUBLICAR.md`). En Releases tienen que quedar los mismos: lo comprueban.

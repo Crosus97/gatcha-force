@@ -213,16 +213,16 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
 - [ ] 5. **Paquete** (apartado 15):
   - [x] `tools/win/release.py`, `packaging/THIRD-PARTY-Windows.md` y licencias; comprobado que no lleva nada del juego;
   - [x] un `.zip` de prueba, comprobado en el portátil. Se publicó como pre-release `v0.4.0-prueba.1` y se borró el 1-1-2027: en GitHub solo van versiones terminadas (`docs/PUBLICAR.md`);
-  - [ ] **primer escaneo:** el usuario sube el `.zip` a mano a VirusTotal.
+  - [ ] **primer escaneo:** con la API de VirusTotal (`docs/PUBLICAR.md`).
 - [x] 6. **Jugar** (apartado 16):
   - [x] sin ventana de consola, opción de gráficos, informes de fallo con la pila y símbolos guardados de cada versión;
   - [x] **borde inferior en D3D12:** la última fila ya no sale negra;
   - [x] **aviso al arrancar** de que la versión de Windows está en desarrollo, en diez idiomas;
   - [ ] que alguien nativo revise las traducciones del aviso: japonés, francés, alemán, italiano, portugués de Brasil, chino simplificado, coreano y ruso (`runtime/src/notice.cpp`);
   - [x] registros e informes en `logs/FECHA_HORA`, una carpeta por sesión, sin el nombre de usuario en las rutas.
-- [ ] 7. **`recomplauncher.json`, README y ficha:**
+- [x] 7. **`recomplauncher.json`, README y ficha:**
   - [x] README y ficha con Windows y el aviso de Smart App Control, y el manifiesto validado con el esquema oficial;
-  - [ ] prueba con «Add a build» de RecompLauncher (Settings → Developers → Developer tools).
+  - [x] prueba con «Add a build» de RecompLauncher: el 2-1-2027 el usuario confirma que se prepara bien y sin problemas.
 - [x] 8. **CI** que monta el `.zip` con llvm-mingw, sin la ISO ni subir artefactos (apartado 15).
 - [ ] 9. **Pruebas:** mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, rutas raras (también de más de 260 caracteres), texturas HD, actualizar de una versión a otra, y la Deck.
   - [ ] un bloqueo sin aclarar: el 1-1-2027, con cuatro copias del juego abiertas a la vez y una a pantalla completa con D3D12, esa dejó de responder unos dos minutos y se recuperó sola. No se ha repetido en diez arranques más a pantalla completa;
