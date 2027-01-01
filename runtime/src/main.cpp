@@ -278,7 +278,8 @@ void test_crash(const std::string& kind) {
     std::abort();
   if (kind == "pila")
     std::printf("%d\n", test_overflow(1));
-  volatile int* const bad = reinterpret_cast<volatile int*>(uintptr_t(0x10));
+  volatile uintptr_t nowhere = 0x10;  // que el compilador no lo vea
+  volatile int* const bad = reinterpret_cast<volatile int*>(nowhere);
   *bad = 1;
 }
 #endif
