@@ -23,15 +23,14 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
   - [ ] Vibración: hecha (17.39) y probada por el usuario en la Deck. Mando físico en el PC y más de un mando, sin probar.
 - [ ] M3: el juego entero. Se juegan combates a 60 FPS en la Deck; sin probar una historia completa.
 - [x] M4: release para Linux y la Deck, desde la 0.1.0 (27-12-2026).
-- [x] Versión para Windows, publicada en la 0.4.0 ([#19](https://github.com/Crosus97/gatcha-force/issues/19)). El runtime compila y funciona; falta la
-      release, con el módulo como DLL y el toolchain para Windows.
-      Plan para la 0.4.0, aprobado y en la rama `feat/windows`: `docs/WINDOWS.md`. Hechas las tareas 1 a 8 y parte de la 9 (pruebas); la 10 es publicar. Compila todo con
+- [x] Versión para Windows, publicada en la 0.4.0 ([#19](https://github.com/Crosus97/gatcha-force/issues/19)). Detalle y pruebas
+      que faltan (mando de Xbox real, AMD, Windows 10): `docs/WINDOWS.md`. Compila todo con
       llvm-mingw, sin código de Microsoft; las rutas admiten cualquier alfabeto; módulo como DLL, toolchain recortado y
       `gatcha-force.exe`, con el aviso de Smart App Control.
 
-## Estado para retomar (31-12-2026)
+## Estado para retomar (2-1-2027)
 
-Se trabaja en la rama **`runtime/m0`** y se integra en `main`. Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo último está en
+Se trabaja en la rama **`feat/windows`** y se integra en `main`. Para montar otra máquina: `docs/ENTORNO.md`. El detalle de lo último está en
 `docs/RUNTIME-NATIVO.md`, 17.25 a 17.38. Hecho: M0, M1 (sonido confirmado de oído en Windows y en la Deck) y buena
 parte de M2. Se han jugado combates en el PC y en la Deck.
 
