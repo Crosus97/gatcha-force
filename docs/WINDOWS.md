@@ -228,7 +228,7 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
   - [x] en el portátil: rutas largas, texturas HD y actualizar de una versión a otra;
   - [x] gráfica Intel UHD del portátil;
   - [ ] sin equipos para probarlo, lo dicen las notas de la 0.4.0: mando de Xbox con vibración, AMD, Windows 10 y un PC sin Visual Studio;
-  - [ ] la Deck, con el paquete final;
+  - [x] la Deck, con el paquete final de la 0.4.0 (`docs/ROADMAP.md`);
   - [ ] cierre lento: los dos primeros cierres tras actualizar tardaron más de 10 s, con el registro ya terminado y otra compilación en marcha a la vez. Después, entre 0,2 y 2,4 s. Causa sin demostrar;
   - [ ] un bloqueo sin aclarar: el 1-1-2027, con cuatro copias del juego abiertas a la vez y una a pantalla completa con D3D12, esa dejó de responder unos dos minutos y se recuperó sola. No se ha repetido en diez arranques más a pantalla completa;
   - [x] **Imagen de Windows contra la de la Deck con su GPU real** (Vulkan, RADV), con los mismos fotogramas (apartado 14).
