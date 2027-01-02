@@ -119,7 +119,7 @@ Proceso completo: sacar el DOL, traducir, compilar y enlazar, con Defender activ
 | D3D12 | Nivel 11_1, u 11_0 con Resource Binding Tier 2 |
 | Vulkan, alternativa | 1.1 |
 
-**Probado solo en una NVIDIA T600.** Faltan Intel (el portátil lleva una UHD) y AMD. Windows 10 tampoco está probado. Hasta entonces, la ficha no debe prometer GPU concretas.
+**Probado en la NVIDIA T600 y en la Intel UHD del portátil** (apartado 17). Falta AMD. Windows 10 tampoco está probado. Hasta entonces, la ficha no debe prometer GPU concretas.
 
 ## 5. Mando, vibración, sonido y botones
 
@@ -226,7 +226,9 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
 - [x] 8. **CI** que monta el `.zip` con llvm-mingw, sin la ISO ni subir artefactos (apartado 15).
 - [ ] 9. **Pruebas** (apartado 17):
   - [x] en el portátil: rutas largas, texturas HD y actualizar de una versión a otra;
-  - [ ] con otros equipos: mando de Xbox con vibración, Intel UHD, AMD si aparece una, Windows 10, un PC sin Visual Studio, y la Deck;
+  - [x] gráfica Intel UHD del portátil;
+  - [ ] sin equipos para probarlo, lo dicen las notas de la 0.4.0: mando de Xbox con vibración, AMD, Windows 10 y un PC sin Visual Studio;
+  - [ ] la Deck, con el paquete final;
   - [ ] cierre lento: los dos primeros cierres tras actualizar tardaron más de 10 s, con el registro ya terminado y otra compilación en marcha a la vez. Después, entre 0,2 y 2,4 s. Causa sin demostrar;
   - [ ] un bloqueo sin aclarar: el 1-1-2027, con cuatro copias del juego abiertas a la vez y una a pantalla completa con D3D12, esa dejó de responder unos dos minutos y se recuperó sola. No se ha repetido en diez arranques más a pantalla completa;
   - [x] **Imagen de Windows contra la de la Deck con su GPU real** (Vulkan, RADV), con los mismos fotogramas (apartado 14).
@@ -444,3 +446,6 @@ la imagen es igual en los dos; con D3D12, jugando desde el lanzador, 59,9 FPS. E
 reducida que usa mientras carga la textura entera, que sí entra.
 
 **Actualizar** de `0.4.0-prueba.1` a `0.4.0-prueba.4` con los mismos datos: recompila en 206 s, la partida queda idéntica (MD5) y los ajustes se conservan. La segunda vez no recompila.
+
+**Intel UHD** (controlador 32.0.101.7092), con un build temporal que pide la gráfica de bajo consumo; el normal elige la NVIDIA. La demo del combate se dibuja con D3D12 y con Vulkan, y a la vista es
+igual que en la NVIDIA. Con D3D12, resolución x2 y texturas HD, 80 segundos desde el arranque: unos 60 FPS, con dos bajones sueltos a 26.

@@ -107,6 +107,7 @@ preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU
 - [x] **0.3.0 (beta), publicada** el 31-12-2026. Probada en la Deck sobre una copia de una instalación 0.2.0 (`~/gatcha-force-dev/prueba-030`): recompila en 458 s,
       conserva la partida y las texturas HD, y el usuario la da por buena. Fue una sesión corta, de un minuto; cargó, cambió la vibración y guardó, sin fallos.
 - [ ] La #4 sigue abierta por un criterio: poder volver desde los ajustes a las ventanas originales de la tarjeta. No está hecho.
+- [ ] **0.4.0 (beta), preparada, sin publicar** (2-1-2027): Windows y Linux, notas en `packaging/notas/0.4.0.md`. Actualizar desde la 0.3.0 recompila el juego.
 - [x] Fase 5, reasignar botones (#23, 31-12-2026), para la versión de después de la 0.3.0. Probada en Windows con mando virtual y teclado.
 - [ ] Sin probar de la fase 5: un mando de verdad en el PC, la Deck, los gatillos como botón nuevo y el ratón. La #23 se cierra con eso.
 - [ ] **Lo siguiente:** iconos de botones según el mando (#8) y fase 6, extras.

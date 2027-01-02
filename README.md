@@ -7,7 +7,7 @@
 Unofficial native PC port of *Gotcha Force* (Capcom, GameCube, 2003) for Windows, Linux and Steam Deck. It is not an emulator:
 your own machine translates the game's code from your disc image and compiles it.
 
-**Status: beta (0.3.0).** The game is playable. Expect some bugs.
+**Status: beta (0.4.0).** The game is playable. Expect some bugs.
 
 > **No game data, not affiliated.** This project includes nothing from the game: no disc image, code, textures, audio or
 > video. It is a fan project, not affiliated with, endorsed or sponsored by Capcom or Nintendo. *Gotcha Force* and GameCube
@@ -25,7 +25,7 @@ On Windows, install it in a folder with a short path, such as `C:\Games`: many P
 On a Steam Deck it works in Game Mode with the built-in controls. **View** opens the settings menu, where you can also quit; it is the same one as in OPTION.
 
 You need one of these, always 64-bit:
-- **Windows** 10 version 1903 or newer, or Windows 11, and a graphics card with Direct3D 12 or Vulkan. The Windows version is still in development.
+- **Windows** 10 version 1903 or newer, or Windows 11, and a graphics card with Direct3D 12 or Vulkan. The Windows version is a beta: so far it has only been tested on one laptop, with Windows 11 and NVIDIA T600 and Intel UHD graphics.
 - **Linux** x86_64 with glibc 2.39 or newer (SteamOS and Ubuntu 24.04 have it) and a graphics card with Vulkan.
 
 **If Windows blocks it.** Smart App Control, a Windows 11 feature, stops unsigned programs it doesn't know. Gatcha Force compiles part of the game on
