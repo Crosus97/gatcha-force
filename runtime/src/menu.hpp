@@ -17,6 +17,9 @@ struct ImFont;
 
 namespace gatcha {
 
+// Reasignar botones está hecho, pero sale con «Bring your own controller» (docs/ROADMAP.md). Hasta entonces, «Coming soon».
+inline constexpr bool kButtonMapping = false;
+
 // Lo que hace el mando con el menú, sin SDL ni ImGui para poder probarlo (tools/ajustes/prueba.cpp).
 // Los botones son los bits de PADStatus.button.
 class MenuInput {

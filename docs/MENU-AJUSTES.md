@@ -321,6 +321,8 @@ debería salir: la tarjeta siempre está formateada.
 
 ### Fase 5, reasignar botones (31-12-2026, #23)
 
+**Desactivada en la 0.4.0** (`kButtonMapping` en `runtime/src/menu.hpp`): sale en gris, como «Coming soon». Irá en la siguiente versión, con «Bring your own controller».
+
 Controls, «Button mapping»: ocho acciones con dos botones cada una, para el mando y para teclado y ratón (L1 y R1 cambian de uno a otro). A, y luego
 el botón nuevo; Y quita el marcado; «Reset these buttons» restaura los de ese aparato y «Reset this tab», los de los dos.
 - **Dónde se guarda:** en `config/input.json`, con los perfiles de aurora. Cada mando recuerda los suyos. Solo jugador 1.

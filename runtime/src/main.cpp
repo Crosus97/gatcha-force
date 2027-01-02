@@ -759,8 +759,10 @@ int main(int argc, char* argv[]) {
     guest.option_ui.change(o);
     save_game(changes);
   };
-  menu.clear_button = [](int d, int a, int s) { return gatcha::pad_bindings::clear(d, a, s); };
-  menu.reset_buttons = [](int d) { gatcha::pad_bindings::reset(d); };
+  if (gatcha::kButtonMapping) {
+    menu.clear_button = [](int d, int a, int s) { return gatcha::pad_bindings::clear(d, a, s); };
+    menu.reset_buttons = [](int d) { gatcha::pad_bindings::reset(d); };
+  }
   menu.game_reset = [save_game] {
     guest.option_ui.reset();
     save_game(gatcha::GameChoices::all({}));

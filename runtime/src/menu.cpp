@@ -52,7 +52,7 @@ bool is_volume(int item) { return item >= kMusic && item <= kVoices; }
 bool is_rumble(int item) { return item >= kRumble1 && item <= kRumble4; }
 // Lo que está en docs/ROADMAP.md y todavía no existe.
 bool is_coming(int item) {
-  return (item >= kWidescreen && item <= kHighFps) || (item >= kIcons && item <= kGyro) || (item >= kLanguage && item <= kSkipIntro);
+  return (item == kMapping && !kButtonMapping) || (item >= kWidescreen && item <= kHighFps) || (item >= kIcons && item <= kGyro) || (item >= kLanguage && item <= kSkipIntro);
 }
 }  // namespace
 
@@ -458,7 +458,9 @@ std::string Menu::help_text(int item, const Values& v) const {
   case kModernFont: return "Will draw messages and battle numbers with a cleaner, modern font. The original stays the default.";
   case kSmoothEdges: return "Will soften jagged edges and keep far away floors sharp.";
   case kHighFps: return "Will add in-between frames for smoother motion on fast screens. The game speed stays the same.";
-  case kMapping: return "Choose what each button does, on your controller and on the keyboard and mouse.";
+  case kMapping:
+    return kButtonMapping ? "Choose what each button does, on your controller and on the keyboard and mouse."
+                          : "Will let you choose what each button does, on the controller and on the keyboard.";
   case kIcons: return "Will show your own controller's buttons in the game: Xbox, PlayStation, Switch or Steam Deck.";
   case kGyro: return "Will let you aim by tilting the Steam Deck or a controller with a gyroscope.";
   case kLanguage: return "Will translate the game into Spanish, on your own machine and from your own disc.";

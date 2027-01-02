@@ -57,7 +57,7 @@ On Windows, in PowerShell:
 
 **Works:**
 - Battles at 60 FPS on a Steam Deck, sound, videos and saves.
-- Controller, with rumble, and keyboard, with button remapping. Vibration starts off: turn it on in the menu, Controls.
+- Controller, with rumble, and keyboard. Vibration starts off: turn it on in the menu, Controls.
 - Settings menu inside the game's own TV, in English: picture, volume from 0 to 100, vibration and more. Options marked
   "Coming soon" do nothing yet.
 - Saving and loading without Memory Card windows.

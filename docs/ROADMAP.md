@@ -108,13 +108,13 @@ preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU
       conserva la partida y las texturas HD, y el usuario la da por buena. Fue una sesión corta, de un minuto; cargó, cambió la vibración y guardó, sin fallos.
 - [ ] La #4 sigue abierta por un criterio: poder volver desde los ajustes a las ventanas originales de la tarjeta. No está hecho.
 - [ ] **0.4.0 (beta), preparada, sin publicar** (2-1-2027): Windows y Linux, notas en `packaging/notas/0.4.0.md`. Actualizar desde la 0.3.0 recompila el juego:
-      548 s en la Deck, con la partida y los ajustes idénticos y el juego a unos 60 FPS. Los dos ficheros salen del commit `a896654`, que llevará la etiqueta, y no llevan nada del juego.
-      VirusTotal (2-1-2027): ningún motor detecta nada.
-      - `GatchaForce-0.4.0-Windows-x64.zip`: `10f4d9875af538b1bbb8a7ad31d03df34e42e4b2a84b26823eaeec8705b0f14f` (0 de 66)
-      - `GatchaForce-0.4.0-Linux-x64.tar.xz`: `ab6e0e5c0401ea0403cdb04b954c1b6c84a038e61e63eb6db645cde46cc264aa` (0 de 60)
-- [x] Fase 5, reasignar botones (#23, 31-12-2026), para la versión de después de la 0.3.0. Probada en Windows con mando virtual y teclado.
-- [ ] Sin probar de la fase 5: un mando de verdad en el PC, la Deck, los gatillos como botón nuevo y el ratón. La #23 se cierra con eso.
-- [ ] **Lo siguiente:** iconos de botones según el mando (#8) y fase 6, extras.
+      548 s en la Deck, con la partida y los ajustes idénticos y el juego a unos 60 FPS (probado con el commit `a896654`, que todavía tenía la reasignación de botones).
+- [ ] **Siguiente versión, «Bring your own controller».** No se empieza hasta que salga la 0.4.0 y lo diga el usuario:
+  - [ ] reasignar botones ([#23](https://github.com/Crosus97/gatcha-force/issues/23)): hecho el 31-12-2026 y desactivado en la 0.4.0 con `kButtonMapping`. Probado en Windows con mando virtual y teclado;
+        sin probar, un mando de verdad, la Deck, los gatillos como botón nuevo y el ratón;
+  - [ ] cualquier mando: Xbox, PlayStation, Switch, la Deck y genéricos;
+  - [ ] iconos de los botones según el mando conectado, que cambien solos al cambiar de mando, dentro del juego, en los textos y en el HUD ([#8](https://github.com/Crosus97/gatcha-force/issues/8)).
+- [ ] Después: fase 6, extras.
 
 Para compilar en Windows, el clon `C:\dev\gatcha-force` ya está en `feat/menu-tv`; los commits se le llevan desde el clon de WSL. En el
 portátil se prueba a 1280x800. No se borra `dist/`.

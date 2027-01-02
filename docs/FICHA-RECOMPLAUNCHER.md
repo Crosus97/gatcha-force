@@ -11,7 +11,7 @@ de VirusTotal los hace el usuario desde su cuenta. Textos para la **0.4.0 (beta)
 
 > Gatcha Force is an unofficial native port of Gotcha Force to Windows, Linux and Steam Deck. It is not an emulator: your PC translates and compiles the game from your own disc image.
 >
-> **Works:** battles at 60 FPS on Steam Deck, sound, videos, controller with rumble, keyboard, button remapping and saves. Settings menu inside the game's own TV, volume from 0 to 100, no Memory Card windows, sharper text and HUD, and optional HD textures made on your PC from your disc.
+> **Works:** battles at 60 FPS on Steam Deck, sound, videos, controller with rumble, keyboard and saves. Settings menu inside the game's own TV, volume from 0 to 100, no Memory Card windows, sharper text and HUD, and optional HD textures made on your PC from your disc.
 >
 > **Not yet:** widescreen. The Windows version is still in development. Short freezes can happen the first time some effects appear. A full story playthrough has not been tested.
 >

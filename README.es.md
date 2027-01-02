@@ -57,7 +57,7 @@ En Windows, en PowerShell:
 
 **Funciona:**
 - Combates a 60 FPS en la Steam Deck, sonido, vídeos y guardado.
-- Mando, con vibración, y teclado, con reasignación de botones. La vibración empieza apagada: se activa en el menú, en Controls.
+- Mando, con vibración, y teclado. La vibración empieza apagada: se activa en el menú, en Controls.
 - Menú de ajustes dentro de la tele del juego, en inglés: imagen, volumen de 0 a 100, vibración y más. Lo que pone
   «Coming soon» todavía no hace nada.
 - Guardar y cargar sin ventanas de la Memory Card.
