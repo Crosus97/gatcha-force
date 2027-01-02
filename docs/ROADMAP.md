@@ -23,7 +23,7 @@ ModernGekko, el andamio de las 0.0.x, ya no va en las releases. Solo se usa para
   - [ ] Vibración: hecha (17.39) y probada por el usuario en la Deck. Mando físico en el PC y más de un mando, sin probar.
 - [ ] M3: el juego entero. Se juegan combates a 60 FPS en la Deck; sin probar una historia completa.
 - [x] M4: release para Linux y la Deck, desde la 0.1.0 (27-12-2026).
-- [ ] Versión para Windows ([#19](https://github.com/Crosus97/gatcha-force/issues/19)). El runtime compila y funciona; falta la
+- [x] Versión para Windows, publicada en la 0.4.0 ([#19](https://github.com/Crosus97/gatcha-force/issues/19)). El runtime compila y funciona; falta la
       release, con el módulo como DLL y el toolchain para Windows.
       Plan para la 0.4.0, aprobado y en la rama `feat/windows`: `docs/WINDOWS.md`. Hechas las tareas 1 a 8 y parte de la 9 (pruebas); la 10 es publicar. Compila todo con
       llvm-mingw, sin código de Microsoft; las rutas admiten cualquier alfabeto; módulo como DLL, toolchain recortado y
@@ -39,7 +39,12 @@ parte de M2. Se han jugado combates en el PC y en la Deck.
 `packaging/notas/0.1.2.md`): menú de ajustes dentro del juego y en RecompLauncher (#2) y textos nítidos (#3). El usuario ha
 jugado y guardado en la Deck con la versión de prueba.
 
-**Última release publicada: 0.3.0 (beta), publicada el 31-12-2026** (tag `v0.3.0`, commit `0e94a82`, que es también `main`; notas en `packaging/notas/0.3.0.md`):
+**Última release publicada: 0.4.0 (beta), publicada el 2-1-2027** (tag `v0.4.0`, commit `046273a`, integrado en `main`; notas en `packaging/notas/0.4.0.md`): versión para Windows.
+Descargados de la página, los dos ficheros coinciden. VirusTotal: ningún motor detecta nada.
+- `GatchaForce-0.4.0-Windows-x64.zip`: `8d0336dc95e5f405f54a418c46a0e7304f84ff9df3ab151c551e8c37500eacc5` (0 de 65)
+- `GatchaForce-0.4.0-Linux-x64.tar.xz`: `8842de46984273075b3874fa6dd3d3c8391c5bc03da5317daf626481b1f124ac` (0 de 60)
+
+Antes, la 0.3.0 (beta), publicada el 31-12-2026 (tag `v0.3.0`, commit `0e94a82`; notas en `packaging/notas/0.3.0.md`):
 el menú de la tele, la tarjeta sin ventanas, el volumen de 0 a 100 y las opciones de imagen. Escaneo de RecompLauncher: 0 de 74 motores. El fichero descargado
 tiene el SHA-256 `d1614b4bfb31ba0ec51c29a30cb0063414c107c4d853509144ba00554b3da008`.
 
@@ -107,8 +112,8 @@ preguntar). El menú irá dentro de la tele del cuarto. Todo está en `docs/MENU
 - [x] **0.3.0 (beta), publicada** el 31-12-2026. Probada en la Deck sobre una copia de una instalación 0.2.0 (`~/gatcha-force-dev/prueba-030`): recompila en 458 s,
       conserva la partida y las texturas HD, y el usuario la da por buena. Fue una sesión corta, de un minuto; cargó, cambió la vibración y guardó, sin fallos.
 - [ ] La #4 sigue abierta por un criterio: poder volver desde los ajustes a las ventanas originales de la tarjeta. No está hecho.
-- [ ] **0.4.0 (beta), preparada, sin publicar** (2-1-2027): Windows y Linux, notas en `packaging/notas/0.4.0.md`. Actualizar desde la 0.3.0 recompila el juego:
-      548 s en la Deck, con la partida y los ajustes idénticos y el juego a unos 60 FPS (probado con el commit `a896654`, que todavía tenía la reasignación de botones).
+- [x] **0.4.0 (beta), publicada** el 2-1-2027: Windows y Linux. Actualizar desde la 0.3.0 recompila el juego: 548 s en la Deck, con la partida y los ajustes idénticos y el juego a unos
+      60 FPS (probado con el commit `a896654`; el publicado solo cambia el menú, que oculta la reasignación de botones, y no se ha probado en la Deck).
 - [ ] **Siguiente versión, «Bring your own controller».** No se empieza hasta que salga la 0.4.0 y lo diga el usuario:
   - [ ] reasignar botones ([#23](https://github.com/Crosus97/gatcha-force/issues/23)): hecho el 31-12-2026 y desactivado en la 0.4.0 con `kButtonMapping`. Probado en Windows con mando virtual y teclado;
         sin probar, un mando de verdad, la Deck, los gatillos como botón nuevo y el ratón;

@@ -232,7 +232,7 @@ ejecutable. La CI compila en los dos sistemas. El módulo se compila con llvm-mi
   - [ ] cierre lento: los dos primeros cierres tras actualizar tardaron más de 10 s, con el registro ya terminado y otra compilación en marcha a la vez. Después, entre 0,2 y 2,4 s. Causa sin demostrar;
   - [ ] un bloqueo sin aclarar: el 1-1-2027, con cuatro copias del juego abiertas a la vez y una a pantalla completa con D3D12, esa dejó de responder unos dos minutos y se recuperó sola. No se ha repetido en diez arranques más a pantalla completa;
   - [x] **Imagen de Windows contra la de la Deck con su GPU real** (Vulkan, RADV), con los mismos fotogramas (apartado 14).
-- [ ] 10. **Publicar la 0.4.0** (`docs/PUBLICAR.md`), con tu permiso.
+- [x] 10. **Publicar la 0.4.0** (`docs/PUBLICAR.md`): 2-1-2027.
 
 `runtime/launcher/main.cpp` no entra en la huella que decide si hay que recompilar, pero `gatcha-dol` y `dolrecomp` sí. Si cambian en Linux, la Deck recompilará al actualizar: se
 comprobará y se dirá en las notas.
